@@ -12,7 +12,7 @@ enum class Page(val title: String) {
     Settings("Settings"),
     Setup("Setup"),
     Notifications("Notifications"),
-    Privacy("Privacy"),
+    Privacy("Privacy & backup"),
     Appearance("Appearance"),
     AddContact("Add contact"),
     Search("Search"),
@@ -38,6 +38,11 @@ enum class Page(val title: String) {
     Scheduled("Scheduled texts"),
     Archived("Archived"),
     Widgets("Widgets"),
+    Finance("Finance"),
+    Transaction("Transaction"),
+    Alerts("Alerts"),
+    Backup("Backup"),
+    Restore("Restore"),
     ContactTools("Manage contacts"),
     Import("Import contacts"),
 }
@@ -57,6 +62,7 @@ fun linkTarget(path: String): Screen? =
         "/setup" -> Screen(Page.Setup)
         "/notifications" -> Screen(Page.Notifications)
         "/reminders" -> Screen(Page.Reminders)
+        "/finance" -> Screen(Page.Finance)
         "/scheduled" -> Screen(Page.Scheduled)
         "/privacy" -> Screen(Page.Privacy)
         "/protection" -> Screen(Page.Protection)

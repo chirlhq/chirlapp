@@ -38,7 +38,7 @@ internal object PreviewData {
 @Composable
 private fun ActivityPreview() {
     val state = androidx.compose.runtime.produceState(AppState()) { value = PreviewData.state() }
-    ConnectTheme { Surface { Column { ActivityFeed(state.value, {}, {}) } } }
+    ConnectTheme { Surface { Column { ActivityFeed(state.value, {}, {}, {}, { _, _ -> }) } } }
 }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 720)

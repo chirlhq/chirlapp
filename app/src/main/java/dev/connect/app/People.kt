@@ -71,23 +71,13 @@ fun videoHandoff(context: Context, number: String) {
 }
 
 @Composable
-fun People(state: AppState, search: Boolean, go: (Screen) -> Unit, retry: () -> Unit) {
+fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     val matches =
         remember(query, state.people) { state.contacts.filter { it.matches(query.trim()) } }
     val (favourites, others) =
         remember(matches, state.prefs) { matches.partition { it.favorite(state.prefs) } }
-    val results =
-        remember(state.messages, state.calls, query) {
-            if (!search || query.isBlank()) emptyList()
-            else
-                state.events.filter {
-                    it.label.contains(query.trim(), true) ||
-                        it.number.contains(query.trim()) ||
-                        (it.missed && query.trim().equals("missed calls", true))
-                }
-        }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         OutlinedTextField(
             query,
@@ -96,7 +86,7 @@ fun People(state: AppState, search: Boolean, go: (Screen) -> Unit, retry: () -> 
             singleLine = true,
             shape = CircleShape,
             placeholder = {
-                Text(if (search) "Search people, calls, messages" else "Search contacts")
+                Text("Search contacts")
             },
             leadingIcon = { Icon(Icons.Outlined.Search, "Search") },
             trailingIcon = {
@@ -108,7 +98,6 @@ fun People(state: AppState, search: Boolean, go: (Screen) -> Unit, retry: () -> 
             "Add contact",
             Icons.Outlined.PersonAdd,
             { go(Screen(Page.AddContact)) },
-            show = !search,
         ) { room ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
             if (state.grants[Access.Contacts] != Grant.Ready)
@@ -128,7 +117,7 @@ fun People(state: AppState, search: Boolean, go: (Screen) -> Unit, retry: () -> 
                         }
                     }
                 else ->
-                    if (matches.isEmpty() && results.isEmpty())
+                    if (matches.isEmpty())
                         item {
                             EmptyState(
                                 Art.CardFile,
@@ -152,8 +141,6 @@ fun People(state: AppState, search: Boolean, go: (Screen) -> Unit, retry: () -> 
                     }
                 }
             }
-            if (results.isNotEmpty()) item { SectionTitle("Matching activity") }
-            items(results, key = { it.id }) { EventRow(it, state, go) }
         }
         }
     }
@@ -195,22 +182,13 @@ fun EventRow(event: Interaction, state: AppState, go: (Screen) -> Unit) {
 }
 
 @Composable
-fun ActivityFeed(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
-    val missed =
-        remember(state.feed, state.reminders, state.prefs) {
-            // A saved reminder already covers its call.
-            val covered = state.pendingReminders.map { it.sourceId }.toSet()
-            val dismissed = state.prefs?.dismissed.orEmpty()
-            state.feed.firstNotNullOfOrNull { (_, events) ->
-                events.firstOrNull {
-                    it.missed &&
-                        it.number.isNotBlank() &&
-                        it.id !in dismissed &&
-                        it.id !in covered
-                }
-            }
-        }
-    val context = LocalContext.current
+fun ActivityFeed(
+    state: AppState,
+    go: (Screen) -> Unit,
+    retry: () -> Unit,
+    change: ((Preferences) -> Preferences) -> Unit,
+    reminders: (suspend dev.connect.app.reminders.RemindersRepository.() -> Unit, (Boolean) -> Unit) -> Unit,
+) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         LazyColumn(Modifier.weight(1f)) {
             // Says why texts are missing, which would otherwise look like an empty or lost history.
@@ -268,53 +246,7 @@ fun ActivityFeed(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
                     }
             }
         }
-        if (state.prefs?.pip == true) {
-            Surface(
-                Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Row(
-                    Modifier.clickable { go(missed?.destination() ?: Screen(Page.Contacts)) }
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    PipFace(Modifier.size(56.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (missed == null) "Find someone" else "Missed call",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            missed?.let { m ->
-                                state.contacts.find { it.id == m.personId }?.name ?: m.number
-                            } ?: "Open contacts",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    if (missed != null) {
-                        SpringIconButton({
-                            go(
-                                Screen(
-                                    Page.Reminder,
-                                    missed.personId.ifEmpty { missed.number },
-                                    "call:" + missed.id,
-                                )
-                            )
-                        }) {
-                            Icon(Icons.Outlined.Schedule, "Remind me later")
-                        }
-                        SpringIconButton({ go(Screen(Page.Chat, missed.number)) }) {
-                            Icon(Icons.Outlined.ChatBubbleOutline, "Reply")
-                        }
-                        SpringFilledIconButton({ placeVoiceCall(context, missed.number) }) {
-                            Icon(Icons.Outlined.Phone, "Call back")
-                        }
-                    } else Icon(Icons.Outlined.PeopleOutline, null)
-                }
-            }
-        }
+        if (state.prefs?.pip == true) PipCard(state, go, change, reminders)
     }
 }
 

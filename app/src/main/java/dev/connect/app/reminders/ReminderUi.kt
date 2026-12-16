@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.connect.app.*
 import dev.connect.app.art.Art
 import dev.connect.app.chat.scheduled
+import dev.connect.app.smart.show
 import dev.connect.app.art.EmptyState
 import java.time.Instant
 import java.time.LocalDate
@@ -298,12 +299,20 @@ fun ReminderEditor(
                 source == "birthday" -> ReminderKind.Birthday
                 source.startsWith("note:") -> ReminderKind.Note
                 source.startsWith("call:") -> ReminderKind.Call
+                source.startsWith("bill:") -> ReminderKind.Bill
                 else -> ReminderKind.Personal
             }
+    val bill =
+        (existing?.sourceId ?: source.substringAfter(':', "")).let { key ->
+            state.money.find { kind == ReminderKind.Bill && it.id == key }
+        }
     val birthday = person?.birthday?.let { parseBirthday(it) }
     val initialText =
         existing?.text
             ?: when {
+                kind == ReminderKind.Bill ->
+                    if (bill?.money?.channel == dev.connect.app.smart.Channel.Card) "Pay card bill"
+                    else "Pay " + (bill?.sender ?: "bill")
                 name.isEmpty() -> ""
                 kind == ReminderKind.Birthday -> "Wish $name a happy birthday"
                 kind == ReminderKind.Note -> "Follow up with $name"
@@ -317,6 +326,10 @@ fun ReminderEditor(
             kind == ReminderKind.Birthday && birthday != null ->
                 YearlyRule(birthday.monthValue, birthday.dayOfMonth, 9 * 60)
                     .after(LocalDateTime.now())
+            bill?.money?.due != null -> {
+                val due = bill.money.due.atTime(MORNING)
+                listOf(due.minusDays(1), due).find { it > LocalDateTime.now() } ?: tomorrow()
+            }
             else -> tomorrow()
         }
     }
@@ -327,7 +340,7 @@ fun ReminderEditor(
     var text by rememberSaveable { mutableStateOf(initialText) }
     val chosen = rememberWhen {
         val fresh = existing == null && kind != ReminderKind.Birthday
-        When(start, initialExact, if (fresh) "Tomorrow" else "")
+        When(start, initialExact, if (fresh && start == tomorrow()) "Tomorrow" else "")
     }
     var yearly by rememberSaveable { mutableStateOf(initialYearly) }
     var textError by rememberSaveable { mutableStateOf(false) }
@@ -379,7 +392,15 @@ fun ReminderEditor(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (person != null) PersonLine(person, kind.label)
+            if (bill != null)
+                MenuRow(
+                    Icons.Outlined.AccountBalance,
+                    listOfNotNull(bill.sender, bill.money.amount?.show()).joinToString(" / "),
+                    bill.money.due?.let { "Due " + shortDay(it) } ?: "No due date in the text",
+                ) {
+                    go(Screen(Page.Transaction, bill.id))
+                }
+            else if (person != null) PersonLine(person, kind.label)
             else if (number.isNotEmpty())
                 PersonLine(Person("", number, number, hue = 3), kind.label)
             OutlinedTextField(

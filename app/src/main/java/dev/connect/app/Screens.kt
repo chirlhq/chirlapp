@@ -23,8 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.connect.app.art.Art
 import dev.connect.app.art.EmptyState
-import dev.connect.app.reminders.dueLabel
-import dev.connect.app.reminders.pendingReminders
+import dev.connect.app.reminders.RemindersRepository
 
 @Composable
 fun BrandMark() {
@@ -156,36 +155,44 @@ fun ContentScreen(
     go: (Screen) -> Unit,
     retry: () -> Unit,
     change: ((Preferences) -> Preferences) -> Unit,
+    dismiss: (List<Interaction>) -> Unit,
+    reminders: (suspend RemindersRepository.() -> Unit, (Boolean) -> Unit) -> Unit,
 ) {
     val prefs = state.prefs ?: return
     fun open(page: Page) = go(Screen(page))
     when (route.page) {
-        Page.Activity -> ActivityFeed(state, go, retry)
-        Page.Search,
-        Page.Contacts -> People(state, route.page == Page.Search, go, retry)
+        Page.Activity -> ActivityFeed(state, go, retry, change, reminders)
+        Page.Search -> SearchScreen(route.id.orEmpty(), state, go, retry)
+        Page.Contacts -> People(state, go, retry)
+        Page.Finance -> FinanceScreen(state, go, change)
+        Page.Transaction -> TransactionScreen(route, state, go, change)
         Page.Settings ->
             PageColumn {
                 Group {
                     MenuRow(Icons.Outlined.Palette, "Appearance", "System theme and motion") {
                         open(Page.Appearance)
                     }
-                    MenuRow(Icons.Outlined.Spa, "Pip", "Companion visibility") { open(Page.Pip) }
+                    MenuRow(Icons.Outlined.Spa, "Pip", "Assistant and visibility") { open(Page.Pip) }
                     MenuRow(Icons.Outlined.Smartphone, "Default apps & access", "") {
                         open(Page.Setup)
                     }
                     MenuRow(Icons.Outlined.Phone, "Calls", "SIM, speed dial and voicemail") {
                         open(Page.Calling)
                     }
-                    MenuRow(Icons.Outlined.Notifications, "Reminders", "") { open(Page.Reminders) }
-                    MenuRow(Icons.Outlined.Shield, "Spam & blocking", "") { open(Page.Protection) }
+                    MenuRow(Icons.Outlined.NotificationsActive, "Alerts", "Sound, pop-ups and lock screen") {
+                        open(Page.Alerts)
+                    }
+                    MenuRow(Icons.Outlined.Notifications, "Reminders", "Follow-ups, birthdays and bills") {
+                        open(Page.Reminders)
+                    }
                     MenuRow(Icons.Outlined.PeopleOutline, "Contacts", "Import, export and duplicates") {
                         open(Page.ContactTools)
                     }
+                    MenuRow(Icons.Outlined.Shield, "Spam & blocking", "") { open(Page.Protection) }
+                    MenuRow(Icons.Outlined.Lock, "Privacy & backup", "") { open(Page.Privacy) }
+                    MenuRow(Icons.Outlined.Widgets, "Home screen widgets", "") { open(Page.Widgets) }
                     MenuRow(Icons.Outlined.Forum, "Messaging support", "SMS, RCS and WhatsApp") {
                         open(Page.Channels)
-                    }
-                    MenuRow(Icons.Outlined.Lock, "Privacy", "Local storage and permissions") {
-                        open(Page.Privacy)
                     }
                 }
             }
@@ -203,16 +210,17 @@ fun ContentScreen(
                 }
                 state.error?.let { Text(it) }
             }
-        Page.Pip ->
-            PageColumn {
-                Panel(
-                    "Pip is a quiet shortcut to your contacts. You can hide the companion at any time."
-                )
-                Toggle("Show Pip", prefs.pip) { value -> change { it.copy(pip = value) } }
-                state.error?.let { Text(it) }
-            }
+        Page.Pip -> PipScreen(state, go, change)
         Page.Privacy ->
             PageColumn {
+                Group {
+                    MenuRow(Icons.Outlined.Lock, "Back up", "An encrypted file that you keep") {
+                        open(Page.Backup)
+                    }
+                    MenuRow(Icons.Outlined.Restore, "Restore", "From a backup file") {
+                        open(Page.Restore)
+                    }
+                }
                 Panel(
                     "Chirl saves your local contacts and preferences encrypted on this device. No account, contact uploads or ads."
                 )
@@ -231,40 +239,8 @@ fun ContentScreen(
                     }
                 }
             }
-        Page.Notifications ->
-            PageColumn {
-                if (state.grants[Access.Notifications] != Grant.Ready) {
-                    MenuRow(
-                        Icons.Outlined.Notifications,
-                        "Set up notifications",
-                        "Choose access in Setup",
-                    ) {
-                        open(Page.Setup)
-                    }
-                }
-                val context = androidx.compose.ui.platform.LocalContext.current
-                val now = System.currentTimeMillis()
-                val due = state.pendingReminders.filter { it.dueAt <= now }
-                val alerts =
-                    state.events.filter { (it.missed || it.unread) && it.id !in prefs.dismissed }
-                due.forEach { reminder ->
-                    MenuRow(Icons.Outlined.Alarm, reminder.text, dueLabel(context, reminder)) {
-                        open(Page.Reminders)
-                    }
-                }
-                alerts.forEach { event ->
-                    EventRow(event, state, go)
-                    TextButton({ change { it.copy(dismissed = it.dismissed + event.id) } }) {
-                        Text("Dismiss")
-                    }
-                }
-                if (state.reminders == Content.Retry)
-                    EmptyState(Art.Unplugged, "Couldn’t load reminders") {
-                        SpringButton(retry) { Text("Retry") }
-                    }
-                else if (alerts.isEmpty() && due.isEmpty())
-                    EmptyState(Art.Bell, "You’re all caught up")
-            }
+        Page.Notifications -> NotificationsScreen(state, go, retry, dismiss, change)
+        Page.Alerts -> AlertsScreen()
         else -> Unit
     }
 }
@@ -304,21 +280,5 @@ internal fun PersonLine(
             )
         }
         if (time.isNotBlank()) Text(time, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@Composable
-fun PipFace(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.minDimension
-        val ink = Color(0xff193c30)
-        fun at(x: Float, y: Float) = Offset(x * w, y * w)
-        drawLine(ink, at(.5f, .33f), at(.5f, .13f), w * .05f)
-        drawCircle(Color(0xff69ad68), .105f * w, at(.61f, .12f))
-        drawCircle(Color(0xff69ad68), .085f * w, at(.41f, .15f))
-        drawCircle(ink, w * .398f, at(.5f, .59f))
-        drawCircle(Color(0xffffd968), w * .36f, at(.5f, .59f))
-        listOf(.36f, .64f).forEach { drawCircle(ink, .043f * w, at(it, .54f)) }
-        drawCircle(Color(0xffdd7a26), .065f * w, at(.5f, .67f))
     }
 }

@@ -121,7 +121,7 @@ private fun CodeRow(message: Interaction, state: AppState, go: (Screen) -> Unit)
             val name = state.owner(message.number)?.name ?: message.number
             Text(
                 listOfNotNull(name, localTime(message.timestamp, "d MMM, HH:mm"), left)
-                    .joinToString(" · "),
+                    .joinToString(" / "),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,

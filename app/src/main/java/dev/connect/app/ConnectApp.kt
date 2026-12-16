@@ -147,6 +147,10 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                                 state,
                                                 model::change,
                                             )
+                                        Page.Widgets ->
+                                            dev.connect.app.widget.WidgetsScreen(state, go)
+                                        Page.Backup -> BackupScreen(model) { nav.popBackStack() }
+                                        Page.Restore -> RestoreScreen(model) { nav.popBackStack() }
                                         Page.Scheduled ->
                                             dev.connect.app.chat.ScheduledList(state, go)
                                         Page.Schedule ->
@@ -245,6 +249,8 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                                 go,
                                                 model::refresh,
                                                 model::change,
+                                                model::dismiss,
+                                                model::changeReminders,
                                             )
                                     }
                                 }

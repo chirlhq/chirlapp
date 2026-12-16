@@ -129,11 +129,25 @@ internal fun ColumnScope.Inbox(
             }
         if (handled && !selecting && !archive)
             item {
-                AssistChip(
-                    { go(Screen(Page.Codes)) },
-                    { Text("OTPs") },
-                    leadingIcon = { Icon(Icons.Outlined.Password, null, Modifier.size(18.dp)) },
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                            "Finance" to Page.Finance,
+                            "OTPs" to Page.Codes,
+                            "Spam" to Page.Protection,
+                        )
+                        .forEach { (label, page) ->
+                            Surface(
+                                { go(Screen(page)) },
+                                Modifier.weight(1f).heightIn(min = 48.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(label, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                }
             }
         if (access == Grant.Ask)
             item {
@@ -150,7 +164,9 @@ internal fun ColumnScope.Inbox(
             items(draftOnly, key = { "draft-" + it.number }) { draft ->
                 MenuRow(
                     Icons.Outlined.Edit,
-                    state.owner(draft.number)?.name ?: draft.number,
+                    groupMembers(draft.number)?.let(state::names)
+                        ?: state.owner(draft.number)?.name
+                        ?: draft.number,
                     draft.body.take(70),
                 ) {
                     go(Screen(Page.Chat, draft.number))

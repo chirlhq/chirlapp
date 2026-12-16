@@ -200,11 +200,10 @@ fun AppState.withActivity(): AppState {
             .distinctBy { it.personId.ifEmpty { it.number.ifEmpty { it.id } } }
             .groupBy { Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate() }
             .toList()
-    val conversations =
-        dev.connect.app.sms.conversations(
-            (messages as? Content.Ready)?.value.orEmpty().sortedByDescending { it.timestamp }
-        )
-    return copy(events = events, feed = feed, conversations = conversations)
+    val texts = (messages as? Content.Ready)?.value.orEmpty().sortedByDescending { it.timestamp }
+    val conversations = dev.connect.app.sms.conversations(texts)
+    val payments = dev.connect.app.smart.ledger(texts, zone)
+    return copy(events = events, feed = feed, conversations = conversations, payments = payments)
 }
 
 fun Person.preferred(prefs: Preferences?) =

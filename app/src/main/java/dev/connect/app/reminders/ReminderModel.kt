@@ -19,6 +19,7 @@ enum class ReminderKind(val label: String) {
     Birthday("Birthday"),
     Note("From a private note"),
     Call("Missed call"),
+    Bill("Bill"),
 }
 
 /** A date that repeats each year. 29 February falls on the 28th in other years. */

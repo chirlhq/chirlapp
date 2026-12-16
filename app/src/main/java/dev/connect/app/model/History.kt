@@ -80,6 +80,7 @@ internal class History(
                 events = all.events,
                 feed = all.feed,
                 conversations = all.conversations,
+                payments = all.payments,
             )
         }
     }

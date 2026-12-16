@@ -56,6 +56,8 @@ data class Preferences(
     /** Time of archiving. A newer message brings the conversation back on its own. */
     val shelved: Map<String, Long> = emptyMap(),
     val muted: Set<String> = emptySet(),
+    /** Corrected kinds of money texts by message. "None" is not about money. */
+    val money: Map<String, String> = emptyMap(),
 )
 
 /** One picture, video or file in a photo message. */

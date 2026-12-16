@@ -1,6 +1,11 @@
 package dev.connect.app
 
 import android.app.Application
+import dev.connect.app.phone.MissedCalls
+import dev.connect.app.model.Vault
+import dev.connect.app.data.Merged
+import dev.connect.app.data.ArchiveException
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.connect.app.data.DeviceContacts
@@ -69,6 +74,7 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
     private val planned = PlannedTexts(app)
     private val device = DeviceContacts(app)
     private val links = LinkKeeper(app, device)
+    private val vault = Vault(app, repos, planned, links)
     private var people: Job? = null
 
     init {
@@ -94,6 +100,15 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             state
+                .map { Triple(it.people, it.prefs?.favourites, it.prefs?.preferred) }
+                .distinctUntilChanged()
+                .collectLatest {
+                    delay(500)
+                    if (it.first !is Content.Loading) dev.connect.app.widget.Widgets.refresh(app)
+                }
+        }
+        viewModelScope.launch {
+            state
                 .map { listOf(it.people, it.notes, it.reminders, it.prefs?.favourites, it.prefs?.preferred) }
                 .distinctUntilChanged()
                 // A merge changes several of these in a row. Only the last one matters.
@@ -105,6 +120,59 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                 }
+        }
+    }
+
+    /** Clears the notices and their alerts. The calls and texts themselves stay as they are. */
+    fun dismiss(events: List<Interaction>) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            profile.change { it.copy(dismissed = it.dismissed + events.map(Interaction::id)) }
+            attempt {
+                events.filter { it.missed }.map { it.number }.distinct().forEach {
+                    MissedCalls(app).handled(it)
+                }
+                events.filter { !it.missed }.map { it.thread }.distinct().forEach {
+                    hideMessages(app, it)
+                }
+            }
+        }
+    }
+
+    fun saveBackup(target: Uri, passphrase: CharArray, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val saved = attempt { vault.save(target, passphrase) }
+            passphrase.fill(' ')
+            done(saved)
+        }
+    }
+
+    fun openBackup(
+        source: Uri,
+        passphrase: CharArray,
+        done: (Merged?, ArchiveException?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            try {
+                done(vault.open(source, passphrase), null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                done(null, e as? ArchiveException)
+            } finally {
+                passphrase.fill(' ')
+            }
+        }
+    }
+
+    fun restoreBackup(merged: Merged, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            var restored = false
+            profile.replace { restored = attempt { vault.restore(merged) } }
+            history.reloadAll()
+            profile.loadNotes()
+            loadReminders()
+            done(restored)
         }
     }
 

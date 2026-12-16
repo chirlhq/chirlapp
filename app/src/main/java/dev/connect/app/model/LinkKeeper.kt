@@ -18,6 +18,20 @@ internal class LinkKeeper(context: Context, private val device: DeviceContacts) 
     private val store = PrivateStore(context)
     private var known: Map<String, String>? = null
 
+    /** Where each contact with a note, reminder or star was in Android's list. */
+    fun all(): Map<String, String> =
+        known ?: store.read(KEY)?.let { Json.decodeFromString<Map<String, String>>(it) }.orEmpty()
+
+    fun add(more: Map<String, String>) {
+        val both = more + all()
+        store.write(KEY, Json.encodeToString(both))
+        known = both
+    }
+
+    /** The current id of a contact that a backup knew by this address. */
+    fun find(address: String): String? =
+        runCatching { device.follow(address)?.let(::deviceId) }.getOrNull()
+
     /** The people to move, from the old id to the new one. */
     suspend fun settle(state: AppState): Map<String, String> =
         withContext(Dispatchers.IO) {

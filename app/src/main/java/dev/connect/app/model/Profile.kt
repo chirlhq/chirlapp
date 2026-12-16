@@ -59,6 +59,14 @@ internal class Profile(
             }
         }
 
+    /** Runs [work], which may change the saved settings, and then shows them. */
+    suspend fun replace(work: suspend () -> Unit) =
+        lock.withLock {
+            work()
+            val prefs = settings.preferences()
+            state.update { it.copy(prefs = prefs) }
+        }
+
     suspend fun loadNotes() {
         val loaded = safeLoad(notes)
         state.update { it.copy(notes = loaded) }

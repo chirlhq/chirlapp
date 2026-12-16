@@ -30,16 +30,13 @@
         android:textColor="@color/widget_text"
         android:textSize="14sp" />
 
-    <TextView
+    <ImageView
         android:id="@+id/widget_action"
-        android:layout_width="wrap_content"
+        android:layout_width="48dp"
         android:layout_height="48dp"
-        android:minWidth="48dp"
+        android:layout_marginStart="8dp"
         android:background="@drawable/widget_primary"
         android:contentDescription="@string/widget_keypad"
-        android:gravity="center"
-        android:paddingHorizontal="6dp"
-        android:text="@string/widget_keypad"
-        android:textColor="@color/widget_on_primary"
-        android:textSize="13sp" />
+        android:scaleType="center"
+        android:src="@drawable/ic_widget_keypad" />
 </LinearLayout>

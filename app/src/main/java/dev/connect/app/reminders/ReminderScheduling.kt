@@ -89,6 +89,7 @@ class LocalReminders(context: Context) : RemindersRepository {
                     val showing = after.filter { it.pending && it.notified }.map { it.id }.toSet()
                     before.filter { it.id !in showing }.forEach { context.hideReminder(it.id) }
                     changes.update { it + 1 }
+                    dev.connect.app.widget.Widgets.refresh(context)
                 }
                 context.armReminders(
                     after.filter { it.pending && !it.notified }.minOfOrNull { it.dueAt }

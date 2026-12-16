@@ -27,6 +27,8 @@ data class AppState(
     val feed: List<Pair<LocalDate, List<Interaction>>> = emptyList(),
     /** Conversations with the newest first. Built by [withActivity]. */
     val conversations: List<Conversation> = emptyList(),
+    /** What bank texts say about money, newest first. Built by [withActivity]. */
+    val payments: List<dev.connect.app.smart.Payment> = emptyList(),
     val planned: Content<List<dev.connect.app.sms.Planned>> = Content.Loading,
     /** Null until loaded, or when it cannot be read. */
     val trash: List<TrashEntry>? = null,

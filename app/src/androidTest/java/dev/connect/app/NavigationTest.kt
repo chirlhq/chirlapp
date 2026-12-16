@@ -142,4 +142,11 @@ class NavigationTest {
         ui.onNodeWithText("Draft $run-0").performClick()
         ui.onNode(hasSetTextAction()).assertTextContains("Draft $run-0")
     }
+
+    @org.junit.After
+    fun removeTestDrafts() {
+        val drafts = dev.connect.app.model.AppGraph.of(ui.activity.applicationContext).drafts
+        drafts.all.value.orEmpty().filter { it.body.matches(Regex("Draft [0-9-]+")) }
+            .forEach { drafts.edit(it.number, "") }
+    }
 }
