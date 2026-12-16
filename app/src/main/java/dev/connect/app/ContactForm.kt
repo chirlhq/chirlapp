@@ -252,8 +252,7 @@ fun ContactForm(
                     }
                 },
                 enabled = !saving,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier.heightIn(min = ACTION),
             ) {
                 if (saving)
                     CircularProgressIndicator(
@@ -387,8 +386,8 @@ fun SimSelector(
 @Composable
 fun ActionTray(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )

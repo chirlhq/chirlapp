@@ -52,16 +52,57 @@ import kotlinx.coroutines.withContext
 
 private const val DIALLABLE = "0123456789+*#,;"
 
+/** What is typed on the keypad, with its cursor. */
+@Stable
+internal class Dialled(private val value: MutableState<TextFieldValue>) {
+    val field
+        get() = value.value
+
+    val number
+        get() = field.text
+
+    /** Types at the cursor, or replaces what is selected. */
+    fun type(text: String) {
+        val at = field.selection
+        value.value =
+            TextFieldValue(
+                number.replaceRange(at.min, at.max, text),
+                TextRange(at.min + text.length),
+            )
+    }
+
+    fun erase() {
+        val at = field.selection
+        val from = if (at.collapsed) maxOf(0, at.min - 1) else at.min
+        value.value = TextFieldValue(number.removeRange(from, at.max), TextRange(from))
+    }
+
+    fun fill(text: String) {
+        val clean = text.filter { it in DIALLABLE }
+        value.value = TextFieldValue(clean, TextRange(clean.length))
+    }
+
+    fun clear() = fill("")
+
+    /** From the text field, which can also move the cursor or paste. */
+    fun edit(new: TextFieldValue) {
+        if (new.text.all { it in DIALLABLE }) value.value = new else fill(new.text)
+    }
+}
+
 @Composable
-internal fun Keypad(state: AppState, go: (Screen) -> Unit, initial: String) {
+internal fun rememberDialled(): Dialled {
+    val value =
+        rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    return remember(value) { Dialled(value) }
+}
+
+/** People and recent numbers for what is typed. */
+@Composable
+internal fun Matches(state: AppState, typed: Dialled, go: (Screen) -> Unit) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    var field by
-        rememberSaveable(stateSaver = TextFieldValue.Saver) {
-            mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
-        }
-    val number = field.text
-    val calls = (state.calls as? Content.Ready)?.value.orEmpty()
+    val number = typed.number
     // Searching takes longer than one frame with many contacts, so the keys never wait for it.
     val result by
         produceState<Pair<String, List<Suggestion>>?>(
@@ -73,6 +114,7 @@ internal fun Keypad(state: AppState, go: (Screen) -> Unit, initial: String) {
         ) {
             value =
                 withContext(Dispatchers.Default) {
+                    val calls = (state.calls as? Content.Ready)?.value.orEmpty()
                     number to
                         suggestions(number, state.contacts, calls, { it.favorite(state.prefs) })
                 }
@@ -81,80 +123,75 @@ internal fun Keypad(state: AppState, go: (Screen) -> Unit, initial: String) {
     val found = result?.second.orEmpty()
     val list = rememberLazyListState()
     LaunchedEffect(shown) { list.scrollToItem(0) }
-
-    /** Types at the cursor, or replaces what is selected. */
-    fun type(text: String) {
-        val at = field.selection
-        field =
-            TextFieldValue(
-                field.text.replaceRange(at.min, at.max, text),
-                TextRange(at.min + text.length),
-            )
-    }
-    fun erase() {
-        val at = field.selection
-        val from = if (at.collapsed) maxOf(0, at.min - 1) else at.min
-        field = TextFieldValue(field.text.removeRange(from, at.max), TextRange(from))
-    }
-    fun fill(value: String) {
-        val clean = value.filter { it in DIALLABLE }
-        field = TextFieldValue(clean, TextRange(clean.length))
-    }
-
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Short screens keep every key on screen by using smaller ones.
-        val key = ((maxHeight - 250.dp) / 6).coerceIn(44.dp, 68.dp)
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), list) {
-                if (shown == "" && found.isNotEmpty())
-                    item {
-                        Text(
-                            "Recent",
-                            Modifier.padding(vertical = 8.dp),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                items(found, key = { (it.person?.id ?: "") + "/" + it.number }) { match ->
-                    SuggestionRow(match, { fill(match.number) }) {
-                        placeVoiceCall(context, match.number)
-                    }
-                }
-                if (number.isNotEmpty() && shown == number && found.isEmpty())
-                    item {
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                                .clickable { go(Screen(Page.NewNumber, number)) }
-                                .padding(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(Icons.Outlined.PersonAdd, null, tint = colors.primary)
-                            Text("Add to contacts", color = colors.primary)
-                        }
-                    }
+    LazyColumn(Modifier.fillMaxSize(), list) {
+        items(found, key = { (it.person?.id ?: "") + "/" + it.number }) { match ->
+            SuggestionRow(match, { typed.fill(match.number) }) {
+                placeVoiceCall(context, match.number)
             }
-            Row(
-                Modifier.fillMaxWidth().height(64.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Spacer(Modifier.width(48.dp))
+        }
+        // A full number that is nobody's yet can be saved, also when it is in the call history.
+        if (shown == number && (found.isEmpty() || (number.length > 6 && found.all { it.person == null })))
+            item {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { go(Screen(Page.NewNumber, number)) }
+                        .padding(vertical = 12.dp, horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Icons.Outlined.PersonAdd, null, tint = colors.primary)
+                    Text("Add to contacts", color = colors.primary)
+                }
+            }
+    }
+}
+
+/** The keypad. It slides up inside Calls, under the list that it filters. */
+@Composable
+internal fun DialPanel(
+    state: AppState,
+    typed: Dialled,
+    key: Dp,
+    close: () -> Unit,
+) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val number = typed.number
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = colors.surfaceContainer,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                SpringIconButton(close) {
+                    Icon(Icons.Outlined.KeyboardArrowDown, "Hide keypad", tint = colors.onSurfaceVariant)
+                }
                 // Keeps the cursor and paste, without opening the keyboard over the keys.
                 InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) {
                     BasicTextField(
-                        field,
-                        { new ->
-                            val clean = new.text.filter { it in DIALLABLE }
-                            field =
-                                if (clean == new.text) new
-                                else TextFieldValue(clean, TextRange(clean.length))
-                        },
+                        typed.field,
+                        typed::edit,
                         Modifier.weight(1f).semantics { contentDescription = "Phone number" },
                         singleLine = true,
                         textStyle =
                             TextStyleFor(number.length)
                                 .copy(color = colors.onSurface, textAlign = TextAlign.Center),
                         cursorBrush = SolidColor(colors.primary),
+                        decorationBox = { text ->
+                            Box(contentAlignment = Alignment.Center) {
+                                if (number.isEmpty())
+                                    Text(
+                                        "Name or number",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                text()
+                            }
+                        },
                     )
                 }
                 Box(Modifier.size(48.dp)) {
@@ -168,41 +205,45 @@ internal fun Keypad(state: AppState, go: (Screen) -> Unit, initial: String) {
                                 .clip(CircleShape)
                                 .combinedClickable(
                                     onLongClickLabel = "Clear number",
-                                    onLongClick = { field = TextFieldValue() },
-                                    onClick = ::erase,
+                                    onLongClick = typed::clear,
+                                    onClick = typed::erase,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Outlined.Backspace,
                                 "Delete digit",
+                                Modifier.size(22.dp),
                                 tint = colors.onSurfaceVariant,
                             )
                         }
                     }
                 }
             }
-            DialKeys(key, colors.surfaceContainer) { type(it.toString()) }
+            DialKeys(key, colors.raised) { typed.type(it.toString()) }
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                LinePicker()
-                val last = calls.firstOrNull { it.label.startsWith("Outgoing") && it.number.isNotBlank() }
+                Box(Modifier.weight(1f)) { LinePicker() }
+                val last =
+                    (state.calls as? Content.Ready)?.value?.firstOrNull {
+                        it.label.startsWith("Outgoing") && it.number.isNotBlank()
+                    }
                 SpringButton(
                     {
                         // As on other phones, the first tap brings back the last number.
                         if (number.isNotEmpty()) placeVoiceCall(context, number)
-                        else last?.let { fill(it.number) }
+                        else last?.let { typed.fill(it.number) }
                     },
-                    Modifier.weight(1f).height(60.dp),
+                    Modifier.heightIn(min = 48.dp).widthIn(min = 128.dp),
                     enabled = number.isNotEmpty() || last != null,
                 ) {
-                    Icon(Icons.Outlined.Phone, null)
+                    Icon(Icons.Outlined.Phone, null, Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(if (number.isEmpty() && last != null) "Redial" else "Call")
                 }
+                Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -211,7 +252,7 @@ internal fun Keypad(state: AppState, go: (Screen) -> Unit, initial: String) {
 @Composable
 private fun TextStyleFor(length: Int) =
     MaterialTheme.typography.headlineLarge.copy(
-        fontSize = if (length <= 13) 34.sp else if (length <= 18) 26.sp else 20.sp,
+        fontSize = if (length <= 13) 28.sp else if (length <= 18) 22.sp else 18.sp,
         fontWeight = FontWeight.Normal,
     )
 
@@ -249,7 +290,7 @@ private fun SuggestionRow(match: Suggestion, pick: () -> Unit, call: () -> Unit)
                 color = colors.onSurfaceVariant,
             )
         }
-        SpringTonalIconButton(call) { Icon(Icons.Outlined.Phone, "Call " + match.name) }
+        RowCall("Call " + match.name, call)
     }
 }
 
@@ -257,16 +298,16 @@ private fun SuggestionRow(match: Suggestion, pick: () -> Unit, call: () -> Unit)
 @Composable
 internal fun DialKeys(height: Dp, color: Color, press: (Char) -> Unit) {
     val haptics = LocalHapticFeedback.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("123", "456", "789", "*0#").forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { key ->
                     val touches = remember { MutableInteractionSource() }
                     Column(
                         Modifier.weight(1f)
                             .height(height)
                             .squish(touches, .92f)
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .background(color)
                             .combinedClickable(
                                 touches,
@@ -290,16 +331,16 @@ internal fun DialKeys(height: Dp, color: Color, press: (Char) -> Unit) {
                     ) {
                         Text(
                             key.toString(),
-                            fontSize = 26.sp,
-                            lineHeight = 30.sp,
+                            fontSize = 22.sp,
+                            lineHeight = 25.sp,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         val letters = keyLetters(key)
-                        if (letters.isNotEmpty() && height >= 52.dp)
+                        if (letters.isNotEmpty() && height >= 46.dp)
                             Text(
                                 letters,
-                                fontSize = 11.sp,
-                                lineHeight = 13.sp,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
                                 letterSpacing = 1.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

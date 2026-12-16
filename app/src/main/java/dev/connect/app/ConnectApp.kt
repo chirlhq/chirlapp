@@ -10,6 +10,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -64,12 +65,15 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                     val active by nav.currentBackStackEntryAsState()
                     val holder = rememberSaveableStateHolder()
                     val owners = remember { mutableMapOf<Page, String>() }
+                    var dial by rememberSaveable { mutableStateOf<String?>(null) }
                     val lastTab = remember { mutableStateOf(Page.Activity) }
                     val motion = remember(prefs.reducedMotion) { ScreenMotion(prefs.reducedMotion) }
                     val back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
                     val go: (Screen) -> Unit = {
                         model.clearError()
-                        nav.open(it)
+                        // The keypad is part of Calls, not a screen of its own.
+                        if (it.page == Page.Dial) dial = it.id.orEmpty()
+                        nav.open(if (it.page == Page.Dial) Screen(Page.Calls) else it)
                     }
                     LaunchedEffect(launch, active != null) {
                         if (active != null && launch != null) {
@@ -108,9 +112,10 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                             dev.connect.app.phone.CallsScreen(
                                                 state,
                                                 go,
-                                                if (route.page == Page.Dial) route.id.orEmpty()
-                                                else null,
-                                            )
+                                                dial,
+                                            ) {
+                                                dial = null
+                                            }
                                         Page.Messages,
                                         Page.NewMessage,
                                         Page.Trash,
@@ -274,7 +279,7 @@ private fun tabKey(owners: MutableMap<Page, String>, page: Page, entry: String):
 @Composable
 private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
         if (back != null)
@@ -283,7 +288,7 @@ private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit) {
         Text(
             page.title,
             Modifier.weight(1f).padding(start = 4.dp),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
         )
         if (page in tabs) {
@@ -306,9 +311,9 @@ private fun TabBar(page: Page, pop: () -> Float, select: (Page) -> Unit) {
             Icons.Outlined.ChatBubbleOutline,
             Icons.Outlined.PeopleOutline,
         )
-    NavigationBar(containerColor = MaterialTheme.colorScheme.background) {
+    ShortNavigationBar(containerColor = MaterialTheme.colorScheme.background) {
         tabs.forEachIndexed { i, destination ->
-            NavigationBarItem(
+            ShortNavigationBarItem(
                 selected = page == destination,
                 onClick = { select(destination) },
                 icon = {

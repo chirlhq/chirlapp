@@ -145,7 +145,7 @@ internal fun Composer(
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )
-    Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         TextField(
             field,
             ::edit,
@@ -209,7 +209,7 @@ internal fun Composer(
                         }
                     }
             },
-            Modifier.size(52.dp),
+            Modifier.size(ACTION),
             enabled = (field.text.isNotBlank() || photos.isNotEmpty()) && !sending && !adding,
         ) {
             if (sending && photos.isNotEmpty())

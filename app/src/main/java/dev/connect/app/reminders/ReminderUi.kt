@@ -128,7 +128,12 @@ fun RemindersScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) 
     }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp)) {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ListWithAction("Reminder", Icons.Outlined.Add, { go(Screen(Page.Reminder)) }) { room ->
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = room,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 item { ReliabilityNotice(state, go) }
                 when (state.reminders) {
                     Content.Loading -> item { CircularProgressIndicator() }
@@ -166,15 +171,6 @@ fun RemindersScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) 
                     }
                 }
             }
-            ActionTray {
-                SpringButton(
-                    { go(Screen(Page.Reminder)) },
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                ) {
-                    Icon(Icons.Outlined.Add, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Reminder")
-                }
             }
         }
         SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
@@ -551,7 +547,7 @@ fun ReminderEditor(
                             )
                         }
                 },
-                Modifier.weight(1f).heightIn(min = 52.dp),
+                Modifier.heightIn(min = ACTION),
                 enabled = !submitted,
             ) {
                 Icon(Icons.Outlined.Notifications, null)

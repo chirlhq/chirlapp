@@ -65,7 +65,13 @@ internal fun ColumnScope.Inbox(
         SelectionTop(selected.size, state.conversations.size, picked::close) { all ->
             picked.choose(if (all) state.conversations.map { it.address } else emptyList())
         }
-    LazyColumn(Modifier.weight(1f)) {
+    ListWithAction(
+        "New message",
+        Icons.Outlined.Edit,
+        { go(Screen(Page.NewMessage)) },
+        show = !selecting,
+    ) { room ->
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
         if (handled && !selecting)
             item {
                 Surface(
@@ -179,6 +185,7 @@ internal fun ColumnScope.Inbox(
             }
         }
     }
+    }
     if (selecting)
         SelectionActions {
             SelectionAction(
@@ -193,14 +200,6 @@ internal fun ColumnScope.Inbox(
                 trash(selected.flatMap { it.messages }, picked::close)
             }
         }
-    else SpringButton(
-        { go(Screen(Page.NewMessage)) },
-        Modifier.fillMaxWidth().padding(vertical = 12.dp).height(56.dp),
-    ) {
-        Icon(Icons.Outlined.Edit, null)
-        Spacer(Modifier.width(8.dp))
-        Text("New message")
-    }
 }
 
 @Composable

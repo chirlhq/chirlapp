@@ -209,21 +209,6 @@ fun SpringIconButton(
 }
 
 @Composable
-fun SpringTonalIconButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    val touches = remember { MutableInteractionSource() }
-    FilledTonalIconButton(
-        onClick,
-        modifier.squish(touches, .82f),
-        interactionSource = touches,
-        content = content,
-    )
-}
-
-@Composable
 fun SpringFilledIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,

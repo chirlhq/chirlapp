@@ -127,11 +127,11 @@ internal fun SelectionTop(count: Int, total: Int, close: () -> Unit, all: (Boole
 @Composable
 internal fun SelectionActions(actions: @Composable RowScope.() -> Unit) {
     Surface(
-        Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        shape = RoundedCornerShape(28.dp),
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Row(Modifier.padding(6.dp), content = actions)
+        Row(Modifier.padding(4.dp), content = actions)
     }
 }
 
@@ -146,7 +146,7 @@ internal fun RowScope.SelectionAction(
     val colors = MaterialTheme.colorScheme
     TextButton(
         act,
-        Modifier.weight(1f).heightIn(min = 56.dp),
+        Modifier.weight(1f).heightIn(min = 48.dp),
         enabled,
         colors =
             ButtonDefaults.textButtonColors(

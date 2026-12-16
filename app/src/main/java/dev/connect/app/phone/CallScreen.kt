@@ -157,7 +157,7 @@ fun VoiceScreen(call: Call, revision: Int, showPip: Boolean, minimize: () -> Uni
                 )
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
                 val size = minOf(maxHeight * .62f, 190.dp)
-                val key = ((maxHeight - 60.dp) / 4 - 8.dp).coerceIn(40.dp, 64.dp)
+                val key = ((maxHeight - 60.dp) / 4 - 8.dp).coerceIn(40.dp, 54.dp)
                 val still = LocalReducedMotion.current
                 AnimatedContent(
                     keys && !ringing,
@@ -214,7 +214,7 @@ private fun Silence() {
 }
 
 /** Raised a little from the background in both themes. */
-private val ColorScheme.raised
+internal val ColorScheme.raised
     get() = if (background.luminance() > .5f) surfaceContainerLowest else surfaceContainerHighest
 
 /** The second call, so nobody waiting is forgotten. */
@@ -336,7 +336,7 @@ private fun Incoming(call: Call, reply: () -> Unit) {
             color = colors.raised,
         ) {
             Row(
-                Modifier.padding(horizontal = 20.dp).heightIn(min = 48.dp),
+                Modifier.padding(horizontal = 16.dp).heightIn(min = 40.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -344,42 +344,37 @@ private fun Incoming(call: Call, reply: () -> Unit) {
                 Text("Reply with text", style = MaterialTheme.typography.labelLarge)
             }
         }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        BigButton(Icons.Outlined.CallEnd, "Decline", colors.error, colors.onError, Modifier.weight(1f)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        RoundAction(Icons.Outlined.CallEnd, "Decline", colors.error, colors.onError) {
             if (call.state == Call.STATE_RINGING) call.reject(false, null)
         }
-        BigButton(Icons.Outlined.Phone, "Answer", colors.primary, colors.onPrimary, Modifier.weight(1f)) {
+        RoundAction(Icons.Outlined.Phone, "Answer", colors.primary, colors.onPrimary) {
             if (call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
         }
     }
 }
 
 @Composable
-private fun BigButton(
+private fun RoundAction(
     icon: ImageVector,
     label: String,
     color: Color,
     content: Color,
-    modifier: Modifier,
     tap: () -> Unit,
 ) {
     val touches = remember { MutableInteractionSource() }
-    Surface(
-        tap,
-        modifier.squish(touches, .94f).heightIn(min = 80.dp),
-        shape = RoundedCornerShape(36.dp),
-        color = color,
-        contentColor = content,
-        interactionSource = touches,
+    Column(
+        Modifier.clickable(touches, null, role = Role.Button, onClick = tap),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(
-            Modifier.padding(vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+        Box(
+            Modifier.size(64.dp).squish(touches, .88f).background(color, CircleShape),
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, Modifier.size(28.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge)
+            Icon(icon, null, Modifier.size(26.dp), tint = content)
         }
+        Text(label, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -410,7 +405,7 @@ private fun Live(
                     context.getSystemService(TelecomManager::class.java).getPhoneAccount(line)?.label
                 SpringTonalButton(
                     { call.phoneAccountSelected(line, false) },
-                    Modifier.fillMaxWidth().padding(bottom = 12.dp).heightIn(min = 56.dp),
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(min = ACTION),
                 ) {
                     Text(label?.toString() ?: "SIM")
                 }
@@ -489,7 +484,7 @@ private fun Live(
             }
         }
     }
-    BigButton(Icons.Outlined.CallEnd, "End call", colors.error, colors.onError, Modifier.fillMaxWidth()) {
+    RoundAction(Icons.Outlined.CallEnd, "End call", colors.error, colors.onError) {
         call.disconnect()
     }
 }
@@ -523,7 +518,7 @@ private fun RowScope.Control(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
-            Modifier.size(76.dp, 56.dp).squish(touches, .88f).background(back, RoundedCornerShape(24.dp)),
+            Modifier.size(64.dp, 48.dp).squish(touches, .88f).background(back, RoundedCornerShape(20.dp)),
             contentAlignment = Alignment.Center,
         ) {
             val tint = if (on) colors.onPrimary else colors.onSurface

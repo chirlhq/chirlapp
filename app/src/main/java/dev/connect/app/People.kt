@@ -99,7 +99,13 @@ fun People(state: AppState, search: Boolean, go: (Screen) -> Unit, retry: () -> 
                     SpringIconButton({ query = "" }) { Icon(Icons.Outlined.Close, "Clear search") }
             },
         )
-        LazyColumn(Modifier.weight(1f)) {
+        ListWithAction(
+            "Add contact",
+            Icons.Outlined.PersonAdd,
+            { go(Screen(Page.AddContact)) },
+            show = !search,
+        ) { room ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
             if (state.grants[Access.Contacts] != Grant.Ready)
                 item {
                     TextButton({ go(Screen(Page.Setup)) }) {
@@ -130,10 +136,8 @@ fun People(state: AppState, search: Boolean, go: (Screen) -> Unit, retry: () -> 
                                 go(Screen(Page.Timeline, person.id))
                             }
                         }
-                        SpringTonalIconButton({
+                        RowCall("Call " + person.name) {
                             placeVoiceCall(context, person.preferred(state.prefs))
-                        }) {
-                            Icon(Icons.Outlined.Phone, "Call " + person.name)
                         }
                     }
                 }
@@ -141,17 +145,7 @@ fun People(state: AppState, search: Boolean, go: (Screen) -> Unit, retry: () -> 
             if (results.isNotEmpty()) item { SectionTitle("Matching activity") }
             items(results, key = { it.id }) { EventRow(it, state, go) }
         }
-        if (!search)
-            ActionTray {
-                SpringButton(
-                    { go(Screen(Page.AddContact)) },
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                ) {
-                    Icon(Icons.Outlined.PersonAdd, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add contact")
-                }
-            }
+        }
     }
 }
 
@@ -388,12 +382,12 @@ fun PersonScreen(
                         deviceEditor(context, person)
                     }
             }
-            SpringButton(
+            SpringTonalButton(
                 {
                     if (person.lookupUri != null) deviceEditor(context, person)
                     else go(Screen(Page.EditContact, person.id))
                 },
-                Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                Modifier.heightIn(min = ACTION),
             ) {
                 Text("Edit contact")
             }
@@ -507,7 +501,7 @@ fun PersonScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     SpringButton(
                         { placeVoiceCall(context, number) },
-                        Modifier.weight(1f).heightIn(min = 52.dp),
+                        Modifier.weight(1f).heightIn(min = ACTION),
                         shape = RoundedCornerShape(28.dp, 8.dp, 8.dp, 28.dp),
                         contentPadding = PaddingValues(8.dp),
                     ) {
@@ -517,7 +511,7 @@ fun PersonScreen(
                     }
                     SpringTonalButton(
                         { go(Screen(Page.Chat, number)) },
-                        Modifier.weight(1.35f).heightIn(min = 52.dp),
+                        Modifier.weight(1.35f).heightIn(min = ACTION),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(8.dp),
                     ) {
@@ -527,9 +521,9 @@ fun PersonScreen(
                     }
                     SpringTonalButton(
                         { video = true },
-                        Modifier.heightIn(min = 52.dp),
+                        Modifier.heightIn(min = ACTION),
                         shape = RoundedCornerShape(8.dp, 28.dp, 28.dp, 8.dp),
-                        contentPadding = PaddingValues(12.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                     ) {
                         Icon(Icons.Outlined.Videocam, "Video call")
                     }
@@ -665,7 +659,6 @@ fun PersonScreen(
             if (!unknown)
                 SpringTonalButton(
                     { go(Screen(Page.Note, person.id)) },
-                    Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     Icon(Icons.Outlined.Description, null)
                     Spacer(Modifier.width(8.dp))
@@ -673,7 +666,6 @@ fun PersonScreen(
                 }
             SpringTonalButton(
                 { go(Screen(Page.Reminder, route.id)) },
-                Modifier.weight(1f).heightIn(min = 48.dp),
             ) {
                 Icon(Icons.Outlined.Notifications, null)
                 Spacer(Modifier.width(8.dp))
@@ -748,7 +740,7 @@ fun NoteScreen(
                         back,
                     )
                 },
-                Modifier.weight(1f).heightIn(min = 52.dp),
+                Modifier.heightIn(min = ACTION),
                 enabled = text.isNotBlank() && !state.saving,
             ) {
                 Text("Save note")

@@ -21,6 +21,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.LazyListScope
 import dev.connect.app.*
 
 @Composable
@@ -62,65 +67,108 @@ fun OngoingCall() {
     }
 }
 
+/** [dial] opens the keypad with a number from elsewhere, and [dialled] says it was taken. */
 @Composable
-fun CallsScreen(state: AppState, go: (Screen) -> Unit, initialNumber: String? = null) {
-    val context = LocalContext.current
-    if (initialNumber != null) {
-        Keypad(state, go, initialNumber)
-        return
-    }
+fun CallsScreen(
+    state: AppState,
+    go: (Screen) -> Unit,
+    dial: String? = null,
+    dialled: () -> Unit = {},
+) {
     var missedOnly by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(!missedOnly, { missedOnly = false }, { Text("All") })
-            FilterChip(missedOnly, { missedOnly = true }, { Text("Missed") })
-            Spacer(Modifier.weight(1f))
-            LinePicker()
+    var open by rememberSaveable { mutableStateOf(false) }
+    val typed = rememberDialled()
+    LaunchedEffect(dial) {
+        if (dial != null) {
+            typed.fill(dial)
+            open = true
+            dialled()
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 16.dp)) {
-            when (val calls = state.calls) {
-                is Content.Ready -> {
-                    val groups = callGroups(calls.value.filter { !missedOnly || it.missed })
-                    if (groups.isEmpty()) item { Panel("No missed calls") }
-                    groups.groupBy { callDay(it.first().timestamp) }.forEach { (day, list) ->
-                        item {
-                            Text(
-                                day,
-                                Modifier.padding(top = 12.dp, bottom = 4.dp),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+    }
+    fun close() {
+        open = false
+        typed.clear()
+    }
+    BackHandler(open, ::close)
+    val still = LocalReducedMotion.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // The keys take at most about half, so the list they filter stays useful.
+        val key = ((maxHeight * .6f - 150.dp) / 4).coerceIn(40.dp, 52.dp)
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                ListWithAction("Keypad", Icons.Outlined.Dialpad, { open = true }, show = !open) {
+                    room ->
+                    if (open && typed.number.isNotEmpty()) Matches(state, typed, go)
+                    else
+                        LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
+                            item {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FilterChip(
+                                        !missedOnly,
+                                        { missedOnly = false },
+                                        { Text("All") },
+                                    )
+                                    FilterChip(
+                                        missedOnly,
+                                        { missedOnly = true },
+                                        { Text("Missed") },
+                                    )
+                                    Spacer(Modifier.weight(1f))
+                                    if (!open) LinePicker()
+                                }
+                            }
+                            history(state, go, missedOnly)
                         }
-                        items(list, key = { it.first().id }) { CallRow(it, state, go) }
-                    }
                 }
-                Content.Loading -> item { CircularProgressIndicator() }
-                Content.Empty -> item { Panel("No recent calls") }
-                Content.Retry ->
-                    item { Text("Couldn’t read call history. Check phone access in Setup.") }
-                is Content.Denied ->
-                    item {
-                        Panel(
-                            "Choose Connect as your phone app to see call history here. You can still use the keypad."
-                        )
-                        TextButton({ go(Screen(Page.Setup)) }) { Text("Review phone access") }
-                    }
             }
-        }
-        ActionTray {
-            SpringButton({ go(Screen(Page.Dial)) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Icon(Icons.Outlined.Dialpad, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Keypad")
+            AnimatedVisibility(
+                open,
+                enter =
+                    if (still) EnterTransition.None
+                    else expandVertically(spring(.85f, 380f), Alignment.Top) + fadeIn(tween(120)),
+                exit =
+                    if (still) ExitTransition.None
+                    else shrinkVertically(tween(180), Alignment.Top) + fadeOut(tween(140)),
+            ) {
+                DialPanel(state, typed, key, ::close)
             }
         }
     }
 }
 
+private fun LazyListScope.history(state: AppState, go: (Screen) -> Unit, missedOnly: Boolean) {
+    when (val calls = state.calls) {
+        is Content.Ready -> {
+            val groups = callGroups(calls.value.filter { !missedOnly || it.missed })
+            if (groups.isEmpty()) item { Panel("No missed calls") }
+            groups.groupBy { callDay(it.first().timestamp) }.forEach { (day, list) ->
+                item {
+                    Text(
+                        day,
+                        Modifier.padding(top = 8.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                items(list, key = { it.first().id }) { CallRow(it, state, go) }
+            }
+        }
+        Content.Loading -> item { CircularProgressIndicator() }
+        Content.Empty -> item { Panel("No recent calls") }
+        Content.Retry -> item { Text("Couldn’t read call history. Check phone access in Setup.") }
+        is Content.Denied ->
+            item {
+                Panel(
+                    "Choose Connect as your phone app to see call history here. You can still use the keypad."
+                )
+                TextButton({ go(Screen(Page.Setup)) }) { Text("Review phone access") }
+            }
+    }
+}
 
 /** Calls in a row with the same person and kind share one line. */
 internal fun callGroups(calls: List<Interaction>): List<List<Interaction>> {
@@ -162,7 +210,7 @@ private fun CallRow(calls: List<Interaction>, state: AppState, go: (Screen) -> U
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .clickable(enabled = call.number.isNotBlank() || person != null) { go(call.destination()) }
-            .padding(vertical = 10.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -202,8 +250,6 @@ private fun CallRow(calls: List<Interaction>, state: AppState, go: (Screen) -> U
         }
         Text(call.time, style = MaterialTheme.typography.bodySmall)
         if (call.number.isNotBlank())
-            SpringTonalIconButton({ placeVoiceCall(context, call.number) }) {
-                Icon(Icons.Outlined.Phone, "Call back")
-            }
+            RowCall("Call back") { placeVoiceCall(context, call.number) }
     }
 }

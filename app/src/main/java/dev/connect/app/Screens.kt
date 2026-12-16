@@ -70,9 +70,9 @@ internal fun MenuRow(
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .heightIn(min = 68.dp)
+            .heightIn(min = 56.dp)
             .then(if (click != null) Modifier.clickable(onClick = click) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -86,7 +86,13 @@ internal fun MenuRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
         }
-        if (click != null) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
+        if (click != null)
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                null,
+                Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
     }
 }
 
@@ -144,7 +150,7 @@ fun Setup(state: AppState, request: (Access) -> Unit, finish: () -> Unit) {
             }
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        SpringButton(finish, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Continue") }
+        SpringButton(finish, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Continue") }
     }
 }
 
