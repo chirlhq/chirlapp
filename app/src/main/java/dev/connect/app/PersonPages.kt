@@ -105,6 +105,15 @@ internal fun TwoChoices(
     refuse: () -> Unit,
     accept: () -> Unit,
 ) {
+    if (cramped()) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SpringButton(accept, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled) {
+                Text(yes)
+            }
+            SpringTonalButton(refuse, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(no) }
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SpringTonalButton(refuse, Modifier.weight(1f).heightIn(min = 48.dp)) { Text(no) }
         SpringButton(accept, Modifier.weight(1.2f).heightIn(min = 48.dp), enabled = enabled) {

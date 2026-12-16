@@ -7,6 +7,7 @@ import dev.connect.app.sms.DeviceMessages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
 /** Shared parts that live as long as the process, so closing a screen does not stop them. */
@@ -14,7 +15,13 @@ internal class AppGraph private constructor(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val messages: MessageGateway = DeviceMessages(context)
     val drafts = Drafts(scope, PrivateDrafts(PrivateStore(context)))
+    val recordings = dev.connect.app.recording.Recordings(context)
     val outbox = Outbox(scope, drafts, messages)
+
+    /** Finishes even when the screen that asked for it closes. */
+    fun background(work: suspend () -> Unit) {
+        scope.launch { runCatching { work() } }
+    }
 
     companion object {
         @Volatile private var graph: AppGraph? = null

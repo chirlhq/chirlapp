@@ -1,5 +1,6 @@
 package dev.connect.app
 
+import androidx.compose.foundation.layout.FlowRow
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import androidx.activity.compose.BackHandler
@@ -474,10 +475,12 @@ fun SimSelector(
 
 @Composable
 fun ActionTray(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Row(
+    // One row when everything fits, more rows with very large text.
+    FlowRow(
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
         content = content,
     )
 }

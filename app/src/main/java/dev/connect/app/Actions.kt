@@ -1,5 +1,9 @@
 package dev.connect.app
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.spring
@@ -42,9 +46,25 @@ fun FloatingAction(text: String, icon: ImageVector, modifier: Modifier = Modifie
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(icon, null, Modifier.size(20.dp))
-            Text(text, style = MaterialTheme.typography.labelLarge)
+            Text(text, maxLines = 1, style = MaterialTheme.typography.labelLarge)
         }
     }
+}
+
+/** Large text on a narrow screen. Buttons side by side would break inside their words there. */
+@Composable
+fun cramped(): Boolean =
+    LocalConfiguration.current.let { it.screenWidthDp / LocalDensity.current.fontScale < 260 }
+
+/** Short labels under icons in a tight row. They grow a little, but never break inside a word. */
+@Composable
+fun Capped(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val most = if (cramped()) 1.1f else 1.3f
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, minOf(density.fontScale, most)),
+        content = content,
+    )
 }
 
 /** Calls the person in a list row. Plain, so a long list stays calm. */
@@ -73,7 +93,7 @@ fun ColumnScope.ListWithAction(
 ) {
     val still = LocalReducedMotion.current
     Box(Modifier.weight(1f).fillMaxWidth()) {
-        list(PaddingValues(bottom = if (show) 76.dp else 12.dp))
+        list(PaddingValues(bottom = if (show) (if (cramped()) 132.dp else 76.dp) else 12.dp))
         androidx.compose.animation.AnimatedVisibility(
             show,
             Modifier.align(Alignment.BottomEnd).padding(bottom = 12.dp),
@@ -83,13 +103,22 @@ fun ColumnScope.ListWithAction(
             exit =
                 if (still) ExitTransition.None else fadeOut(tween(100)) + scaleOut(tween(100), .8f),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                also()
-                FloatingAction(text, icon, tap = tap)
-            }
+            if (cramped())
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    also()
+                    FloatingAction(text, icon, tap = tap)
+                }
+            else
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    also()
+                    FloatingAction(text, icon, tap = tap)
+                }
         }
     }
 }

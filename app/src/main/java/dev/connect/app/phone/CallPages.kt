@@ -104,6 +104,14 @@ fun CallSettingsScreen(
             MenuRow(Icons.Outlined.Voicemail, "Voicemail", "Or hold 1 on the keypad") {
                 callVoicemail(context)
             }
+            MenuRow(
+                Icons.Outlined.Mic,
+                "Recordings",
+                if (dev.connect.app.recording.CallRecorder.supported(context)) "Calls you recorded"
+                else "Keep audio files with a person",
+            ) {
+                go(Screen(Page.Recordings))
+            }
             MenuRow(Icons.Outlined.Shield, "Spam & blocking", "") { go(Screen(Page.Protection)) }
             MenuRow(
                 Icons.Outlined.Videocam,

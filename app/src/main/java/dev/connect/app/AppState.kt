@@ -30,6 +30,7 @@ data class AppState(
     /** What bank texts say about money, newest first. Built by [withActivity]. */
     val payments: List<dev.connect.app.smart.Payment> = emptyList(),
     val planned: Content<List<dev.connect.app.sms.Planned>> = Content.Loading,
+    val recordings: Content<List<dev.connect.app.recording.Recording>> = Content.Loading,
     /** Null until loaded, or when it cannot be read. */
     val trash: List<TrashEntry>? = null,
     /** Steps done and in total while messages move to Trash. */

@@ -1,10 +1,13 @@
 package dev.connect.app
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -86,7 +89,7 @@ private fun Payment.icon(): ImageVector =
     when (money.kind) {
         MoneyKind.Spent -> Icons.Outlined.NorthEast
         MoneyKind.Received -> Icons.Outlined.SouthWest
-        MoneyKind.Bill -> Icons.Outlined.ReceiptLong
+        MoneyKind.Bill -> Icons.AutoMirrored.Outlined.ReceiptLong
         MoneyKind.Reminder -> Icons.Outlined.EventRepeat
     }
 
@@ -135,10 +138,13 @@ internal fun FinanceScreen(
         if (all.isEmpty()) {
             item {
                 EmptyState(
-                    Art.Trays,
+                    Art.Purse,
                     "No bank messages yet",
                     "Payments and bills from your bank’s texts appear here. They’re read only on this device.",
-                )
+                ) {
+                    if (state.grants[Access.Sms] != Grant.Ready)
+                        SpringButton({ go(Screen(Page.Setup)) }) { Text("Turn on SMS access") }
+                }
             }
             return@LazyColumn
         }
@@ -155,12 +161,12 @@ internal fun FinanceScreen(
         }
         item(key = "filter") {
             Row(
-                Modifier.padding(top = 8.dp),
+                Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(null to "All", MoneyKind.Spent to "Spent", MoneyKind.Received to "Received")
                     .forEach { (kind, label) ->
-                        FilterChip(show == kind, { show = kind }, { Text(label) })
+                        FilterChip(show == kind, { show = kind }, { Text(label, maxLines = 1) })
                     }
             }
         }

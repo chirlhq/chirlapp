@@ -89,6 +89,7 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                 state.update { it.copy(planned = loaded) }
             }
         }
+        viewModelScope.launch { graph.recordings.revision.collect { loadRecordings() } }
         viewModelScope.launch {
             graph.drafts.all.collect { drafts -> state.update { it.copy(drafts = drafts) } }
         }
@@ -242,6 +243,15 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
         attempt { planned.reconcile() }
         loadReminders()
         bin.changed()
+    }
+
+    private suspend fun loadRecordings() {
+        val loaded = safeLoad(graph.recordings)
+        state.update { it.copy(recordings = loaded) }
+    }
+
+    fun retryRecordings() {
+        viewModelScope.launch { loadRecordings() }
     }
 
     private suspend fun loadReminders() {

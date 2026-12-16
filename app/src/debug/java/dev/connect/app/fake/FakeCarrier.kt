@@ -237,6 +237,13 @@ class FakeCarrierControl : BroadcastReceiver() {
                             .build()
                     )
                 }
+            // Records the emulator's microphone in place of the call.
+            "record" ->
+                dev.connect.app.recording.CallRecorder.trial =
+                    android.media.MediaRecorder.AudioSource.MIC
+            "speech" ->
+                dev.connect.app.recording.Speech.trial =
+                    ComponentName(context, FakeSpeech::class.java)
             "remove" ->
                 for (i in 1..2) manager.unregisterPhoneAccount(FakeCarrier.handle(context, i))
             "ring" ->

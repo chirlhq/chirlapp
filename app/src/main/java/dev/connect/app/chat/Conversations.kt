@@ -1,5 +1,7 @@
 package dev.connect.app.chat
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.spring
@@ -15,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Forward
 import androidx.compose.material.icons.outlined.*
@@ -86,7 +89,8 @@ internal fun ColumnScope.Inbox(
         { go(Screen(Page.NewMessage)) },
         show = !selecting && !archive,
         also = {
-            SpringTonalButton({ go(Screen(Page.Scheduled)) }, Modifier.heightIn(min = 48.dp)) {
+            // Planned texts stay reachable after SMS access is gone, because they need attention then.
+            if (handled || state.scheduled.isNotEmpty()) SpringTonalButton({ go(Screen(Page.Scheduled)) }, Modifier.heightIn(min = 48.dp)) {
                 if (state.scheduled.any { it.hold != Hold.None }) {
                     Icon(
                         Icons.Outlined.ErrorOutline,
@@ -129,7 +133,11 @@ internal fun ColumnScope.Inbox(
             }
         if (handled && !selecting && !archive)
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val tight = cramped()
+                Row(
+                    if (tight) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     listOf(
                             "Finance" to Page.Finance,
                             "OTPs" to Page.Codes,
@@ -138,12 +146,17 @@ internal fun ColumnScope.Inbox(
                         .forEach { (label, page) ->
                             Surface(
                                 { go(Screen(page)) },
-                                Modifier.weight(1f).heightIn(min = 48.dp),
+                                (if (tight) Modifier else Modifier.weight(1f)).heightIn(min = 48.dp),
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Text(label, style = MaterialTheme.typography.labelLarge)
+                                    Text(
+                                        label,
+                                        Modifier.padding(horizontal = 16.dp),
+                                        maxLines = 1,
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
                                 }
                             }
                         }
@@ -521,6 +534,8 @@ internal fun ColumnScope.Thread(
                 )
                 Text(
                     if (group) "${members.size} people" else "View timeline",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -666,6 +681,17 @@ internal fun ColumnScope.Thread(
         )
         return
     }
+    // Remembered from when the chat opened, because reading it clears the count.
+    val missed = rememberSaveable(address) { messages.count { it.unread && it.code == null } }
+    if (missed >= 3 && !group && state.prefs?.summaries == true)
+        SpringTonalButton(
+            { go(Screen(Page.Summary, "chat:$number")) },
+            Modifier.padding(bottom = 4.dp).heightIn(min = 48.dp),
+        ) {
+            Icon(Icons.AutoMirrored.Outlined.Notes, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Sum up $missed new messages")
+        }
     PlannedHint(state.scheduled.filter { addressKey(it.number) == address }, go)
     Composer(
         number,

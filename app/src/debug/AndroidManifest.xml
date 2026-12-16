@@ -1,9 +1,13 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:tools="http://schemas.android.com/tools" xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <!-- A pretend carrier for trying calls on an emulator. Only debug builds contain it. -->
         <service android:name=".fake.FakeCarrier" android:exported="true"
             android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
             <intent-filter><action android:name="android.telecom.ConnectionService"/></intent-filter>
+        </service>
+        <service android:name=".fake.FakeSpeech" tools:ignore="NewApi" android:exported="true"
+            android:permission="android.permission.BIND_SPEECH_RECOGNITION_SERVICE">
+            <intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter>
         </service>
         <receiver android:name=".fake.FakeCarrierControl" android:exported="true"
             android:permission="android.permission.DUMP" />

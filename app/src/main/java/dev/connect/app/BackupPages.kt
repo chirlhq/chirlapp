@@ -147,7 +147,7 @@ internal fun BackupScreen(model: ConnectModel, back: () -> Unit) {
         },
     ) {
         Text(
-            "Includes contacts saved in Chirl, private notes, reminders, scheduled texts and settings. Your calls, texts and phone contacts stay with Android and aren’t included.",
+            "Includes contacts saved in Chirl, private notes, reminders, scheduled texts and settings. Your calls, texts and phone contacts stay with Android and aren’t included. Neither are recordings.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(

@@ -35,6 +35,8 @@ data class Preferences(
     val theme: String = "System",
     val reducedMotion: Boolean = false,
     val pip: Boolean = true,
+    /** Summaries made on this device. Off until the person turns them on. */
+    val summaries: Boolean = false,
     val favourites: Map<String, Boolean> = emptyMap(),
     val preferred: Map<String, String> = emptyMap(),
     val dismissed: Set<String> = emptySet(),

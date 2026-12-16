@@ -86,7 +86,7 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
             singleLine = true,
             shape = CircleShape,
             placeholder = {
-                Text("Search contacts")
+                Text("Search contacts", maxLines = 1, overflow = TextOverflow.Ellipsis)
             },
             leadingIcon = { Icon(Icons.Outlined.Search, "Search") },
             trailingIcon = {
@@ -190,7 +190,11 @@ fun ActivityFeed(
     reminders: (suspend dev.connect.app.reminders.RemindersRepository.() -> Unit, (Boolean) -> Unit) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        // With large text the card would cover the history, so it scrolls with it.
+        val inside = cramped()
         LazyColumn(Modifier.weight(1f)) {
+            if (inside && state.prefs?.pip == true)
+                item { PipCard(state, go, change, reminders) }
             // Says why texts are missing, which would otherwise look like an empty or lost history.
             if (state.grants[Access.Sms] == Grant.Ask)
                 item {
@@ -246,7 +250,7 @@ fun ActivityFeed(
                     }
             }
         }
-        if (state.prefs?.pip == true) PipCard(state, go, change, reminders)
+        if (!inside && state.prefs?.pip == true) PipCard(state, go, change, reminders)
     }
 }
 
@@ -278,7 +282,7 @@ fun PersonScreen(
         return
     }
     val history =
-        remember(state.calls, state.messages, state.notes, state.reminders, person) {
+        remember(state.calls, state.messages, state.notes, state.reminders, state.recordings, person) {
             val address = addressKey(number)
             val events =
                 state.events.filter {
@@ -295,6 +299,11 @@ fun PersonScreen(
                     if (unknown) it.personId.isEmpty() && matchNumber(it.number, number)
                     else it.personId == person.id
                 }
+            val recorded =
+                (state.recordings as? Content.Ready)?.value.orEmpty().filter { item ->
+                    if (unknown) matchNumber(item.number, number)
+                    else person.numbers.any { matchNumber(it, item.number) }
+                }
             (events +
                     reminders.map {
                         Interaction(
@@ -304,6 +313,15 @@ fun PersonScreen(
                             localTime(it.dueAt),
                             timestamp = it.dueAt,
                             pending = it.pending,
+                        )
+                    } +
+                    recorded.map {
+                        Interaction(
+                            "rec-" + it.id,
+                            person.id,
+                            dev.connect.app.phone.callTime(it.length / 1000),
+                            localTime(it.at),
+                            timestamp = it.at,
                         )
                     } +
                     notes.map {
@@ -321,7 +339,7 @@ fun PersonScreen(
         history.filter {
             when (filter) {
                 "All" -> true
-                "Calls" -> it.id.startsWith("call-")
+                "Calls" -> it.id.startsWith("call-") || it.id.startsWith("rec-")
                 "Notes" -> it.id.startsWith("note-")
                 else -> it.id.startsWith("sms-") || it.id.startsWith("mms-")
             }
@@ -373,9 +391,11 @@ fun PersonScreen(
                         shape = RoundedCornerShape(28.dp, 8.dp, 8.dp, 28.dp),
                         contentPadding = PaddingValues(8.dp),
                     ) {
-                        Icon(Icons.Outlined.Phone, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Call")
+                        if (!cramped()) {
+                            Icon(Icons.Outlined.Phone, null)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text("Call", maxLines = 1)
                     }
                     SpringTonalButton(
                         { go(Screen(Page.Chat, number)) },
@@ -383,9 +403,11 @@ fun PersonScreen(
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(8.dp),
                     ) {
-                        Icon(Icons.Outlined.ChatBubbleOutline, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Message")
+                        if (!cramped()) {
+                            Icon(Icons.Outlined.ChatBubbleOutline, null)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text("Message", maxLines = 1)
                     }
                     SpringTonalButton(
                         { video = true },
@@ -461,6 +483,7 @@ fun PersonScreen(
                         val note = e.id.startsWith("note-")
                         val call = e.id.startsWith("call-")
                         val reminder = e.id.startsWith("reminder-")
+                        val recording = e.id.startsWith("rec-")
                         val rail = MaterialTheme.colorScheme.secondaryContainer
                         val last = e.id == rows.last().id
                         Row(
@@ -486,6 +509,8 @@ fun PersonScreen(
                                                 )
                                             )
                                         call -> selected = e
+                                        recording ->
+                                            go(Screen(Page.Recording, e.id.removePrefix("rec-")))
                                         reminder ->
                                             go(
                                                 Screen(
@@ -512,6 +537,7 @@ fun PersonScreen(
                                     when {
                                         note -> Icons.Outlined.Description
                                         call -> Icons.Outlined.Phone
+                                        recording -> Icons.Outlined.Mic
                                         reminder -> Icons.Outlined.Notifications
                                         else -> Icons.Outlined.ChatBubbleOutline
                                     },
@@ -525,6 +551,7 @@ fun PersonScreen(
                                     when {
                                         note -> "Private note"
                                         call -> e.label
+                                        recording -> "Recording"
                                         reminder -> if (e.pending) "Reminder" else "Reminder done"
                                         e.incoming -> person.name
                                         else -> "You"

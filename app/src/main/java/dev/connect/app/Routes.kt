@@ -43,6 +43,9 @@ enum class Page(val title: String) {
     Alerts("Alerts"),
     Backup("Backup"),
     Restore("Restore"),
+    Recordings("Recordings"),
+    Recording("Recording"),
+    Summary("Summary"),
     ContactTools("Manage contacts"),
     Import("Import contacts"),
 }

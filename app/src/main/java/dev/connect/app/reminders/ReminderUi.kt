@@ -306,6 +306,8 @@ fun ReminderEditor(
         (existing?.sourceId ?: source.substringAfter(':', "")).let { key ->
             state.money.find { kind == ReminderKind.Bill && it.id == key }
         }
+    // A plan from a summary: "plan:TIME:words". It is only filled in here and waits for Save.
+    val plan = source.takeIf { it.startsWith("plan:") }?.removePrefix("plan:")
     val birthday = person?.birthday?.let { parseBirthday(it) }
     val initialText =
         existing?.text
@@ -313,6 +315,7 @@ fun ReminderEditor(
                 kind == ReminderKind.Bill ->
                     if (bill?.money?.channel == dev.connect.app.smart.Channel.Card) "Pay card bill"
                     else "Pay " + (bill?.sender ?: "bill")
+                plan != null -> plan.substringAfter(':')
                 name.isEmpty() -> ""
                 kind == ReminderKind.Birthday -> "Wish $name a happy birthday"
                 kind == ReminderKind.Note -> "Follow up with $name"
@@ -330,6 +333,10 @@ fun ReminderEditor(
                 val due = bill.money.due.atTime(MORNING)
                 listOf(due.minusDays(1), due).find { it > LocalDateTime.now() } ?: tomorrow()
             }
+            plan != null ->
+                plan.substringBefore(':').toLongOrNull()
+                    ?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() }
+                    ?.takeIf { it > LocalDateTime.now() } ?: tomorrow()
             else -> tomorrow()
         }
     }

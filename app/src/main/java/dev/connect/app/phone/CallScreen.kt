@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.automirrored.outlined.CallMerge
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.*
@@ -40,6 +41,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.connect.app.recording.CallRecorder
+import dev.connect.app.recording.Consent
 import dev.connect.app.*
 import kotlinx.coroutines.delay
 
@@ -60,6 +63,7 @@ fun VoiceScreen(call: Call, revision: Int, showPip: Boolean, minimize: () -> Uni
     val person = CallRegistry.people[call]
     val name = call.title()
     var keys by remember(call) { mutableStateOf(false) }
+    var consent by remember(call) { mutableStateOf(false) }
     var replies by remember(call) { mutableStateOf(false) }
     var elapsed by remember(call) { mutableLongStateOf(0L) }
     LaunchedEffect(status, call) {
@@ -193,7 +197,13 @@ fun VoiceScreen(call: Call, revision: Int, showPip: Boolean, minimize: () -> Uni
             if (ringing) Incoming(call) { replies = true }
             else {
                 link?.let { Notice(it) }
-                Live(call, status, keys, tight, { keys = !keys }, service)
+                RecordingBar(call)
+                if (consent && status == Call.STATE_ACTIVE) {
+                    Consent({ consent = false }) { CallRecorder.start(context, call) }
+                    RoundAction(Icons.Outlined.CallEnd, "End call", colors.error, colors.onError) {
+                        call.disconnect()
+                    }
+                } else Live(call, status, keys, tight, { keys = !keys }, service) { consent = true }
             }
             Spacer(Modifier.height(20.dp))
         }
@@ -397,6 +407,44 @@ private val ROUTES =
         CallAudioState.ROUTE_WIRED_HEADSET to "Headset",
     )
 
+/** Always visible while recording, also with the keypad open. */
+@Composable
+private fun RecordingBar(call: Call) {
+    val session = CallRecorder.session
+    if (session?.call === call) {
+        var seconds by remember(session) { mutableLongStateOf(0) }
+        LaunchedEffect(session) {
+            while (true) {
+                seconds = (android.os.SystemClock.elapsedRealtime() - session.since) / 1000
+                delay(500)
+            }
+        }
+        Row(
+            Modifier.padding(bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                Icons.Filled.FiberManualRecord,
+                null,
+                Modifier.size(16.dp),
+                MaterialTheme.colorScheme.error,
+            )
+            Text("Recording " + callTime(seconds))
+        }
+    }
+    val notice = CallRecorder.notice ?: return
+    LaunchedEffect(notice) {
+        delay(4_000)
+        CallRecorder.notice = null
+    }
+    Text(
+        notice,
+        Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
 @Composable
 private fun Live(
     call: Call,
@@ -405,6 +453,7 @@ private fun Live(
     tight: Boolean,
     toggleKeys: () -> Unit,
     service: InCallService?,
+    record: () -> Unit,
 ) {
     CallRegistry.revision
     val context = LocalContext.current
@@ -468,6 +517,17 @@ private fun Live(
                 ) {
                     openKeypad(context)
                 }
+            if (CallRecorder.supported(context)) {
+                val on = CallRecorder.session?.call === call
+                Control(
+                    if (on) "Stop" else "Record",
+                    if (on) Icons.Outlined.Stop else Icons.Outlined.FiberManualRecord,
+                    on,
+                    enabled = on || status == Call.STATE_ACTIVE,
+                ) {
+                    if (on) CallRecorder.stop(context) else record()
+                }
+            }
             val link = CallRegistry.videos[call]
             if (link != null && call.canAddVideo())
                 Control(
@@ -521,11 +581,14 @@ internal fun RowScope.Control(
             val tint = if (on) colors.onPrimary else colors.onSurface
             Icon(icon, null, tint = if (enabled) tint else tint.copy(alpha = .35f))
         }
-        Text(
-            title,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .4f),
-        )
+        dev.connect.app.Capped {
+            Text(
+                title,
+                maxLines = 1,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .4f),
+            )
+        }
     }
 }
 

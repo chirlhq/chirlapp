@@ -273,7 +273,7 @@ internal fun PersonLine(
             Text(title, fontWeight = FontWeight.Medium)
             Text(
                 detail,
-                maxLines = 1,
+                maxLines = if (cramped()) 2 else 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,

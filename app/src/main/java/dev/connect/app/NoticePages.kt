@@ -6,6 +6,8 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.PhoneMissed
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -107,7 +109,7 @@ internal fun NotificationsScreen(
                 bills.forEach { bill ->
                     Notice({ change { it.copy(dismissed = it.dismissed + bill.id) } }, flush = true) {
                         MenuRow(
-                            Icons.Outlined.ReceiptLong,
+                            Icons.AutoMirrored.Outlined.ReceiptLong,
                             bill.billName() + " / " + (bill.money.amount?.show() ?: "amount unknown"),
                             "Due " + inline(bill.money.due!!),
                         ) {
@@ -182,7 +184,7 @@ private class AlertKind(val id: String, val title: String, val icon: ImageVector
 private val alertKinds =
     listOf(
         AlertKind("voice_calls", "Incoming calls", Icons.Outlined.Phone),
-        AlertKind("missed_calls", "Missed calls", Icons.Outlined.PhoneMissed),
+        AlertKind("missed_calls", "Missed calls", Icons.AutoMirrored.Outlined.PhoneMissed),
         AlertKind("silenced_calls", "Silenced calls", Icons.Outlined.PhoneDisabled),
         AlertKind("messages", "Messages", Icons.Outlined.ChatBubbleOutline),
         AlertKind("codes", "Login codes", Icons.Outlined.Password),

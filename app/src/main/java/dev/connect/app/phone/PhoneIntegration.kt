@@ -332,6 +332,9 @@ object CallRegistry {
         publish()
     }
 
+    /** Shows in the alert that recording started or stopped. */
+    fun recordingChanged() = publish()
+
     fun detach(call: Call) {
         attached.remove(call)?.let { call.unregisterCallback(it) }
         people.remove(call)
@@ -343,6 +346,7 @@ object CallRegistry {
     fun release() {
         attached.forEach { (call, cb) -> call.unregisterCallback(cb) }
         attached.clear()
+        service?.let { dev.connect.app.recording.CallRecorder.follow(it, null) }
         people.clear()
         videos.values.forEach { it.close() }
         videos.clear()
@@ -357,6 +361,7 @@ object CallRegistry {
         revision++
         sense()
         val ctx = service ?: return
+        dev.connect.app.recording.CallRecorder.follow(ctx, current)
         val manager = ctx.getSystemService(NotificationManager::class.java)
         val call = current
         if (call == null) {
@@ -400,6 +405,7 @@ object CallRegistry {
                     when {
                         silenced -> "Silenced call"
                         ringing -> if (call.video) "Incoming video call" else "Incoming call"
+                        dev.connect.app.recording.CallRecorder.session != null -> "Recording this call"
                         else -> "Call in progress"
                     }
                 )

@@ -151,6 +151,31 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                             dev.connect.app.widget.WidgetsScreen(state, go)
                                         Page.Backup -> BackupScreen(model) { nav.popBackStack() }
                                         Page.Restore -> RestoreScreen(model) { nav.popBackStack() }
+                                        Page.Recordings ->
+                                            dev.connect.app.recording.RecordingsScreen(
+                                                state,
+                                                go,
+                                                model::retryRecordings,
+                                            )
+                                        Page.Recording ->
+                                            dev.connect.app.recording.RecordingScreen(
+                                                route,
+                                                state,
+                                                go,
+                                            ) {
+                                                if (nav.currentBackStackEntry == entry)
+                                                    nav.popBackStack()
+                                            }
+                                        Page.Summary ->
+                                            dev.connect.app.recording.SummaryScreen(
+                                                route,
+                                                state,
+                                                model,
+                                                go,
+                                            ) {
+                                                if (nav.currentBackStackEntry == entry)
+                                                    nav.popBackStack()
+                                            }
                                         Page.Scheduled ->
                                             dev.connect.app.chat.ScheduledList(state, go)
                                         Page.Schedule ->
@@ -372,6 +397,7 @@ private fun TabBar(
             Icons.Outlined.ChatBubbleOutline,
             Icons.Outlined.PeopleOutline,
         )
+    Capped {
     ShortNavigationBar(containerColor = MaterialTheme.colorScheme.background) {
         tabs.forEachIndexed { i, destination ->
             ShortNavigationBarItem(
@@ -402,5 +428,6 @@ private fun TabBar(
                 label = { Text(if (i == 0) "Activity" else destination.title) },
             )
         }
+    }
     }
 }

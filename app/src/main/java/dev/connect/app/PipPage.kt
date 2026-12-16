@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.automirrored.outlined.PhoneMissed
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -197,18 +198,21 @@ internal fun PipCard(
                     Icon(Icons.Outlined.Close, "Dismiss")
                 }
             }
-            Row(
+            val tight = cramped()
+            FlowRow(
                 Modifier.padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val wide = if (tight) Modifier.fillMaxWidth() else Modifier.weight(1f)
                 if (next is Nudge.Bill) {
                     SpringButton(
                         { go(billReminder(next.payment)) },
-                        Modifier.weight(1f).heightIn(min = 48.dp),
+                        wide.heightIn(min = 48.dp),
                     ) {
                         Text("Remind me")
                     }
-                    return@Row
+                    return@FlowRow
                 }
                 val at = remember(event.id) { System.currentTimeMillis() + 3_600_000 }
                 FilledTonalButton(
@@ -226,7 +230,7 @@ internal fun PipCard(
                         failed = false
                         reminders({ put(reminder) }) { if (it) saved = reminder else failed = true }
                     },
-                    Modifier.weight(1f).heightIn(min = 48.dp),
+                    wide.heightIn(min = 48.dp),
                     colors =
                         ButtonDefaults.filledTonalButtonColors(
                             MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -252,7 +256,7 @@ internal fun PipCard(
                     }
                     SpringButton(
                         { placeVoiceCall(context, event.number) },
-                        Modifier.weight(1f).heightIn(min = 48.dp),
+                        wide.heightIn(min = 48.dp),
                     ) {
                         Icon(Icons.Outlined.Phone, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
@@ -261,7 +265,7 @@ internal fun PipCard(
                 } else
                     SpringButton(
                         { go(Screen(Page.Chat, event.number)) },
-                        Modifier.weight(1f).heightIn(min = 48.dp),
+                        wide.heightIn(min = 48.dp),
                     ) {
                         Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
@@ -291,10 +295,10 @@ private fun CardHead(
     ) {
         PipFace(Modifier.size(52.dp), pose)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(title, maxLines = 2, style = MaterialTheme.typography.titleMedium)
+            Text(title, maxLines = if (cramped()) 4 else 2, style = MaterialTheme.typography.titleMedium)
             Text(
                 detail,
-                maxLines = 1,
+                maxLines = if (cramped()) 3 else 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -316,6 +320,17 @@ internal fun PipScreen(
                 it.latest.incoming && it.latest.personId.isNotEmpty() && it.latest.members.isEmpty()
             }
             ?.latest
+    // The one with the most from the last two weeks is the hardest to catch up on.
+    val busiest =
+        remember(state.conversations) {
+            val now = System.currentTimeMillis()
+            state.conversations
+                .filter { it.latest.personId.isNotEmpty() && it.latest.members.isEmpty() }
+                .maxByOrNull { chat ->
+                    dev.connect.app.recording.lines(chat.messages, now).count { !it.mine }
+                }
+                ?.latest
+        }
     val missed = state.events.count { it.missed && it.unread }
     PageColumn {
         Surface(
@@ -349,6 +364,16 @@ internal fun PipScreen(
                     go(Screen(Page.Chat, recent.number))
                 }
             }
+            busiest?.let { chat ->
+                val name = state.contacts.find { it.id == chat.personId }?.name ?: chat.number
+                MenuRow(
+                    Icons.AutoMirrored.Outlined.Notes,
+                    "Sum up messages from " + name.substringBefore(' '),
+                    "Made on this phone",
+                ) {
+                    go(Screen(Page.Summary, "chat:" + chat.number))
+                }
+            }
             MenuRow(
                 Icons.AutoMirrored.Outlined.PhoneMissed,
                 "Who called while I was away?",
@@ -368,6 +393,16 @@ internal fun PipScreen(
             Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
             Text(if (prefs.pip) "Hide Pip on Activity" else "Show Pip on Activity")
+        }
+        Group {
+            SwitchRow(
+                Icons.AutoMirrored.Outlined.Notes,
+                "Summaries",
+                "Quotes the main points. Nothing leaves this phone.",
+                prefs.summaries,
+            ) { on ->
+                change { it.copy(summaries = on) }
+            }
         }
         if (!prefs.pip)
             Text(
