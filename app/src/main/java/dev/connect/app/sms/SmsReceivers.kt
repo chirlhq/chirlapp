@@ -12,11 +12,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Telephony.Mms
 import android.provider.Telephony.Sms
+import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import dev.connect.app.MainActivity
 import dev.connect.app.addressKey
-import dev.connect.app.data.PrivateStore
 import dev.connect.app.deviceRepositories
 import dev.connect.app.Content
 import dev.connect.app.initRegion
@@ -70,27 +71,22 @@ class SmsDeliverReceiver : BroadcastReceiver() {
     }
 }
 
-/** Keeps the notice of a photo message until Connect can download it. */
+/** Saves the notice first, so a failed download can be tried again. */
 class MmsPushReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Sms.Intents.WAP_PUSH_DELIVER_ACTION) return
         val pdu = intent.getByteArrayExtra("data") ?: return
-        background {
-            PrivateStore(context)
-                .write(
-                    "mms-notice-" + System.currentTimeMillis(),
-                    java.util.Base64.getEncoder().encodeToString(pdu),
-                )
-            alerts(context)
-                .notify(
-                    NOTIFICATION + 1,
-                    builder(context)
-                        .setContentTitle("Photo message waiting")
-                        .setContentText("Connect can’t download photo messages yet.")
-                        .build(),
-                )
-        }
+        val line = line(intent)
+        background { receivePhotoNotice(context, pdu, line) }
     }
+}
+
+internal suspend fun receivePhotoNotice(context: Context, pdu: ByteArray, line: Int) {
+    initRegion(context)
+    val gateway = MmsGateway(context)
+    val row = gateway.receiveNotice(pdu, line) ?: return
+    if (gateway.roaming(line)) gateway.waiting(row)?.let { showMessage(context, it) }
+    else gateway.download(row)
 }
 
 class SmsStatusReceiver : BroadcastReceiver() {
@@ -108,7 +104,29 @@ class SmsStatusReceiver : BroadcastReceiver() {
                         intent.getStringExtra("format"),
                     )
                 }
-            Intent.ACTION_BOOT_COMPLETED -> background { gateway.reconcile(restarted = true) }
+            MMS_SENT ->
+                background {
+                    MmsGateway(context)
+                        .onSent(
+                            data ?: return@background,
+                            code,
+                            intent.getByteArrayExtra(SmsManager.EXTRA_MMS_DATA),
+                        )
+                }
+            MMS_DOWNLOADED ->
+                background {
+                    initRegion(context)
+                    val received =
+                        MmsGateway(context).onDownloaded(data ?: return@background, code)
+                            ?: return@background
+                    if (received.group || OpenChat.address != addressKey(received.number))
+                        showMessage(context, received)
+                }
+            Intent.ACTION_BOOT_COMPLETED ->
+                background {
+                    gateway.reconcile(restarted = true)
+                    MmsGateway(context).reconcile(restarted = true)
+                }
         }
     }
 }
@@ -127,7 +145,9 @@ class SmsActionReceiver : BroadcastReceiver() {
                 if (!gateway.send(number, text.orEmpty(), (choice as? LineChoice.Ready)?.id))
                     return@background
             }
-            gateway.markRead(unread(context, thread).map { it.id })
+            val (photos, texts) = unread(context, thread).partition { it.photo }
+            gateway.markRead(texts.map { it.id })
+            MmsGateway(context).markRead(photos.map { it.id })
             hideMessages(context, thread)
         }
     }
@@ -158,9 +178,51 @@ class RespondService : Service() {
     }
 }
 
-private data class Unread(val id: Long, val body: String, val date: Long)
+private data class Unread(
+    val id: Long,
+    val body: String,
+    val date: Long,
+    val photo: Boolean = false,
+)
 
 private fun unread(context: Context, thread: Long): List<Unread> =
+    (unreadTexts(context, thread) + unreadPhotos(context, thread)).sortedBy { it.date }
+
+private fun unreadPhotos(context: Context, thread: Long): List<Unread> =
+    context.contentResolver
+        .query(
+            Mms.Inbox.CONTENT_URI,
+            arrayOf(Mms._ID, Mms.DATE, Mms.MESSAGE_TYPE),
+            "thread_id=? AND read=0 AND m_type IN ($M_NOTICE,$M_RECEIVED)",
+            arrayOf(thread.toString()),
+            null,
+        )
+        ?.use {
+            buildList {
+                while (it.moveToNext()) {
+                    val text =
+                        if (it.getInt(2) == M_NOTICE) "Photo message. Tap to download."
+                        else photoText(context, it.getLong(0))
+                    add(Unread(it.getLong(0), text, it.getLong(1) * 1000, photo = true))
+                }
+            }
+        }
+        .orEmpty()
+
+private fun photoText(context: Context, row: Long): String =
+    context.contentResolver
+        .query(
+            Uri.parse("content://mms/$row/part"),
+            arrayOf(Mms.Part.TEXT),
+            "ct='text/plain'",
+            null,
+            null,
+        )
+        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        .orEmpty()
+        .ifBlank { "Photo" }
+
+private fun unreadTexts(context: Context, thread: Long): List<Unread> =
     context.contentResolver
         .query(
             Sms.Inbox.CONTENT_URI,
@@ -227,7 +289,8 @@ private suspend fun showMessage(context: Context, message: SmsGateway.Received) 
         PendingIntent.getActivity(
             context,
             0,
-            Intent(Intent.ACTION_SENDTO, target)
+            (if (message.group) Intent(Intent.ACTION_VIEW, Uri.parse("connect://open/messages"))
+                else Intent(Intent.ACTION_SENDTO, target))
                 .setClass(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
@@ -246,7 +309,7 @@ private suspend fun showMessage(context: Context, message: SmsGateway.Received) 
                     )
                     .build()
             )
-    if (canReply(message.number)) {
+    if (!message.group && canReply(message.number)) {
         // Android writes the typed reply into this intent.
         val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
         note.addAction(

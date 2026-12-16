@@ -26,7 +26,7 @@ Spring settings live in `Motion.kt`. Lower the first `spring` value for more bou
 | Task | Implementation |
 |---|---|
 | A01 | Compose, Material 3, serializable routes, previews with fixture feeds. First run starts with skippable setup. |
-| A02 | Android contacts and notification requests, access refresh on resume, separate dialer and SMS role checks. The dialer role is optional. Connect leaves SMS delivery with the existing messaging app. |
+| A02 | Android contacts and notification requests, access refresh on resume, separate dialer and SMS role checks. Both roles are optional. Until Connect is the SMS app, the existing app keeps all texts. |
 | A03 | Activity, Calls, Messages, Contacts, nested pages, single-top external intents and state restoration. |
 | A04 | Repository boundaries and typed content states. Contacts read the Android provider when allowed. Locally created contacts and preferences persist offline. Calls and messages expose access limitations, while unused feeds return empty states. |
 | A05 | Authenticated AES-GCM encrypted app files under noBackupFilesDir, non-exportable Android Keystore keys, no Internet permission. No cloud sync or analytics. |
@@ -37,9 +37,9 @@ Spring settings live in `Motion.kt`. Lower the first `spring` value for more bou
 - Contacts and timelines support favourites, preferred numbers, local editing, device contact editor handoff, history filters and encrypted private notes. Local entries stay in Connect unless explicitly copied. Provider merges and number changes need further testing.
 - Activity includes recent contacts and missed-call follow-up. The notification centre can dismiss missed-call entries independently of the source history. Pip poses remain incomplete.
 - Calls use the current dialer by default. Opting into the Android dialer role enables Telecom integration and call history with the appropriate grants. Exercise incoming calls and notification controls on an emulator. Multi-SIM, Bluetooth and locked-screen behaviour need hardware testing.
-- In the preview build, Messages saves encrypted text drafts per recipient. The system SMS app handles final review, recipient confirmation, sending and delivery. Photos are temporary. The debug build has native SMS, described below. Video opens WhatsApp for the user to initiate the call.
+- Until Connect is the SMS app, Messages saves encrypted text drafts and the system SMS app sends them. Video opens WhatsApp for the user to initiate the call.
 
-## Native SMS, debug build only
+## Texts and photo messages
 
 | Task | Implementation |
 |---|---|
@@ -47,11 +47,16 @@ Spring settings live in `Motion.kt`. Lower the first `spring` value for more bou
 | E02 | Threads with day separators, and drafts and sending SIM kept per conversation. |
 | E03 | Send, receive, long texts, delivery reports, retry and duplicate protection. "Delivered" needs a report for every part. After a restart an unanswered send is marked "May not have sent" and is never resent automatically. |
 | E06 | Alerts per conversation with Reply and Mark read. Lock-screen alerts hide the content. New texts do not disturb a draft or the scroll position. |
-| E04, E05 | Photo messages and scheduled texts are not built. |
+| E04 | Up to four photos from the system picker, with preview, remove, caption and a note that it sends as MMS. Photos shrink to the carrier's size limit and lose their location data. Downloads start by themselves, except while roaming. A failed one waits for a tap and is also tried again. |
+| E05 | Scheduled texts are not built, so the photo button stands alone instead of a plus menu. |
+| Emoji | Picker with recent emoji. A message of one to three emoji is drawn large. |
+| RCS | Not available. Android has no public RCS API, and the permission it needs is only given to system and carrier apps. Group messages can be read but not answered. |
 
-- The SMS permissions and services are in `app/src/debug`, and `sms_ready` is off elsewhere. Android therefore cannot make the preview build the SMS app. Move them to `src/main` only when photo messages can be received, because a default SMS app that cannot do so loses them.
-- Use an emulator. `SmsGatewayTest` takes the SMS role and sends texts, and skips itself on a physical device. Simulate a text with `adb emu sms send 5555210102 "Hello"`.
-- Checked on 16 December 2026 on an Android 15 emulator: all 21 device tests pass, plus offline failure and retry by hand. 10,000 texts load in about 125 ms. Two SIMs, real carriers, declining a call with a text and Android 10 have not been checked.
+- Android's MMS service does the network work. `MmsPdu.kt` reads and writes the message format, because Android hides its own. Some carriers do not offer MMS, and Connect then says so before sending.
+- Before making Connect the SMS app on a phone with Google Messages, turn off RCS chats there. Otherwise RCS messages keep going to Google Messages.
+- Use an emulator. `SmsGatewayTest` and `MmsGatewayTest` take the SMS role and send messages, and skip themselves on a physical device. Simulate a text with `adb emu sms send 5555210102 "Hello"`.
+- `MmsGatewayTest` needs `python3 tools/fake_mmsc.py` running on the computer, and MMS enabled on the emulator: `adb root`, then `adb shell cmd phone cc set-value enabledMMS true`. Also set `mmsc` of the active row in the emulator's `carriers` table to `http://10.0.2.2:8099/mmsc`, or receipts go to the real carrier address. Undo with `cmd phone cc clear-values` and `adb unroot`.
+- Checked on 16 December 2026 on an Android 15 emulator: all 30 device tests pass, with a stand-in carrier server for photos. The optimised build was also used by hand to send emoji and a photo. 10,000 texts load in about 125 ms. Two SIMs, real carriers, Android handing a real photo notice to Connect, declining a call with a text and Android 10 have not been checked.
 
 ## M2 progress
 

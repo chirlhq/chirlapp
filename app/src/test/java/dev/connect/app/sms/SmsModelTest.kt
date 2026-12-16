@@ -75,4 +75,30 @@ class SmsModelTest {
         assertFalse(canReply("VM-HDFCBK"))
         assertTrue(canReply("+91 98765 43210"))
     }
+
+    @Test
+    fun onlyShortEmojiMessagesAreLarge() {
+        for (text in listOf("🙌", "👍🏽", "❤️", "👨‍👩‍👧‍👦", "🇮🇳", "🇮🇳🇯🇵", "😂😂😂", " 🎉 "))
+            assertTrue(text, emojiOnly(text))
+        for (text in listOf("", "Hi 🙌", "1", "😂😂😂😂", "ok", "नमस्ते", "\uFE0F"))
+            assertFalse(text, emojiOnly(text))
+    }
+
+    @Test
+    fun groupLeavesOutThisPhoneOnlyWhenItsNumberIsKnown() {
+        val to = listOf("5550001", "5550002")
+        val same = { a: String, b: String -> a == b }
+        assertEquals(setOf("5550009"), threadMembers("5550009", to.take(1), emptyList(), same))
+        assertEquals(setOf("5550009", "5550002"), threadMembers("5550009", to, to.take(1), same))
+        assertEquals(setOf("5550009") + to, threadMembers("5550009", to, emptyList(), same))
+    }
+
+    @Test
+    fun onlyDownloadsStartAgainByThemselves() {
+        val failed = MmsJob(1, 0, download = true, running = false)
+        assertTrue(failed.retryNow(6 * 60_000, restarted = false))
+        assertFalse(failed.retryNow(60_000, restarted = false))
+        assertFalse(failed.copy(tries = 6).retryNow(6 * 60_000, restarted = true))
+        assertFalse(failed.copy(download = false).retryNow(6 * 60_000, restarted = true))
+    }
 }

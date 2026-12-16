@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.connect.app.*
 import dev.connect.app.phone.placeVoiceCall
@@ -169,7 +169,10 @@ private fun ConversationRow(
     val latest = conversation.latest
     val colors = MaterialTheme.colorScheme
     val person = state.contacts.find { it.id == latest.personId }
-    val name = person?.name ?: latest.number.ifBlank { "Unknown sender" }
+    val group = latest.members.isNotEmpty()
+    val name =
+        if (group) state.names(latest.members)
+        else person?.name ?: latest.number.ifBlank { "Unknown sender" }
     val unread = conversation.unread > 0
     val weight = if (unread) FontWeight.SemiBold else FontWeight.Normal
     Row(
@@ -177,7 +180,7 @@ private fun ConversationRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(person)
+        Avatar(person, group)
         Column(Modifier.weight(1f)) {
             Text(
                 name,
@@ -226,13 +229,14 @@ private fun ConversationRow(
 }
 
 @Composable
-private fun Avatar(person: Person?) {
+private fun Avatar(person: Person?, group: Boolean = false) {
     Box(
         Modifier.size(48.dp)
             .background(avatarPalette[(person?.hue ?: 3).mod(avatarPalette.size)], CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        if (group) Icon(Icons.Outlined.Group, null, tint = Color(0xff193c30))
+        else Text(
             person?.let { initials(it.name) } ?: "?",
             color = Color(0xff193c30),
             fontWeight = FontWeight.SemiBold,
@@ -258,6 +262,8 @@ internal fun ColumnScope.Thread(
             state.conversations.find { it.address == address }?.messages.orEmpty()
         }
     val replies = canReply(number)
+    val members = messages.firstOrNull()?.members.orEmpty()
+    val group = members.isNotEmpty()
     var lines by remember { mutableStateOf(smsLines(context)) }
     var resumed by remember { mutableStateOf(false) }
     LifecycleResumeEffect(address) {
@@ -300,7 +306,7 @@ internal fun ColumnScope.Thread(
         SpringIconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         Row(
             Modifier.weight(1f)
-                .clickable {
+                .clickable(enabled = !group) {
                     go(
                         person?.let { Screen(Page.Timeline, it.id) }
                             ?: Screen(Page.Unknown, number)
@@ -310,16 +316,16 @@ internal fun ColumnScope.Thread(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Avatar(person)
+            Avatar(person, group)
             Column {
                 Text(
-                    person?.name ?: number,
+                    if (group) state.names(members) else person?.name ?: number,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    "View timeline",
+                    if (group) "Group conversation" else "View timeline",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -370,7 +376,15 @@ internal fun ColumnScope.Thread(
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
-                    Bubble(message) {
+                    message.sender?.let {
+                        Text(
+                            state.owner(it)?.name ?: it,
+                            Modifier.padding(start = 8.dp, top = 4.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    Bubble(message, { model.downloadPhoto(message) }, { problem = it }) {
                         withLine { line ->
                             model.retryMessage(message, line) {
                                 if (!it) problem = "Couldn’t retry this message."
@@ -392,75 +406,24 @@ internal fun ColumnScope.Thread(
     problem?.let { Text(it, Modifier.padding(8.dp), color = colors.error) }
     if (!replies) {
         Text(
-            "This sender can’t receive replies.",
+            if (group) "Connect can’t reply to groups yet." else "This sender can’t receive replies.",
             Modifier.padding(16.dp),
             color = colors.onSurfaceVariant,
         )
         return
     }
-    val body = state.drafts?.find { addressKey(it.number) == address }?.body.orEmpty()
-    val parts =
-        remember(body) {
-            if (body.length < 60) 1
-            else android.telephony.SmsMessage.calculateLength(body, false)[0]
-        }
-    if (parts > 1)
-        Text(
-            "Sends as $parts texts",
-            Modifier.padding(horizontal = 12.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-        )
-    Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextField(
-            body,
-            { model.editDraft(number, it) },
-            Modifier.weight(1f),
-            enabled = state.drafts != null,
-            // Disabling the field would drop focus and close the keyboard after every send.
-            readOnly = sending,
-            placeholder = { Text("Message") },
-            maxLines = 5,
-            shape = RoundedCornerShape(26.dp),
-            trailingIcon =
-                if (lines.size < 2 && choice is LineChoice.Ready) null
-                else
-                    ({
-                        LineMenu(
-                            lines,
-                            (choice as? LineChoice.Ready)?.id,
-                            picking,
-                            { picking = it },
-                        ) { line ->
-                            problem = null
-                            model.change { it.copy(lines = it.lines + (address to line)) }
-                        }
-                    }),
-            colors =
-                TextFieldDefaults.colors(
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                ),
-        )
-        Spacer(Modifier.width(6.dp))
-        SpringFilledIconButton(
-            {
-                if (!sending)
-                    withLine { line ->
-                        sending = true
-                        model.sendMessage(number, body, line) { saved ->
-                            sending = false
-                            if (saved) model.editDraft(number, "")
-                            else problem = "Couldn’t save this message. Your text is still here."
-                        }
-                    }
-            },
-            Modifier.size(52.dp),
-            enabled = body.isNotBlank() && !sending,
-        ) {
-            Icon(Icons.AutoMirrored.Outlined.Send, "Send")
-        }
+    Composer(
+        number,
+        state,
+        model,
+        withLine = ::withLine,
+        report = { problem = it },
+    ) {
+        if (lines.size > 1 || choice !is LineChoice.Ready)
+            LineMenu(lines, (choice as? LineChoice.Ready)?.id, picking, { picking = it }) { line ->
+                problem = null
+                model.change { it.copy(lines = it.lines + (address to line)) }
+            }
     }
 }
 
@@ -516,25 +479,43 @@ private fun VideoButton(number: String) {
 }
 
 @Composable
-private fun Bubble(message: Interaction, retry: () -> Unit) {
+private fun Bubble(
+    message: Interaction,
+    download: () -> Unit,
+    report: (String) -> Unit,
+    retry: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val mine = !message.incoming
     Column(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
     ) {
-        Surface(
-            Modifier.widthIn(max = 300.dp),
-            shape =
-                if (mine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
-                else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp),
-            color = if (mine) colors.secondaryContainer else colors.surfaceContainer,
-            contentColor = if (mine) colors.onSecondaryContainer else colors.onSurface,
-        ) {
-            SelectionContainer {
-                Text(message.label, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+        val shape =
+            if (mine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
+            else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
+        message.media.forEach { MediaTile(it, shape, report) }
+        message.download?.let { DownloadCard(message, it, shape, download) }
+        // A photo without text has no caption, and a waiting one has nothing to show yet.
+        val text = if (message.download != null) "" else message.caption ?: message.label
+        if (text.isNotBlank() && emojiOnly(text))
+            Text(
+                text,
+                Modifier.padding(horizontal = 8.dp),
+                fontSize = 44.sp,
+                lineHeight = 54.sp,
+            )
+        else if (text.isNotBlank() || (message.media.isEmpty() && message.download == null))
+            Surface(
+                Modifier.widthIn(max = 300.dp),
+                shape = shape,
+                color = if (mine) colors.secondaryContainer else colors.surfaceContainer,
+                contentColor = if (mine) colors.onSecondaryContainer else colors.onSurface,
+            ) {
+                SelectionContainer {
+                    Text(text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                }
             }
-        }
         if (message.failed)
             TextButton(retry) {
                 Icon(

@@ -1,4 +1,0 @@
-<resources>
-    <!-- Connect must not become the SMS app until it can receive photo messages. -->
-    <bool name="sms_ready">false</bool>
-</resources>

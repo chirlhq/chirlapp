@@ -1,0 +1,4 @@
+<paths>
+    <cache-path name="mms" path="mms/" />
+    <cache-path name="open" path="open/" />
+</paths>

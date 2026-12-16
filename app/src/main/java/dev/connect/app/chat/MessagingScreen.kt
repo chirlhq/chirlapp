@@ -23,6 +23,9 @@ import dev.connect.app.phone.placeVoiceCall
 internal fun AppState.owner(number: String) =
     contacts.singleOrNull { p -> p.numbers.any { matchNumber(it, number) } }
 
+internal fun AppState.names(numbers: List<String>) =
+    numbers.joinToString(", ") { owner(it)?.name ?: it }
+
 @Composable
 fun MessagingScreen(
     route: Screen,

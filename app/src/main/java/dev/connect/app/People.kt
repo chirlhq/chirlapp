@@ -442,14 +442,12 @@ fun PersonScreen(
         }
     val shown =
         history.filter {
-            filter == "All" ||
-                it.id.startsWith(
-                    when (filter) {
-                        "Calls" -> "call-"
-                        "Notes" -> "note-"
-                        else -> "sms-"
-                    }
-                )
+            when (filter) {
+                "All" -> true
+                "Calls" -> it.id.startsWith("call-")
+                "Notes" -> it.id.startsWith("note-")
+                else -> it.id.startsWith("sms-") || it.id.startsWith("mms-")
+            }
         }
     var selected by remember { mutableStateOf<Interaction?>(null) }
     selected?.let { e ->

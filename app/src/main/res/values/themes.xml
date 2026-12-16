@@ -6,4 +6,8 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
+    <!-- The emoji picker is a classic view, so it needs Connect's green from a classic theme. -->
+    <style name="EmojiTheme" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:colorAccent">#2E8B6A</item>
+    </style>
 </resources>

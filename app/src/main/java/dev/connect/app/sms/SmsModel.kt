@@ -85,6 +85,41 @@ fun conversations(messages: List<Interaction>): List<Conversation> =
 /** Names such as VM-HDFCBK identify a sender but cannot receive a text. */
 fun canReply(number: String) = number.any(Char::isDigit) && number.none(Char::isLetter)
 
+/** One to three emoji and nothing else. These are drawn large. */
+fun emojiOnly(text: String): Boolean {
+    var count = 0
+    var joined = false
+    var flag = false
+    val value = text.trim()
+    var at = 0
+    while (at < value.length) {
+        val code = value.codePointAt(at)
+        at += Character.charCount(code)
+        when (code) {
+            0x200D -> joined = true
+            // Colour form, skin tones and the hidden letters of regional flags.
+            0xFE0F, in 0x1F3FB..0x1F3FF, in 0xE0020..0xE007F -> if (count == 0) return false
+            in 0x1F1E6..0x1F1FF -> {
+                // Two letters make one flag.
+                if (!flag) count++
+                flag = !flag
+                continue
+            }
+            in 0x1F000..0x1FAFF, in 0x2600..0x27BF, in 0x2B00..0x2BFF, in 0x2300..0x23FF -> {
+                if (!joined) count++
+                joined = false
+            }
+            else -> {
+                // Signs such as the one for male or female only follow a joiner.
+                if (!joined) return false
+                joined = false
+            }
+        }
+        flag = false
+    }
+    return count in 1..3
+}
+
 data class ComposeRequest(val number: String, val body: String)
 
 /** Reads the part after `sms:` or `smsto:`. Returns null unless there is exactly one recipient. */

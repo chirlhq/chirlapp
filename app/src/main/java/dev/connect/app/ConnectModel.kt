@@ -72,6 +72,7 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
             }
         }
     private val sms = dev.connect.app.sms.SmsGateway(app)
+    private val mms = dev.connect.app.sms.MmsGateway(app)
     private var messagesJob: Job? = null
     // A slow full refresh must not replace messages that were read after it started.
     private var messageLoads = 0
@@ -156,18 +157,48 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** [done] receives false when nothing was saved, so the composer keeps its text. */
-    fun sendMessage(number: String, body: String, line: Int, done: (Boolean) -> Unit) {
-        viewModelScope.launch { done(attempt { sms.send(number, body, line) }) }
+    fun sendMessage(
+        number: String,
+        body: String,
+        photos: List<java.io.File>,
+        line: Int,
+        done: (Boolean) -> Unit,
+    ) {
+        viewModelScope.launch {
+            done(
+                attempt {
+                    if (photos.isEmpty()) sms.send(number, body, line)
+                    else mms.send(number, body, photos, line)
+                }
+            )
+        }
     }
 
+    fun downloadPhoto(event: Interaction) {
+        viewModelScope.launch { attempt { mms.download(rowId(event)) } }
+    }
+
+    /** The newest draft, which may be ahead of the one on screen. */
+    fun draft(number: String) =
+        state.value.drafts?.find { matchNumber(it.number, number) }?.body.orEmpty()
+
     fun retryMessage(event: Interaction, line: Int, done: (Boolean) -> Unit) {
-        viewModelScope.launch { done(attempt { sms.retry(rowId(event), line) }) }
+        viewModelScope.launch { 
+            done(
+                attempt {
+                    if (event.photo) mms.retry(rowId(event), line)
+                    else sms.retry(rowId(event), line)
+                }
+            )
+         }
     }
 
     fun markRead(events: List<Interaction>) {
         viewModelScope.launch {
             attempt {
-                sms.markRead(events.map(::rowId))
+                val (photos, texts) = events.partition { it.photo }
+                sms.markRead(texts.map(::rowId))
+                mms.markRead(photos.map(::rowId))
                 true
             }
             events.map { it.thread }.distinct().forEach {
@@ -176,7 +207,10 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun rowId(event: Interaction) = event.id.removePrefix("sms-").toLong()
+    private val Interaction.photo
+        get() = id.startsWith("mms-")
+
+    private fun rowId(event: Interaction) = event.id.substringAfter('-').toLong()
 
     private suspend fun attempt(work: suspend () -> Boolean): Boolean =
         try {
@@ -224,9 +258,11 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
         provider.unregisterContentObserver(messageObserver)
         observed = allowed
         val sources =
-            mapOf(
+            listOf(
                 Access.Contacts to android.provider.ContactsContract.Contacts.CONTENT_URI,
                 Access.Sms to android.provider.Telephony.Sms.CONTENT_URI,
+                Access.Sms to android.provider.Telephony.Mms.CONTENT_URI,
+                Access.Sms to android.provider.Telephony.MmsSms.CONTENT_URI,
                 Access.Phone to android.provider.CallLog.Calls.CONTENT_URI,
             )
         for ((access, uri) in sources) if (access in allowed) {
@@ -310,6 +346,7 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                 val rows = (people as? Content.Ready)?.value.orEmpty()
                 attempt {
                     sms.reconcile(restarted = false)
+                    mms.reconcile(restarted = false)
                     true
                 }
                 val load = ++messageLoads

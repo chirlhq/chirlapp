@@ -41,6 +41,26 @@ data class Preferences(
     val lines: Map<String, Int> = emptyMap(),
 )
 
+/** One picture, video or file in a photo message. */
+data class Media(val id: Long, val type: String, val name: String?) {
+    val image
+        get() = type.startsWith("image/")
+
+    val opens
+        get() =
+            image ||
+                type.startsWith("video/") ||
+                type.startsWith("audio/") ||
+                type.contains("vcard", true)
+}
+
+enum class Download {
+    Waiting,
+    Running,
+    /** The carrier no longer has it. */
+    Gone,
+}
+
 data class Interaction(
     val id: String,
     val personId: String,
@@ -53,7 +73,6 @@ data class Interaction(
     val unread: Boolean = false,
     val failed: Boolean = false,
     val pending: Boolean = false,
-    val attachment: String? = null,
     /** Normalized [number], filled in when history loads. */
     val address: String = "",
     val delivered: Boolean = false,
@@ -61,6 +80,16 @@ data class Interaction(
     val unconfirmed: Boolean = false,
     val line: Int? = null,
     val thread: Long = 0,
+    val media: List<Media> = emptyList(),
+    /** Text sent with [media]. Null for a plain text, where [label] is the whole message. */
+    val caption: String? = null,
+    /** Set while the content is still on the carrier's server. */
+    val download: Download? = null,
+    val size: Long = 0,
+    /** Everyone in a group conversation. Empty for one person. */
+    val members: List<String> = emptyList(),
+    /** Who wrote this group message. */
+    val sender: String? = null,
 )
 
 data class CallSession(val id: String, val held: Boolean)

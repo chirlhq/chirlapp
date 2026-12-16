@@ -56,10 +56,19 @@ fun isSmsApp(context: Context) =
     context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS)
 
 @Suppress("DEPRECATION")
-private fun manager(context: Context, line: Int): SmsManager =
+internal fun manager(context: Context, line: Int): SmsManager =
     if (Build.VERSION.SDK_INT >= 31)
         context.getSystemService(SmsManager::class.java).createForSubscriptionId(line)
     else SmsManager.getSmsManagerForSubscriptionId(line)
+
+/** Some carriers do not offer photo messages, and Android then refuses every transfer. */
+fun photosAllowed(context: Context, line: Int): Boolean =
+    runCatching {
+            manager(context, line)
+                .carrierConfigValues
+                .getBoolean(SmsManager.MMS_CONFIG_MMS_ENABLED, true)
+        }
+        .getOrDefault(true)
 
 /**
  * Sends through the system provider. The row is saved before the radio is asked to send, so a
@@ -317,6 +326,7 @@ class SmsGateway(context: Context) {
         val body: String,
         val line: Int,
         val saved: Boolean,
+        val group: Boolean = false,
     )
 
     private companion object {

@@ -239,5 +239,9 @@ suspend fun history(context: Context, access: Access): Content<List<Interaction>
                     )
             }
         }
+        if (!calls) {
+            list += dev.connect.app.sms.photoMessages(context)
+            list.sortByDescending { it.timestamp }
+        }
         list.content()
     }

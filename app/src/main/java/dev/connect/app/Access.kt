@@ -36,9 +36,7 @@ enum class Grant {
 
 // Register role candidates only alongside the working dialer and SMS services.
 // A stub default handler would take calls or texts away from the user's existing app.
-data class Handlers(val phone: Boolean = true, val sms: Boolean = false)
-
-fun Context.handlers() = Handlers(sms = resources.getBoolean(R.bool.sms_ready))
+data class Handlers(val phone: Boolean = true, val sms: Boolean = true)
 
 fun roleState(available: Boolean, implemented: Boolean, held: Boolean) =
     when {
@@ -64,7 +62,7 @@ fun Context.linePermissions(): List<String> =
         )
         .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
 
-fun Context.grants(handlers: Handlers = handlers()): Map<Access, Grant> {
+fun Context.grants(handlers: Handlers = Handlers()): Map<Access, Grant> {
     val roles = getSystemService(RoleManager::class.java)
     val notifications = getSystemService(NotificationManager::class.java)
     return Access.entries.associateWith { item ->
