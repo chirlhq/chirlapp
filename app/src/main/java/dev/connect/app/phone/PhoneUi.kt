@@ -74,6 +74,8 @@ fun CallsScreen(
     go: (Screen) -> Unit,
     dial: String? = null,
     dialled: () -> Unit = {},
+    /** Tells the app to make room for the keypad. */
+    covering: (Boolean) -> Unit = {},
 ) {
     var missedOnly by rememberSaveable { mutableStateOf(false) }
     var open by rememberSaveable { mutableStateOf(false) }
@@ -90,15 +92,17 @@ fun CallsScreen(
         typed.clear()
     }
     BackHandler(open, ::close)
+    LaunchedEffect(open) { covering(open) }
+    DisposableEffect(Unit) { onDispose { covering(false) } }
     val still = LocalReducedMotion.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // The keys take at most about half, so the list they filter stays useful.
-        val key = ((maxHeight * .6f - 150.dp) / 4).coerceIn(40.dp, 52.dp)
+        // Roomy keys, but the list they filter keeps about a third.
+        val key = ((maxHeight * .67f - 208.dp) / 4).coerceIn(46.dp, 68.dp)
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                 ListWithAction("Keypad", Icons.Outlined.Dialpad, { open = true }, show = !open) {
                     room ->
-                    if (open && typed.number.isNotEmpty()) Matches(state, typed, go)
+                    if (open && typed.number.isNotEmpty()) Matches(state, typed)
                     else
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
                             item {
@@ -134,7 +138,7 @@ fun CallsScreen(
                     if (still) ExitTransition.None
                     else shrinkVertically(tween(180), Alignment.Top) + fadeOut(tween(140)),
             ) {
-                DialPanel(state, typed, key, ::close)
+                DialPanel(state, typed, key, go, ::close)
             }
         }
     }

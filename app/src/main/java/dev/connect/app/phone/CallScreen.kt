@@ -157,7 +157,7 @@ fun VoiceScreen(call: Call, revision: Int, showPip: Boolean, minimize: () -> Uni
                 )
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
                 val size = minOf(maxHeight * .62f, 190.dp)
-                val key = ((maxHeight - 60.dp) / 4 - 8.dp).coerceIn(40.dp, 54.dp)
+                val key = ((maxHeight - 52.dp) / 4).coerceIn(40.dp, 68.dp)
                 val still = LocalReducedMotion.current
                 AnimatedContent(
                     keys && !ringing,
@@ -314,7 +314,7 @@ private fun InCallKeys(call: Call, height: androidx.compose.ui.unit.Dp) {
             Modifier.height(44.dp),
             style = MaterialTheme.typography.headlineSmall,
         )
-        DialKeys(height, MaterialTheme.colorScheme.raised) {
+        DialKeys(height) {
             // A menu on the other end has no use for +.
             if (it != '+') {
                 typed += it

@@ -104,6 +104,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                 val route = entry.toRoute<Screen>()
                                 // Selecting messages uses the whole screen, with its own bars.
                                 var covered by remember { mutableStateOf(false) }
+                                var dialling by remember { mutableStateOf(false) }
                                 val body: @Composable () -> Unit = {
                                     when (route.page) {
                                         Page.Setup -> Setup(state, request) { nav.popBackStack() }
@@ -113,9 +114,9 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                                 state,
                                                 go,
                                                 dial,
-                                            ) {
-                                                dial = null
-                                            }
+                                                { dial = null },
+                                                { dialling = it },
+                                            )
                                         Page.Messages,
                                         Page.NewMessage,
                                         Page.Trash,
@@ -233,7 +234,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                             )
                                     },
                                     bottomBar = {
-                                        if (route.page in tabs && !covered)
+                                        if (route.page in tabs && !covered && !dialling)
                                             TabBar(route.page, { pop.value }) { go(Screen(it)) }
                                     },
                                 ) { padding ->
