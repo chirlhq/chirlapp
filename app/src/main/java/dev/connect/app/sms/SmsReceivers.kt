@@ -19,12 +19,10 @@ import android.telephony.SubscriptionManager
 import dev.connect.app.MainActivity
 import dev.connect.app.addressKey
 import dev.connect.app.deviceRepositories
-import dev.connect.app.Content
 import dev.connect.app.initRegion
-import dev.connect.app.matchNumber
-import dev.connect.app.numbers
 import dev.connect.app.smart.Code
 import dev.connect.app.smart.findCode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -283,10 +281,15 @@ private suspend fun showMessage(
 ) {
     val manager = alerts(context)
     if (!manager.areNotificationsEnabled()) return
-    val people = (deviceRepositories(context).contacts.load() as? Content.Ready)?.value.orEmpty()
     val name =
-        people.filter { p -> p.numbers.any { matchNumber(it, message.number) } }.singleOrNull()?.name
-            ?: message.number
+        try {
+            deviceRepositories(context).contacts.find(message.number)?.name
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // An alert with only the number is better than none.
+            null
+        } ?: message.number
     if (code != null) {
         showCode(context, message, code, name)
         return

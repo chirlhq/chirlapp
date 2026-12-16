@@ -33,7 +33,9 @@ import dev.connect.app.sms.MAX_PHOTOS
 import dev.connect.app.sms.keepPhoto
 import dev.connect.app.sms.photosAllowed
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Replaces the selected text, or inserts at the cursor. */
 internal fun TextFieldValue.insert(value: String): TextFieldValue {
@@ -71,8 +73,14 @@ internal fun Composer(
     }
     var photos by rememberSaveable(number) { mutableStateOf(emptyList<String>()) }
     var emoji by rememberSaveable(number) { mutableStateOf(false) }
-    var sending by remember(number) { mutableStateOf(false) }
+    // Also true when this screen opens again while the message is still being stored.
+    val sending = address in state.sending
     var adding by remember(number) { mutableStateOf(false) }
+    LaunchedEffect(sending) {
+        // Photos that were sent are gone, also when another screen started the sending.
+        if (!sending && photos.isNotEmpty())
+            photos = withContext(Dispatchers.IO) { photos.filter { File(it).exists() } }
+    }
     val picker =
         rememberLauncherForActivityResult(
             ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)
@@ -188,11 +196,8 @@ internal fun Composer(
                             report("The carrier for this SIM doesn’t support photo messages.")
                             return@withLine
                         }
-                        sending = true
                         model.sendMessage(number, field.text, files, line) { saved ->
-                            sending = false
                             if (saved) {
-                                files.forEach(File::delete)
                                 photos = emptyList()
                                 edit(TextFieldValue(""))
                             } else

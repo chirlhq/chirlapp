@@ -160,6 +160,7 @@ internal fun photoMessages(context: Context): List<Interaction> {
                     when {
                         row.state == DOWNLOADING -> Download.Running
                         row.state == DOWNLOAD_REFUSED || row.expires in 1..<now -> Download.Gone
+                        row.state == DOWNLOAD_FAILED -> Download.Failed
                         else -> Download.Waiting
                     }
             Interaction(

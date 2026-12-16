@@ -9,6 +9,7 @@ import android.provider.Telephony.Mms
 import android.provider.Telephony.Sms
 import dev.connect.app.Interaction
 import dev.connect.app.data.PrivateStore
+import dev.connect.app.model.TrashStore
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -81,7 +82,7 @@ class NoSpaceForTrash : Exception()
  * removed, so an interruption leaves each message in the inbox, in Trash or briefly in both. Tests
  * use [reached] to stop at a step.
  */
-class Trash(context: Context, private val reached: (String) -> Unit = {}) {
+class Trash(context: Context, private val reached: (String) -> Unit = {}) : TrashStore {
     private val context = context.applicationContext
     private val resolver = this.context.contentResolver
     private val store = PrivateStore(this.context)
@@ -112,7 +113,7 @@ class Trash(context: Context, private val reached: (String) -> Unit = {}) {
         save(index().filterNot { it.id in gone })
     }
 
-    suspend fun load(): List<TrashEntry> =
+    override suspend fun load(): List<TrashEntry> =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 index().filter { it.state == TrashState.Kept }.sortedByDescending { it.deletedAt }
@@ -202,7 +203,10 @@ class Trash(context: Context, private val reached: (String) -> Unit = {}) {
     // Moving
 
     /** Moves exactly [events]. Throws, with nothing deleted, when the copy cannot be completed. */
-    suspend fun move(events: List<Interaction>, progress: (Int, Int) -> Unit = { _, _ -> }) =
+    override suspend fun move(
+        events: List<Interaction>,
+        progress: (Int, Int) -> Unit,
+    ): TrashResult =
         withContext(Dispatchers.IO) {
             check(isSmsApp(context)) { "Not the SMS app" }
             lock.withLock {
@@ -355,7 +359,7 @@ class Trash(context: Context, private val reached: (String) -> Unit = {}) {
     // Restoring
 
     /** Returns how many messages could not be put back. They stay in Trash. */
-    suspend fun restore(ids: Collection<String>): Int =
+    override suspend fun restore(ids: Collection<String>): Int =
         withContext(Dispatchers.IO) {
             check(isSmsApp(context)) { "Not the SMS app" }
             lock.withLock {
@@ -467,7 +471,7 @@ class Trash(context: Context, private val reached: (String) -> Unit = {}) {
             }
             .toSet()
 
-    suspend fun deleteForever(ids: Collection<String>) =
+    override suspend fun deleteForever(ids: Collection<String>) =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 remove(index().filter { it.id in ids && it.state == TrashState.Kept })

@@ -205,16 +205,13 @@ object CallRegistry {
                 try {
                     withContext(Dispatchers.IO) {
                         initRegion(context)
-                        (deviceRepositories(context).contacts.load() as? Content.Ready)
-                            ?.value
-                            .orEmpty()
-                            .filter { p -> p.numbers.any { matchNumber(it, number) } }
-                            .singleOrNull()
+                        deviceRepositories(context).contacts.find(number)
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    // The number is still shown.
+                    // The number is still shown. The next change to the call tries again.
+                    lookups.remove(call, number)
                     null
                 }
             if (found != null && call in attached && lookups[call] == number) {

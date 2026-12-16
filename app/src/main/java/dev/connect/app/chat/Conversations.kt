@@ -475,7 +475,16 @@ internal fun ColumnScope.Thread(
                         selecting,
                         { picked.toggle(message.id) },
                     ) {
-                        Bubble(message, { model.downloadPhoto(message) }, { problem = it }) {
+                        Bubble(
+                            message,
+                            {
+                                problem = null
+                                model.downloadPhoto(message) {
+                                    problem = "Couldn’t start the download. Try again."
+                                }
+                            },
+                            { problem = it },
+                        ) {
                             withLine { line ->
                                 model.retryMessage(message, line) {
                                     if (!it) problem = "Couldn’t retry this message."

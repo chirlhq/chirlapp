@@ -107,9 +107,10 @@ internal fun DownloadCard(
     shape: Shape,
     download: () -> Unit,
 ) {
+    val open = setOf(Download.Waiting, Download.Failed)
     Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(
-            Modifier.clickable(enabled = state == Download.Waiting, onClick = download)
+            Modifier.clickable(enabled = state in open, onClick = download)
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -124,6 +125,7 @@ internal fun DownloadCard(
                     when (state) {
                         Download.Running -> "Downloading"
                         Download.Waiting -> "Tap to download$size"
+                        Download.Failed -> "Couldn’t download. Tap to try again"
                         Download.Gone -> "No longer available from your carrier"
                     },
                     style = MaterialTheme.typography.bodySmall,

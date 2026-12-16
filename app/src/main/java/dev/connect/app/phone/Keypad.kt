@@ -46,7 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.connect.app.*
 import dev.connect.app.chat.Avatar
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 
 private const val DIALLABLE = "0123456789+*#,;"
 
@@ -60,12 +62,25 @@ internal fun Keypad(state: AppState, go: (Screen) -> Unit, initial: String) {
         }
     val number = field.text
     val calls = (state.calls as? Content.Ready)?.value.orEmpty()
-    val found =
-        remember(number, state.people, state.calls, state.prefs) {
-            suggestions(number, state.contacts, calls, { it.favorite(state.prefs) })
+    // Searching takes longer than one frame with many contacts, so the keys never wait for it.
+    val result by
+        produceState<Pair<String, List<Suggestion>>?>(
+            null,
+            number,
+            state.people,
+            state.calls,
+            state.prefs,
+        ) {
+            value =
+                withContext(Dispatchers.Default) {
+                    number to
+                        suggestions(number, state.contacts, calls, { it.favorite(state.prefs) })
+                }
         }
+    val shown = result?.first
+    val found = result?.second.orEmpty()
     val list = rememberLazyListState()
-    LaunchedEffect(number) { list.scrollToItem(0) }
+    LaunchedEffect(shown) { list.scrollToItem(0) }
 
     /** Types at the cursor, or replaces what is selected. */
     fun type(text: String) {
@@ -91,7 +106,7 @@ internal fun Keypad(state: AppState, go: (Screen) -> Unit, initial: String) {
         val key = ((maxHeight - 250.dp) / 6).coerceIn(44.dp, 68.dp)
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), list) {
-                if (number.isEmpty() && found.isNotEmpty())
+                if (shown == "" && found.isNotEmpty())
                     item {
                         Text(
                             "Recent",
@@ -105,7 +120,7 @@ internal fun Keypad(state: AppState, go: (Screen) -> Unit, initial: String) {
                         placeVoiceCall(context, match.number)
                     }
                 }
-                if (number.isNotEmpty() && found.isEmpty())
+                if (number.isNotEmpty() && shown == number && found.isEmpty())
                     item {
                         Row(
                             Modifier.fillMaxWidth()

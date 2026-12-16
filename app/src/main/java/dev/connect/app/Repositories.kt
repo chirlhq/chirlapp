@@ -57,6 +57,8 @@ data class Media(val id: Long, val type: String, val name: String?) {
 enum class Download {
     Waiting,
     Running,
+    /** It can be tried again. */
+    Failed,
     /** The carrier no longer has it. */
     Gone,
 }
@@ -99,12 +101,8 @@ data class Interaction(
         get() = if (code == null) label else "Code"
 }
 
-data class CallSession(val id: String, val held: Boolean)
-
 @Serializable
 data class Note(val id: String, val personId: String, val text: String, val timestamp: Long = 0)
-
-data class Archive(val createdAt: Long)
 
 sealed interface Content<out T> {
     data object Loading : Content<Nothing>
@@ -125,6 +123,9 @@ fun interface Feed<T> {
 }
 
 interface ContactsRepository : Feed<Person> {
+    /** The one person with this number. Null when nobody or more than one person has it. */
+    suspend fun find(number: String): Person?
+
     suspend fun add(person: Person)
 }
 
@@ -141,14 +142,12 @@ interface SettingsRepository {
 }
 
 data class Repositories(
-    val telecom: Feed<CallSession>,
     val calls: Feed<Interaction>,
     val contacts: ContactsRepository,
     val messages: Feed<Interaction>,
     val notes: NotesRepository,
     val reminders: RemindersRepository,
     val settings: SettingsRepository,
-    val backups: Feed<Archive>,
 )
 
 private class LocalData(private val context: Context) : ContactsRepository, SettingsRepository {
@@ -178,6 +177,16 @@ private class LocalData(private val context: Context) : ContactsRepository, Sett
                     json.encodeToString(existing.filterNot { it.id == person.id } + person),
                 )
             }
+        }
+
+    override suspend fun find(number: String): Person? =
+        withContext(Dispatchers.IO) {
+            val saved = local().filter { p -> p.numbers.any { matchNumber(it, number) } }
+            val device =
+                if (context.grants()[Access.Contacts] == Grant.Ready)
+                    findDevicePeople(context, number)
+                else emptyList()
+            (saved + device).singleOrNull()
         }
 
     override suspend fun load(): Content<List<Person>> =
@@ -214,13 +223,11 @@ private class LocalNotes(context: Context) : NotesRepository {
 fun deviceRepositories(context: Context): Repositories {
     val local = LocalData(context.applicationContext)
     return Repositories(
-        telecom = Feed { Content.Empty },
         calls = Feed { history(context, Access.Phone) },
         contacts = local,
         messages = Feed { history(context, Access.Sms) },
         notes = LocalNotes(context),
         reminders = LocalReminders(context),
         settings = local,
-        backups = Feed { Content.Empty },
     )
 }

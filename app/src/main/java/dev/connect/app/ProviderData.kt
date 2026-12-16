@@ -19,24 +19,27 @@ import kotlinx.coroutines.withContext
 
 // Use complete international numbers where the network provides a country.
 // Service addresses and short codes remain distinct from telephone numbers.
-private var country = Locale.getDefault().country
+private class Region(val country: String) {
+    // Formatting is slow and a history repeats the same few numbers thousands of times.
+    val keys = java.util.concurrent.ConcurrentHashMap<String, String>()
+}
+
+// Replaced as a whole, so work on another thread never saves a key under the wrong country.
+@Volatile private var region = Region(Locale.getDefault().country)
 
 fun initRegion(context: Context) {
     val network =
         context.getSystemService(TelephonyManager::class.java)?.networkCountryIso.orEmpty()
     val next = network.uppercase(Locale.ROOT)
-    if (next.isNotBlank() && next != country) {
-        country = next
-        keys.clear()
-    }
+    if (next.isNotBlank() && next != region.country) region = Region(next)
 }
 
-// Formatting is slow and a history repeats the same few numbers thousands of times.
-private val keys = java.util.concurrent.ConcurrentHashMap<String, String>()
+fun addressKey(raw: String): String {
+    val now = region
+    return now.keys.getOrPut(raw) { normalize(raw, now.country) }
+}
 
-fun addressKey(raw: String): String = keys.getOrPut(raw) { normalize(raw) }
-
-private fun normalize(raw: String): String {
+private fun normalize(raw: String, country: String): String {
     val value = raw.trim()
     if (value.any { it.isLetter() } || value.contains('#') || value.contains('*')) return value
     val normalized = PhoneNumberUtils.normalizeNumber(value)
@@ -47,6 +50,56 @@ private fun normalize(raw: String): String {
 fun matchNumber(a: String, b: String): Boolean {
     val key = addressKey(a)
     return key.isNotEmpty() && key == addressKey(b)
+}
+
+private fun deviceId(lookup: String) =
+    "device-" + java.util.UUID.nameUUIDFromBytes(lookup.toByteArray())
+
+/** Finds the contacts with one number, without reading all of them. */
+fun findDevicePeople(context: Context, number: String): List<Person> {
+    val plain = number.none { it.isLetter() || it == '#' || it == '*' }
+    val lookup = ContactsContract.PhoneLookup.CONTENT_FILTER_URI
+    val (id, uri) =
+        if (plain)
+            ContactsContract.PhoneLookup.CONTACT_ID to
+                lookup.buildUpon().appendPath(number).build()
+        else Phone.CONTACT_ID to Phone.CONTENT_URI
+    // The other columns have the same names in both sources.
+    val digits = if (plain) ContactsContract.PhoneLookup.NUMBER else Phone.NUMBER
+    val columns = arrayOf(id, Phone.LOOKUP_KEY, Phone.DISPLAY_NAME, digits, Phone.STARRED)
+    val cursor =
+        context.contentResolver.query(
+            uri,
+            columns,
+            if (plain) null else "${Phone.NUMBER}=?",
+            if (plain) null else arrayOf(number),
+            null,
+        ) ?: error("Contacts unavailable")
+    return cursor
+        .use {
+            buildList {
+                while (it.moveToNext()) {
+                    val key = it.getString(1) ?: continue
+                    val saved = it.getString(3)?.trim().orEmpty()
+                    // Android also returns numbers that are only similar.
+                    if (!matchNumber(saved, number)) continue
+                    val personId = deviceId(key)
+                    add(
+                        Person(
+                            personId,
+                            it.getString(2) ?: saved,
+                            saved,
+                            hue = personId.hashCode().mod(5),
+                            lookupUri =
+                                ContactsContract.Contacts.getLookupUri(it.getLong(0), key)
+                                    .toString(),
+                            starred = it.getInt(4) == 1,
+                        )
+                    )
+                }
+            }
+        }
+        .distinctBy { it.id }
 }
 
 fun loadDevicePeople(context: Context): List<Person> {
@@ -67,7 +120,7 @@ fun loadDevicePeople(context: Context): List<Person> {
         while (it.moveToNext()) {
             val number = it.getString(3)?.trim()?.takeIf(String::isNotBlank) ?: continue
             val lookup = it.getString(1) ?: continue
-            val id = "device-" + java.util.UUID.nameUUIDFromBytes(lookup.toByteArray())
+            val id = deviceId(lookup)
             val prev = result[id]
             if (prev == null) {
                 val uri = ContactsContract.Contacts.getLookupUri(it.getLong(0), lookup)

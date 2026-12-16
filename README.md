@@ -83,3 +83,7 @@ Spring settings live in `Motion.kt`. Lower the first `spring` value for more bou
 - Test notification routing with `adb shell am start -a android.intent.action.VIEW -d connect://open/notifications dev.connect.app`. Repeat the command and press Back once.
 
 No call, SMS or notification samples are inserted into live data. The sample activity feed is a Compose preview. The role prompts and system UI in the reference images are illustrative.
+
+## Structure
+
+`ConnectModel` only connects screens to the parts in `model/`: `History` (people, calls, messages), `Outbox` (sending), `Drafts`, `TrashBin`, `Profile` (settings, notes, contacts) and `ProviderChanges` (what changed on the phone). `AppGraph` holds the parts that must outlive a screen. The first five have plain JVM tests with fakes.

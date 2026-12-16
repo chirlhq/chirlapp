@@ -126,7 +126,7 @@ class MmsGatewayTest {
         assertTrue(gateway.download(row))
         assertFalse("already downloading", gateway.download(row))
         assertEquals(Download.Running, mine().single().download)
-        await("failure") { mine().single().download == Download.Waiting }
+        await("failure") { mine().single().download == Download.Failed }
     }
 
     @Test
