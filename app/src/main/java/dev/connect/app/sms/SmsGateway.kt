@@ -316,13 +316,14 @@ class SmsGateway(context: Context) {
                         )
                         ?.use { it.count > 0 } == true
                 if (repeated) return@withLock null
+                val now = System.currentTimeMillis()
                 val saved =
                     resolver.insert(
                         Sms.Inbox.CONTENT_URI,
                         ContentValues().apply {
                             put(Sms.ADDRESS, number)
                             put(Sms.BODY, body)
-                            put(Sms.DATE, System.currentTimeMillis())
+                            put(Sms.DATE, now)
                             put(Sms.DATE_SENT, sentAt)
                             put(Sms.READ, 0)
                             put(Sms.SEEN, 0)
@@ -332,8 +333,17 @@ class SmsGateway(context: Context) {
                             put(Sms.REPLY_PATH_PRESENT, if (first.isReplyPathPresent) 1 else 0)
                             if (line >= 0) put(Sms.SUBSCRIPTION_ID, line)
                         },
-                    ) != null
-                Received(thread, number, body, line, saved)
+                    )
+                Received(
+                    thread,
+                    number,
+                    body,
+                    line,
+                    saved != null,
+                    row = saved?.lastPathSegment?.toLongOrNull(),
+                    date = now,
+                    sentAt = sentAt,
+                )
             }
         }
 
@@ -343,6 +353,10 @@ class SmsGateway(context: Context) {
         val body: String,
         val line: Int,
         val saved: Boolean,
+        /** Set for a saved text. */
+        val row: Long? = null,
+        val date: Long = System.currentTimeMillis(),
+        val sentAt: Long = date,
         val group: Boolean = false,
     )
 

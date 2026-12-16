@@ -92,6 +92,14 @@ internal fun ColumnScope.Inbox(
                     }
                 }
             }
+        if (handled && !selecting)
+            item {
+                AssistChip(
+                    { go(Screen(Page.Codes)) },
+                    { Text("OTPs") },
+                    leadingIcon = { Icon(Icons.Outlined.Password, null, Modifier.size(18.dp)) },
+                )
+            }
         if (access == Grant.Ask)
             item {
                 MenuRow(
@@ -618,6 +626,7 @@ private fun Bubble(
             ) {
                 Text(text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             }
+        if (message.code != null) CopyCode(message)
         if (message.failed)
             TextButton(retry) {
                 Icon(

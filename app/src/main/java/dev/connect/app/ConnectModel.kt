@@ -340,6 +340,8 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                         )
                     else it.copy(messages = messages).withActivity()
                 }
+                // An alert can delete a text while Connect is open.
+                loadTrash()
             }
     }
 
@@ -443,6 +445,10 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                 }
                 attempt {
                     trash.reconcile()
+                    true
+                }
+                attempt {
+                    dev.connect.app.sms.CodeCleanup(getApplication()).run()
                     true
                 }
                 loadTrash()

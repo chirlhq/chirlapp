@@ -51,6 +51,7 @@ Spring settings live in `Motion.kt`. Lower the first `spring` value for more bou
 | E05 | Scheduled texts are not built, so the photo button stands alone instead of a plus menu. |
 | Emoji | Picker with recent emoji. A message of one to three emoji is drawn large. |
 | Delete | Hold a message or conversation to select it, then delete one or many. Deleted messages stay encrypted in Trash for 30 days, photos included, and can be restored. `Trash.kt` checks the copy before it removes an original, and finishes interrupted work at the next start. Uninstalling Connect deletes Trash. |
+| Codes | Login and delivery codes are recognised on the phone with fixed rules (`smart/Codes.kt`). The alert has Copy code and Delete, and shows a countdown if the text says how long the code lasts. The code never appears on the lock screen. Codes that arrive while Connect is the SMS app move to Trash after 24 hours, except from saved contacts. Older ones wait for "Delete old codes". |
 | RCS | Not available. Android has no public RCS API, and the permission it needs is only given to system and carrier apps. Group messages can be read but not answered. |
 
 - Android's MMS service does the network work. `MmsPdu.kt` reads and writes the message format, because Android hides its own. Some carriers do not offer MMS, and Connect then says so before sending.

@@ -23,6 +23,8 @@ import dev.connect.app.Content
 import dev.connect.app.initRegion
 import dev.connect.app.matchNumber
 import dev.connect.app.numbers
+import dev.connect.app.smart.Code
+import dev.connect.app.smart.findCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,7 +41,7 @@ object OpenChat {
     @Volatile var address: String? = null
 }
 
-private fun BroadcastReceiver.background(work: suspend () -> Unit) {
+internal fun BroadcastReceiver.background(work: suspend () -> Unit) {
     val result = goAsync()
     scope.launch {
         try {
@@ -65,8 +67,15 @@ class SmsDeliverReceiver : BroadcastReceiver() {
         background {
             val received = SmsGateway(context).receive(parts, line(intent)) ?: return@background
             initRegion(context)
-            if (OpenChat.address != addressKey(received.number) || !received.saved)
-                showMessage(context, received)
+            val code = findCode(received.body)
+            try {
+                if (OpenChat.address != addressKey(received.number) || !received.saved)
+                    showMessage(context, received, code)
+            } finally {
+                if (code != null && received.row != null)
+                    CodeCleanup(context).arrived(received.row, received.date, received.number)
+            }
+            CodeCleanup(context).run()
         }
     }
 }
@@ -127,7 +136,9 @@ class SmsStatusReceiver : BroadcastReceiver() {
                     gateway.reconcile(restarted = true)
                     MmsGateway(context).reconcile(restarted = true)
                     Trash(context).reconcile()
+                    CodeCleanup(context).run()
                 }
+            CLEAN_CODES -> background { CodeCleanup(context).run() }
         }
     }
 }
@@ -146,10 +157,10 @@ class SmsActionReceiver : BroadcastReceiver() {
                 if (!gateway.send(number, text.orEmpty(), (choice as? LineChoice.Ready)?.id))
                     return@background
             }
-            val (photos, texts) = unread(context, thread).partition { it.photo }
+            val (photos, texts) = shown(context, thread).partition { it.photo }
             gateway.markRead(texts.map { it.id })
             MmsGateway(context).markRead(photos.map { it.id })
-            hideMessages(context, thread)
+            hideAlert(context, thread)
         }
     }
 }
@@ -188,6 +199,10 @@ private data class Unread(
 
 private fun unread(context: Context, thread: Long): List<Unread> =
     (unreadTexts(context, thread) + unreadPhotos(context, thread)).sortedBy { it.date }
+
+/** A code has its own alert, so the one for messages leaves it out. */
+private fun shown(context: Context, thread: Long) =
+    unread(context, thread).filter { it.photo || findCode(it.body) == null }
 
 private fun unreadPhotos(context: Context, thread: Long): List<Unread> =
     context.contentResolver
@@ -253,20 +268,33 @@ private fun builder(context: Context) =
         .setCategory(Notification.CATEGORY_MESSAGE)
         .setAutoCancel(true)
 
-fun hideMessages(context: Context, thread: Long) =
+fun hideMessages(context: Context, thread: Long) {
+    hideAlert(context, thread)
+    hideCode(context, thread)
+}
+
+private fun hideAlert(context: Context, thread: Long) =
     context.getSystemService(NotificationManager::class.java).cancel("sms-$thread", NOTIFICATION)
 
-private suspend fun showMessage(context: Context, message: SmsGateway.Received) {
+private suspend fun showMessage(
+    context: Context,
+    message: SmsGateway.Received,
+    code: Code? = null,
+) {
     val manager = alerts(context)
     if (!manager.areNotificationsEnabled()) return
     val people = (deviceRepositories(context).contacts.load() as? Content.Ready)?.value.orEmpty()
     val name =
         people.filter { p -> p.numbers.any { matchNumber(it, message.number) } }.singleOrNull()?.name
             ?: message.number
+    if (code != null) {
+        showCode(context, message, code, name)
+        return
+    }
     val sender = android.app.Person.Builder().setName(name).build()
     val style =
         Notification.MessagingStyle(android.app.Person.Builder().setName("You").build())
-    val waiting = unread(context, message.thread).takeLast(8)
+    val waiting = shown(context, message.thread).takeLast(8)
     waiting.forEach { style.addMessage(it.body, it.date, sender) }
     if (!message.saved) style.addMessage(message.body, System.currentTimeMillis(), sender)
     val target = Uri.fromParts("smsto", message.number, null)

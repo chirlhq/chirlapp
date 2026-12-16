@@ -181,6 +181,7 @@ suspend fun history(context: Context, access: Access): Content<List<Interaction>
                     Sms.ERROR_CODE,
                     Sms.SUBSCRIPTION_ID,
                     Sms.THREAD_ID,
+                    Sms.DATE_SENT,
                 )
         val uri = if (calls) Calls.CONTENT_URI else Sms.CONTENT_URI
         val list = mutableListOf<Interaction>()
@@ -212,6 +213,9 @@ suspend fun history(context: Context, access: Access): Content<List<Interaction>
                             else -> "Call"
                         }
                     else it.getString(4).orEmpty()
+                val code =
+                    if (calls || type != Sms.MESSAGE_TYPE_INBOX) null
+                    else dev.connect.app.smart.findCode(label)
                 val duration = if (calls) it.getLong(4) else 0
                 list +=
                     Interaction(
@@ -232,6 +236,11 @@ suspend fun history(context: Context, access: Access): Content<List<Interaction>
                             !calls && it.getInt(7) == dev.connect.app.sms.UNCONFIRMED,
                         line = if (calls) null else it.getInt(8).takeIf { id -> id >= 0 },
                         thread = if (calls) 0 else it.getLong(9),
+                        code = code,
+                        codeExpiry =
+                            code?.let { c ->
+                                dev.connect.app.sms.codeExpiry(c, it.getLong(10), date)
+                            },
                         failed = !calls && type == Sms.MESSAGE_TYPE_FAILED,
                         pending =
                             !calls &&

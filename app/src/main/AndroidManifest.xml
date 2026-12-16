@@ -94,6 +94,7 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".sms.SmsActionReceiver" android:exported="false" />
+        <receiver android:name=".sms.CodeReceiver" android:exported="false" />
         <service android:name=".sms.RespondService" android:exported="true"
             android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
             <intent-filter>

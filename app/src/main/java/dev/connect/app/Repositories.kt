@@ -90,7 +90,14 @@ data class Interaction(
     val members: List<String> = emptyList(),
     /** Who wrote this group message. */
     val sender: String? = null,
-)
+    /** A login or delivery code in this received text. */
+    val code: dev.connect.app.smart.Code? = null,
+    val codeExpiry: Long? = null,
+) {
+    /** For lists outside Messages, where a code must not show. */
+    val summary
+        get() = if (code == null) label else "Code"
+}
 
 data class CallSession(val id: String, val held: Boolean)
 

@@ -98,6 +98,7 @@ fun MessagingScreen(
         when (route.page) {
             Page.Messages -> Inbox(state, go, model, covering, ::trash)
             Page.Trash -> TrashList(state, model, ::show)
+            Page.Codes -> CodesList(state, go, ::trash)
             Page.NewMessage -> {
                 var query by remember { mutableStateOf(number) }
                 ConnectField(query, { query = it }, "Name or number", Modifier.fillMaxWidth())

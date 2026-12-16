@@ -114,6 +114,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                         Page.Messages,
                                         Page.NewMessage,
                                         Page.Trash,
+                                        Page.Codes,
                                         Page.Chat ->
                                             dev.connect.app.chat.MessagingScreen(
                                                 route,

@@ -185,7 +185,7 @@ fun EventRow(event: Interaction, state: AppState, go: (Screen) -> Unit) {
     val person = state.contacts.firstOrNull { it.id == event.personId }
     val label = event.number.ifBlank { "Private caller" }
     val target = event.destination()
-    PersonLine(person ?: Person("unknown", label, event.number, hue = 3), event.label, event.time) {
+    PersonLine(person ?: Person("unknown", label, event.number, hue = 3), event.summary, event.time) {
         if (event.number.isNotBlank() || person != null) go(target)
     }
 }
