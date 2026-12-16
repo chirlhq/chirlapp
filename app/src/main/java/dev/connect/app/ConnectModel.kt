@@ -377,6 +377,9 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 repos.contacts.add(person)
+                // The next screen looks this person up, so they must be in the list first.
+                val people = safeLoad(repos.contacts)
+                state.update { it.copy(people = people) }
                 refresh()
                 done()
             } catch (e: CancellationException) {

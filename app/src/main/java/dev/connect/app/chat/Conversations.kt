@@ -416,7 +416,9 @@ internal fun ColumnScope.Thread(
             body,
             { model.editDraft(number, it) },
             Modifier.weight(1f),
-            enabled = state.drafts != null && !sending,
+            enabled = state.drafts != null,
+            // Disabling the field would drop focus and close the keyboard after every send.
+            readOnly = sending,
             placeholder = { Text("Message") },
             maxLines = 5,
             shape = RoundedCornerShape(26.dp),
@@ -527,6 +529,7 @@ private fun Bubble(message: Interaction, retry: () -> Unit) {
                 if (mine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
                 else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp),
             color = if (mine) colors.secondaryContainer else colors.surfaceContainer,
+            contentColor = if (mine) colors.onSecondaryContainer else colors.onSurface,
         ) {
             SelectionContainer {
                 Text(message.label, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))

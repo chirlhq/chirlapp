@@ -107,24 +107,26 @@ class NavigationTest {
     @Test
     fun draftsStayWithTheirRecipient() {
         enter()
+        // Drafts outlive a run, so each run needs its own numbers and text.
+        val run = (System.currentTimeMillis() / 10 % 1000).toString().padStart(3, '0')
         ui.onNode(hasText("Messages") and hasClickAction()).performClick()
         repeat(2) { index ->
             ui.onNodeWithText("New message").performClick()
-            ui.onNode(hasSetTextAction()).performTextInput("202555013$index")
+            ui.onNode(hasSetTextAction()).performTextInput("202555$run$index")
             ui.onNodeWithText("Write message").performClick()
             ui.onNodeWithContentDescription("Call").assertExists()
             ui.onNodeWithContentDescription("Video call").assertExists()
-            ui.onNodeWithText("Draft 0").assertDoesNotExist()
-            ui.onNode(hasSetTextAction()).performTextInput("Draft $index")
+            ui.onNodeWithText("Draft $run-0").assertDoesNotExist()
+            ui.onNode(hasSetTextAction()).performTextInput("Draft $run-$index")
             ui.onNodeWithContentDescription("Back").performClick()
             ui.onNodeWithContentDescription("Back").performClick()
         }
         val store = dev.connect.app.data.PrivateStore(ui.activity.applicationContext)
         ui.waitUntil(5_000) {
             val saved = store.read("drafts.v1").orEmpty()
-            saved.contains("Draft 0") && saved.contains("Draft 1")
+            saved.contains("Draft $run-0") && saved.contains("Draft $run-1")
         }
-        ui.onNodeWithText("Draft 0").performClick()
-        ui.onNode(hasSetTextAction()).assertTextContains("Draft 0")
+        ui.onNodeWithText("Draft $run-0").performClick()
+        ui.onNode(hasSetTextAction()).assertTextContains("Draft $run-0")
     }
 }

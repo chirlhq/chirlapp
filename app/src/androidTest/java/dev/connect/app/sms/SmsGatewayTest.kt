@@ -9,6 +9,11 @@ import android.provider.Telephony.Sms
 import android.telephony.SmsMessage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.connect.app.Access
+import dev.connect.app.AppState
+import dev.connect.app.bindPeople
+import dev.connect.app.history
+import dev.connect.app.withActivity
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -156,5 +161,67 @@ class SmsGatewayTest {
                 it.moveToFirst()
                 assertEquals(1, it.getInt(0))
             }
+    }
+
+    @Test
+    fun notificationReplySendsOnceAndMarksRead() = runBlocking {
+        resolver.insert(
+            Sms.Inbox.CONTENT_URI,
+            ContentValues().apply {
+                put(Sms.ADDRESS, number)
+                put(Sms.BODY, "Hi")
+                put(Sms.READ, 0)
+            },
+        )
+        val thread = android.provider.Telephony.Threads.getOrCreateThreadId(context, number)
+        val intent =
+            android.content.Intent(context, SmsActionReceiver::class.java)
+                .setAction("dev.connect.app.SMS_REPLY")
+                .putExtra("number", number)
+                .putExtra("thread", thread)
+                .putExtra("line", line())
+        val input = android.app.RemoteInput.Builder("dev.connect.app.SMS_REPLY").build()
+        val answer = android.os.Bundle().apply { putCharSequence(input.resultKey, "Yes") }
+        android.app.RemoteInput.addResultsToIntent(arrayOf(input), intent, answer)
+        context.sendBroadcast(intent)
+        await("reply sent") { rows().count { it.type == Sms.MESSAGE_TYPE_SENT } == 1 }
+        await("marked read") {
+            resolver
+                .query(Sms.CONTENT_URI, arrayOf(Sms._ID), "read=0 AND thread_id=$thread", null, null)!!
+                .use { it.count == 0 }
+        }
+    }
+
+    @Test
+    fun tenThousandTextsLoadQuickly() = runBlocking {
+        val big = "+15555219999"
+        try {
+            repeat(10) { batch ->
+                resolver.bulkInsert(
+                    Sms.CONTENT_URI,
+                    Array(1000) {
+                        ContentValues().apply {
+                            put(Sms.ADDRESS, if (it % 2 == 0) big else "+1555530%04d".format(it % 400))
+                            put(Sms.BODY, "Message number $it in batch $batch with some usual text")
+                            put(Sms.TYPE, 1 + it % 2)
+                            put(Sms.READ, 1)
+                            put(Sms.DATE, 1_700_000_000_000 + batch * 1_000_000L + it * 1000)
+                        }
+                    },
+                )
+            }
+            repeat(2) {
+                val start = android.os.SystemClock.elapsedRealtime()
+                val loaded = history(context, Access.Sms)
+                val read = android.os.SystemClock.elapsedRealtime()
+                val state = AppState(messages = bindPeople(loaded, emptyList())).withActivity()
+                val end = android.os.SystemClock.elapsedRealtime()
+                assertTrue(state.conversations.size > 100)
+                android.util.Log.i("SmsTiming", "read ${read - start} ms, group ${end - read} ms")
+                assertTrue("took ${end - start} ms", end - start < 3_000)
+            }
+        } finally {
+            resolver.delete(Sms.CONTENT_URI, "address=? OR address LIKE '+1555530%'", arrayOf(big))
+        }
     }
 }
