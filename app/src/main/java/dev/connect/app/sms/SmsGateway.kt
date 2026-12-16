@@ -237,7 +237,11 @@ class SmsGateway(context: Context) {
         when (deliveryStatus(status)) {
             Delivery.Pending -> return
             Delivery.Failed ->
-                data.host?.toLongOrNull()?.let { setStatus(it, Sms.STATUS_FAILED) }
+                // Goes through the attempt list, so a report for a deleted text is ignored.
+                track(data) { it, part ->
+                        if (part < it.parts) it.copy(undelivered = true) else it
+                    }
+                    ?.let { (_, after) -> setStatus(after.row, Sms.STATUS_FAILED) }
             Delivery.Delivered -> {
                 val (_, after) = track(data) { it, part -> it.deliveredPart(part) } ?: return
                 if (after.allDelivered) setStatus(after.row, Sms.STATUS_COMPLETE)
@@ -248,6 +252,19 @@ class SmsGateway(context: Context) {
     private fun setStatus(row: Long, status: Int) {
         resolver.update(uri(row), ContentValues().apply { put(Sms.STATUS, status) }, null, null)
     }
+
+    /**
+     * Android can give a deleted text's row to a new one. The attempt number is kept, so late
+     * reports for the old text match nothing.
+     */
+    suspend fun forget(rows: Collection<Long>) =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                val all = attempts()
+                if (all.any { it.row in rows })
+                    save(all.map { if (it.row in rows) it.copy(parts = 0, sent = emptySet()) else it })
+            }
+        }
 
     /** Marks sends whose result can no longer arrive. It never sends anything again. */
     suspend fun reconcile(restarted: Boolean) =

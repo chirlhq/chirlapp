@@ -1,10 +1,12 @@
 package dev.connect.app.chat
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,17 +14,18 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,15 +41,42 @@ import java.time.ZoneId
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun ColumnScope.Inbox(state: AppState, go: (Screen) -> Unit) {
+internal fun ColumnScope.Inbox(
+    state: AppState,
+    go: (Screen) -> Unit,
+    model: ConnectModel,
+    trash: (List<Interaction>) -> Unit,
+) {
     val context = LocalContext.current
     val access = state.grants[Access.Sms]
     val drafts = state.drafts.orEmpty()
     val known = remember(state.conversations) { state.conversations.map { it.address }.toSet() }
     val draftOnly = drafts.filter { addressKey(it.number) !in known }
     val handled = access == Grant.Ready
+    var picked by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val selected = state.conversations.filter { it.address in picked }
+    val selecting = selected.isNotEmpty()
+    BackHandler(selecting) { picked = emptyList() }
+    if (selecting)
+        SelectionBar(selected.size, { picked = emptyList() }) {
+            SpringIconButton({ picked = state.conversations.map { it.address } }) {
+                Icon(Icons.Outlined.SelectAll, "Select all")
+            }
+            SpringIconButton({
+                model.markRead(selected.flatMap { it.messages }.filter { it.unread })
+                picked = emptyList()
+            }) {
+                Icon(Icons.Outlined.MarkChatRead, "Mark read")
+            }
+            SpringIconButton({
+                trash(selected.flatMap { it.messages })
+                picked = emptyList()
+            }) {
+                Icon(Icons.Outlined.Delete, "Delete")
+            }
+        }
     LazyColumn(Modifier.weight(1f)) {
-        if (handled)
+        if (handled && !selecting)
             item {
                 Surface(
                     onClick = { go(Screen(Page.Search)) },
@@ -54,10 +84,21 @@ internal fun ColumnScope.Inbox(state: AppState, go: (Screen) -> Unit) {
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Icon(Icons.Outlined.Search, null)
                         Spacer(Modifier.width(12.dp))
-                        Text("Search people, calls, messages", maxLines = 1)
+                        Text(
+                            "Search people, calls, messages",
+                            Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        SpringIconButton({ go(Screen(Page.Trash)) }) {
+                            Icon(Icons.Outlined.DeleteOutline, "Trash")
+                        }
                     }
                 }
             }
@@ -100,8 +141,11 @@ internal fun ColumnScope.Inbox(state: AppState, go: (Screen) -> Unit) {
                             conversation,
                             state,
                             drafts.find { addressKey(it.number) == conversation.address },
+                            selected = conversation.address in picked,
+                            hold = { picked = toggle(picked, conversation.address) },
                         ) {
-                            go(Screen(Page.Chat, conversation.latest.number))
+                            if (selecting) picked = toggle(picked, conversation.address)
+                            else go(Screen(Page.Chat, conversation.latest.number))
                         }
                     }
                 }
@@ -140,7 +184,7 @@ internal fun ColumnScope.Inbox(state: AppState, go: (Screen) -> Unit) {
 }
 
 @Composable
-private fun Heading(text: String) {
+internal fun Heading(text: String) {
     Text(
         text,
         Modifier.padding(top = 12.dp, bottom = 4.dp),
@@ -164,6 +208,8 @@ private fun ConversationRow(
     conversation: Conversation,
     state: AppState,
     draft: Draft?,
+    selected: Boolean,
+    hold: () -> Unit,
     open: () -> Unit,
 ) {
     val latest = conversation.latest
@@ -176,11 +222,18 @@ private fun ConversationRow(
     val unread = conversation.unread > 0
     val weight = if (unread) FontWeight.SemiBold else FontWeight.Normal
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = open).padding(vertical = 10.dp),
+        Modifier.fillMaxWidth()
+            .background(
+                if (selected) colors.secondaryContainer else Color.Transparent,
+                RoundedCornerShape(20.dp),
+            )
+            .combinedClickable(onLongClickLabel = "Select", onLongClick = hold, onClick = open)
+            .semantics { this.selected = selected }
+            .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(person, group)
+        if (selected) SelectedMark() else Avatar(person, group)
         Column(Modifier.weight(1f)) {
             Text(
                 name,
@@ -229,7 +282,7 @@ private fun ConversationRow(
 }
 
 @Composable
-private fun Avatar(person: Person?, group: Boolean = false) {
+internal fun Avatar(person: Person?, group: Boolean = false) {
     Box(
         Modifier.size(48.dp)
             .background(avatarPalette[(person?.hue ?: 3).mod(avatarPalette.size)], CircleShape),
@@ -251,6 +304,7 @@ internal fun ColumnScope.Thread(
     go: (Screen) -> Unit,
     model: ConnectModel,
     back: () -> Unit,
+    trash: (List<Interaction>) -> Unit,
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -302,7 +356,32 @@ internal fun ColumnScope.Thread(
         }
     }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    var picked by rememberSaveable(address) { mutableStateOf(emptyList<String>()) }
+    val selected = messages.filter { it.id in picked }
+    val selecting = selected.isNotEmpty()
+    BackHandler(selecting) { picked = emptyList() }
+    if (selecting)
+        SelectionBar(selected.size, { picked = emptyList() }) {
+            SpringIconButton({ picked = messages.map { it.id } }) {
+                Icon(Icons.Outlined.SelectAll, "Select all")
+            }
+            SpringIconButton(
+                {
+                    copyText(context, selected.reversed().joinToString("\n") { it.written })
+                    picked = emptyList()
+                },
+                enabled = selected.any { it.written.isNotBlank() },
+            ) {
+                Icon(Icons.Outlined.ContentCopy, "Copy")
+            }
+            SpringIconButton({
+                trash(selected)
+                picked = emptyList()
+            }) {
+                Icon(Icons.Outlined.Delete, "Delete")
+            }
+        }
+    else Row(verticalAlignment = Alignment.CenterVertically) {
         SpringIconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         Row(
             Modifier.weight(1f)
@@ -384,10 +463,16 @@ internal fun ColumnScope.Thread(
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    Bubble(message, { model.downloadPhoto(message) }, { problem = it }) {
-                        withLine { line ->
-                            model.retryMessage(message, line) {
-                                if (!it) problem = "Couldn’t retry this message."
+                    Selectable(
+                        message.id in picked,
+                        selecting,
+                        { picked = toggle(picked, message.id) },
+                    ) {
+                        Bubble(message, { model.downloadPhoto(message) }, { problem = it }) {
+                            withLine { line ->
+                                model.retryMessage(message, line) {
+                                    if (!it) problem = "Couldn’t retry this message."
+                                }
                             }
                         }
                     }
@@ -497,7 +582,7 @@ private fun Bubble(
         message.media.forEach { MediaTile(it, shape, report) }
         message.download?.let { DownloadCard(message, it, shape, download) }
         // A photo without text has no caption, and a waiting one has nothing to show yet.
-        val text = if (message.download != null) "" else message.caption ?: message.label
+        val text = message.written
         if (text.isNotBlank() && emojiOnly(text))
             Text(
                 text,
@@ -512,9 +597,7 @@ private fun Bubble(
                 color = if (mine) colors.secondaryContainer else colors.surfaceContainer,
                 contentColor = if (mine) colors.onSecondaryContainer else colors.onSurface,
             ) {
-                SelectionContainer {
-                    Text(text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-                }
+                Text(text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             }
         if (message.failed)
             TextButton(retry) {

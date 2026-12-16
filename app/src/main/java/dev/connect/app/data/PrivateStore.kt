@@ -22,6 +22,10 @@ class PrivateStore(context: Context) {
 
     fun write(key: String, value: String) = store.write(key, value)
 
+    fun readBytes(key: String): ByteArray? = store.readBytes(key)
+
+    fun writeBytes(key: String, value: ByteArray) = store.writeBytes(key, value)
+
     fun remove(key: String) = store.remove(key)
 }
 
@@ -30,7 +34,11 @@ internal class PrivateFileStore(
     private val directory: File,
     private val cipher: PrivateValueCipher,
 ) {
-    fun read(key: String): String? {
+    fun read(key: String): String? = readBytes(key)?.let { String(it, Charsets.UTF_8) }
+
+    fun write(key: String, value: String) = writeBytes(key, value.toByteArray(Charsets.UTF_8))
+
+    fun readBytes(key: String): ByteArray? {
         synchronized(LOCK) {
             requireKey(key)
             val bytes =
@@ -39,16 +47,15 @@ internal class PrivateFileStore(
                 } catch (_: java.io.FileNotFoundException) {
                     return null
                 }
-            return String(cipher.decrypt(key.toByteArray(Charsets.UTF_8), bytes), Charsets.UTF_8)
+            return cipher.decrypt(key.toByteArray(Charsets.UTF_8), bytes)
         }
     }
 
-    fun write(key: String, value: String) {
+    fun writeBytes(key: String, value: ByteArray) {
         synchronized(LOCK) {
             requireKey(key)
             directory.mkdirs()
-            val encrypted =
-                cipher.encrypt(key.toByteArray(Charsets.UTF_8), value.toByteArray(Charsets.UTF_8))
+            val encrypted = cipher.encrypt(key.toByteArray(Charsets.UTF_8), value)
             val file = atomicFile(key)
             var output: FileOutputStream? = null
             try {

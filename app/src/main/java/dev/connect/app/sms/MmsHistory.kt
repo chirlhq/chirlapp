@@ -13,6 +13,10 @@ private class Content(val text: StringBuilder = StringBuilder(), val media: Muta
 // A saved message never changes its sender.
 private val senders = java.util.concurrent.ConcurrentHashMap<Long, String>()
 
+internal fun forgetSender(row: Long) {
+    senders.remove(row)
+}
+
 private fun <T> Context.rows(
     uri: Uri,
     columns: Array<String>,
@@ -24,7 +28,7 @@ private fun <T> Context.rows(
     } ?: error("Photo messages unavailable")
 
 /** Who each conversation is with. One query each, however many messages there are. */
-private fun recipients(context: Context): Map<Long, List<String>> {
+internal fun recipients(context: Context): Map<Long, List<String>> {
     val addresses =
         context
             .rows(

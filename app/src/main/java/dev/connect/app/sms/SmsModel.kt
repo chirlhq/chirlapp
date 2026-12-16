@@ -16,6 +16,7 @@ data class SendAttempt(
     val sent: Set<Int> = emptySet(),
     val delivered: Set<Int> = emptySet(),
     val failed: Boolean = false,
+    val undelivered: Boolean = false,
 ) {
     val allSent
         get() = !failed && sent.size == parts

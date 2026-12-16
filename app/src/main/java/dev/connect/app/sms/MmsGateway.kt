@@ -203,6 +203,14 @@ class MmsGateway(context: Context, private val mmsc: String? = null) {
 
     private fun forget(row: Long) = save(jobs().filterNot { it.row == row })
 
+    suspend fun forget(rows: Collection<Long>) =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                val all = jobs()
+                if (all.any { it.row in rows }) save(all.filterNot { it.row in rows })
+            }
+        }
+
     // Sending
 
     /** Returns false when nothing was saved, so the caller must keep the photos and text. */

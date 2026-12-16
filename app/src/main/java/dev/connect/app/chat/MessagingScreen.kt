@@ -19,6 +19,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.connect.app.*
 import dev.connect.app.phone.placeVoiceCall
+import dev.connect.app.sms.TRASH_DAYS
+import kotlinx.coroutines.launch
 
 internal fun AppState.owner(number: String) =
     contacts.singleOrNull { p -> p.numbers.any { matchNumber(it, number) } }
@@ -37,11 +39,59 @@ fun MessagingScreen(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val number = route.id.orEmpty()
-    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
+    val snackbars = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var asking by remember { mutableStateOf<List<Interaction>?>(null) }
+    fun show(text: String, undo: List<String> = emptyList()) {
+        scope.launch {
+            snackbars.currentSnackbarData?.dismiss()
+            val result =
+                snackbars.showSnackbar(
+                    text,
+                    if (undo.isEmpty()) null else "Undo",
+                    duration = if (undo.isEmpty()) SnackbarDuration.Short else SnackbarDuration.Long,
+                )
+            if (result == SnackbarResult.ActionPerformed) model.restoreTrash(undo, ::show)
+        }
+    }
+    fun trash(events: List<Interaction>) {
+        // One message can be undone at a glance. More than one is worth a question.
+        if (events.size == 1) model.moveToTrash(events, ::show) else asking = events
+    }
+    asking?.let { events ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text("Move ${events.size} messages to Trash?") },
+            text = { Text("You can restore them for $TRASH_DAYS days.") },
+            confirmButton = {
+                TextButton({
+                    asking = null
+                    model.moveToTrash(events, ::show)
+                }) {
+                    Text("Move to Trash")
+                }
+            },
+            dismissButton = { TextButton({ asking = null }) { Text("Cancel") } },
+        )
+    }
+    Box(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        state.moving?.let { (done, total) ->
+            LinearProgressIndicator(
+                { done.toFloat() / maxOf(total, 1) },
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            )
+            Text("Moving to Trash", style = MaterialTheme.typography.bodySmall)
+        }
+        if (state.restoring) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
+            Text("Restoring", style = MaterialTheme.typography.bodySmall)
+        }
         if (state.draftError)
             Text("Draft storage unavailable. Keep this screen open.", color = colors.error)
         when (route.page) {
-            Page.Messages -> Inbox(state, go)
+            Page.Messages -> Inbox(state, go, model, ::trash)
+            Page.Trash -> TrashList(state, model, ::show)
             Page.NewMessage -> {
                 var query by remember { mutableStateOf(number) }
                 ConnectField(query, { query = it }, "Name or number", Modifier.fillMaxWidth())
@@ -68,10 +118,13 @@ fun MessagingScreen(
                 }
             }
             Page.Chat ->
-                if (state.grants[Access.Sms] == Grant.Ready) Thread(number, state, go, model, back)
+                if (state.grants[Access.Sms] == Grant.Ready) 
+                    Thread(number, state, go, model, back, ::trash)
                 else Handoff(number, state, go, model::editDraft, back)
             else -> Unit
         }
+    }
+        SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp))
     }
 }
 

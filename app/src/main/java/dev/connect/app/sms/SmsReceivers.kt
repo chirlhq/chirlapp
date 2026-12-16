@@ -126,6 +126,7 @@ class SmsStatusReceiver : BroadcastReceiver() {
                 background {
                     gateway.reconcile(restarted = true)
                     MmsGateway(context).reconcile(restarted = true)
+                    Trash(context).reconcile()
                 }
         }
     }

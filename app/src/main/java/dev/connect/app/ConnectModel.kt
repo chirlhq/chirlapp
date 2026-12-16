@@ -33,6 +33,11 @@ data class AppState(
     val feed: List<Pair<java.time.LocalDate, List<Interaction>>> = emptyList(),
     /** Conversations with the newest first. Built by [withActivity]. */
     val conversations: List<dev.connect.app.sms.Conversation> = emptyList(),
+    /** Null until loaded, or when it cannot be read. */
+    val trash: List<dev.connect.app.sms.TrashEntry>? = null,
+    /** Steps done and in total while messages move to Trash. */
+    val moving: Pair<Int, Int>? = null,
+    val restoring: Boolean = false,
     val saving: Boolean = false,
     val error: String? = null,
 )
@@ -73,6 +78,7 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
         }
     private val sms = dev.connect.app.sms.SmsGateway(app)
     private val mms = dev.connect.app.sms.MmsGateway(app)
+    private val trash = dev.connect.app.sms.Trash(app)
     private var messagesJob: Job? = null
     // A slow full refresh must not replace messages that were read after it started.
     private var messageLoads = 0
@@ -204,6 +210,92 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
             events.map { it.thread }.distinct().forEach {
                 dev.connect.app.sms.hideMessages(getApplication(), it)
             }
+        }
+    }
+
+    private suspend fun loadTrash() {
+        val entries =
+            try {
+                trash.load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        state.update { it.copy(trash = entries) }
+    }
+
+    /** [done] receives the text to show, and the entries that Undo can restore. */
+    fun moveToTrash(events: List<Interaction>, done: (String, List<String>) -> Unit) {
+        if (state.value.moving != null || events.isEmpty()) return
+        state.update { it.copy(moving = 0 to events.size * 2) }
+        viewModelScope.launch {
+            var undo = emptyList<String>()
+            val message =
+                try {
+                    val result =
+                        trash.move(events) { step, total ->
+                            state.update { it.copy(moving = step to total) }
+                        }
+                    undo = if (result.moved > 0) result.entries else emptyList()
+                    // A new photo may reuse the number of a deleted one.
+                    if (events.any { it.photo }) dev.connect.app.chat.thumbnails.evictAll()
+                    events.filter { it.unread }.map { it.thread }.distinct().forEach {
+                        dev.connect.app.sms.hideMessages(getApplication(), it)
+                    }
+                    when {
+                        result.moved == 0 && result.waiting > 0 ->
+                            "Still sending or downloading. Try again in a moment."
+                        result.moved == 0 -> "Already deleted"
+                        result.waiting > 0 ->
+                            "Moved ${result.moved} to Trash. ${result.waiting} still here."
+                        result.moved == 1 -> "Moved to Trash"
+                        else -> "Moved ${result.moved} to Trash"
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: dev.connect.app.sms.NoSpaceForTrash) {
+                    "Not enough space for Trash. Nothing was deleted."
+                } catch (_: Exception) {
+                    "Couldn’t finish. Check your messages and Trash."
+                } finally {
+                    state.update { it.copy(moving = null) }
+                }
+            loadTrash()
+            refreshMessages()
+            done(message, undo)
+        }
+    }
+
+    fun restoreTrash(ids: List<String>, done: (String) -> Unit) {
+        if (state.value.restoring) return
+        state.update { it.copy(restoring = true) }
+        viewModelScope.launch {
+            val message =
+                try {
+                    val left = trash.restore(ids)
+                    if (left == 0) "Restored" else "$left couldn’t be restored and stay in Trash."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    "Couldn’t restore. Connect must be your SMS app."
+                } finally {
+                    state.update { it.copy(restoring = false) }
+                }
+            loadTrash()
+            refreshMessages()
+            done(message)
+        }
+    }
+
+    fun deleteForever(ids: List<String>, done: (String) -> Unit) {
+        viewModelScope.launch {
+            val gone = attempt {
+                trash.deleteForever(ids)
+                true
+            }
+            loadTrash()
+            done(if (gone) "Deleted" else "Couldn’t delete. Try again.")
         }
     }
 
@@ -349,6 +441,11 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                     mms.reconcile(restarted = false)
                     true
                 }
+                attempt {
+                    trash.reconcile()
+                    true
+                }
+                loadTrash()
                 val load = ++messageLoads
                 val (calls, read) =
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

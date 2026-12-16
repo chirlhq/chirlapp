@@ -29,6 +29,7 @@ enum class Page(val title: String) {
     Note("Private note"),
     Dial("Keypad"),
     Protection("Spam & blocking"),
+    Trash("Trash"),
 }
 
 val tabs = listOf(Page.Activity, Page.Calls, Page.Messages, Page.Contacts)

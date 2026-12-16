@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Photos already on screen must not blink when the list scrolls back. */
-private val thumbnails =
+internal val thumbnails =
     object : LruCache<Long, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: Long, value: Bitmap) = value.allocationByteCount
     }
