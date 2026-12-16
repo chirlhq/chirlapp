@@ -37,6 +37,8 @@ data class Preferences(
     val preferred: Map<String, String> = emptyMap(),
     val blocked: Set<String> = emptySet(),
     val dismissed: Set<String> = emptySet(),
+    /** Sending SIM chosen for a conversation, by normalized address. */
+    val lines: Map<String, Int> = emptyMap(),
 )
 
 data class Interaction(
@@ -54,6 +56,11 @@ data class Interaction(
     val attachment: String? = null,
     /** Normalized [number], filled in when history loads. */
     val address: String = "",
+    val delivered: Boolean = false,
+    /** No send result arrived, so the message may or may not have gone. */
+    val unconfirmed: Boolean = false,
+    val line: Int? = null,
+    val thread: Long = 0,
 )
 
 data class CallSession(val id: String, val held: Boolean)

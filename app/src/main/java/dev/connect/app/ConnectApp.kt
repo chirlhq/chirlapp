@@ -116,7 +116,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                                 route,
                                                 state,
                                                 go,
-                                                model::editDraft,
+                                                model,
                                             ) {
                                                 nav.popBackStack()
                                             }

@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -30,6 +31,8 @@ data class AppState(
     val events: List<Interaction> = emptyList(),
     /** The latest event per person, grouped by day. Built by [withActivity]. */
     val feed: List<Pair<java.time.LocalDate, List<Interaction>>> = emptyList(),
+    /** Conversations with the newest first. Built by [withActivity]. */
+    val conversations: List<dev.connect.app.sms.Conversation> = emptyList(),
     val saving: Boolean = false,
     val error: String? = null,
 )
@@ -59,6 +62,20 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                 refresh()
             }
         }
+    private val messageObserver =
+        object :
+            android.database.ContentObserver(
+                android.os.Handler(android.os.Looper.getMainLooper())
+            ) {
+            override fun onChange(selfChange: Boolean) {
+                refreshMessages()
+            }
+        }
+    private val sms = dev.connect.app.sms.SmsGateway(app)
+    private var messagesJob: Job? = null
+    // A slow full refresh must not replace messages that were read after it started.
+    private var messageLoads = 0
+    private var messagesShown = 0
     private val provider = app.contentResolver
     private var observed = emptySet<Access>()
     private val draftsStore = dev.connect.app.data.PrivateStore(app)
@@ -123,16 +140,88 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
 
     fun editDraft(number: String, body: String) {
         val old = state.value.drafts ?: return
-        val remaining = old.filterNot { it.number == number }
+        val remaining = old.filterNot { it.number == number || matchNumber(it.number, number) }
         val next = if (body.isEmpty()) remaining else listOf(Draft(number, body)) + remaining
         state.update { it.copy(drafts = next) }
         changes.trySend(next)
+    }
+
+    /** Fills an empty composer from another app. It never replaces text or sends anything. */
+    fun suggestDraft(number: String, body: String) {
+        if (body.isBlank()) return
+        viewModelScope.launch {
+            val drafts = ui.first { it.drafts != null || it.draftError }.drafts ?: return@launch
+            if (drafts.none { matchNumber(it.number, number) }) editDraft(number, body)
+        }
+    }
+
+    /** [done] receives false when nothing was saved, so the composer keeps its text. */
+    fun sendMessage(number: String, body: String, line: Int, done: (Boolean) -> Unit) {
+        viewModelScope.launch { done(attempt { sms.send(number, body, line) }) }
+    }
+
+    fun retryMessage(event: Interaction, line: Int, done: (Boolean) -> Unit) {
+        viewModelScope.launch { done(attempt { sms.retry(rowId(event), line) }) }
+    }
+
+    fun markRead(events: List<Interaction>) {
+        viewModelScope.launch {
+            attempt {
+                sms.markRead(events.map(::rowId))
+                true
+            }
+            events.map { it.thread }.distinct().forEach {
+                dev.connect.app.sms.hideMessages(getApplication(), it)
+            }
+        }
+    }
+
+    private fun rowId(event: Interaction) = event.id.removePrefix("sms-").toLong()
+
+    private suspend fun attempt(work: suspend () -> Boolean): Boolean =
+        try {
+            work()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+
+    private fun refreshMessages() {
+        messagesJob?.cancel()
+        messagesJob =
+            viewModelScope.launch {
+                // Several rows often change together.
+                kotlinx.coroutines.delay(60)
+                val load = ++messageLoads
+                val messages =
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        bindPeople(safeLoad(repos.messages), state.value.contacts)
+                    }
+                val calls = state.value.calls
+                val built =
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        AppState(calls = calls, messages = messages).withActivity()
+                    }
+                messagesShown = load
+                state.update {
+                    if (it.calls === calls)
+                        it.copy(
+                            messages = messages,
+                            events = built.events,
+                            feed = built.feed,
+                            conversations = built.conversations,
+                        )
+                    else it.copy(messages = messages).withActivity()
+                }
+            }
     }
 
     private fun observe(grants: Map<Access, Grant>) {
         val allowed = grants.filterValues { it == Grant.Ready }.keys
         if (allowed == observed) return
         provider.unregisterContentObserver(observer)
+        provider.unregisterContentObserver(messageObserver)
         observed = allowed
         val sources =
             mapOf(
@@ -142,7 +231,11 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
             )
         for ((access, uri) in sources) if (access in allowed) {
             try {
-                provider.registerContentObserver(uri, true, observer)
+                provider.registerContentObserver(
+                    uri,
+                    true,
+                    if (access == Access.Sms) messageObserver else observer,
+                )
             } catch (_: SecurityException) {
                 /* revoked between check and registration */
             }
@@ -151,6 +244,7 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         provider.unregisterContentObserver(observer)
+        provider.unregisterContentObserver(messageObserver)
     }
 
     fun saveNote(note: Note, delete: Boolean, done: () -> Unit) {
@@ -214,7 +308,12 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                 val people = safeLoad(repos.contacts)
                 val notes = safeLoad(repos.notes)
                 val rows = (people as? Content.Ready)?.value.orEmpty()
-                val (calls, messages) =
+                attempt {
+                    sms.reconcile(restarted = false)
+                    true
+                }
+                val load = ++messageLoads
+                val (calls, read) =
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         bindPeople(safeLoad(repos.calls), rows) to
                             bindPeople(safeLoad(repos.messages), rows)
@@ -223,20 +322,24 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                     repos.reminders.reconcile()
                     repos.reminders.load()
                 }
+                val messages = if (load > messagesShown) read else state.value.messages
                 val activity =
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                         AppState(calls = calls, messages = messages).withActivity()
                     }
+                val current = load > messagesShown || messages === state.value.messages
+                if (load > messagesShown) messagesShown = load
                 state.update {
-                    it.copy(
-                        people = people,
-                        notes = notes,
-                        calls = calls,
-                        messages = messages,
-                        events = activity.events,
-                        feed = activity.feed,
-                        reminders = reminders,
-                    )
+                    val next = it.copy(people = people, notes = notes, reminders = reminders)
+                    if (current)
+                        next.copy(
+                            calls = calls,
+                            messages = messages,
+                            events = activity.events,
+                            feed = activity.feed,
+                            conversations = activity.conversations,
+                        )
+                    else next.copy(calls = calls).withActivity()
                 }
             }
     }

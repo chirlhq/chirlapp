@@ -43,6 +43,18 @@ class MainActivity : ComponentActivity() {
             return
         }
         val uri = intent.data ?: return
+        if (intent.action == Intent.ACTION_SENDTO) {
+            val text =
+                intent.getStringExtra("sms_body") ?: intent.getStringExtra(Intent.EXTRA_TEXT)
+            val request =
+                dev.connect.app.sms.composeRequest(uri.schemeSpecificPart.orEmpty(), text)
+            if (request == null) incoming.value = Screen(Page.NewMessage)
+            else {
+                model.suggestDraft(request.number, request.body)
+                incoming.value = Screen(Page.Chat, request.number)
+            }
+            return
+        }
         if (intent.action == Intent.ACTION_VIEW && uri.scheme == "connect" && uri.host == "open") {
             incoming.value = linkTarget(uri.path.orEmpty())
         }

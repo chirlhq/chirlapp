@@ -1,0 +1,3 @@
+<resources>
+    <bool name="sms_ready">true</bool>
+</resources>

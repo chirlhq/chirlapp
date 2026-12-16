@@ -24,10 +24,19 @@ private var country = Locale.getDefault().country
 fun initRegion(context: Context) {
     val network =
         context.getSystemService(TelephonyManager::class.java)?.networkCountryIso.orEmpty()
-    if (network.isNotBlank()) country = network.uppercase(Locale.ROOT)
+    val next = network.uppercase(Locale.ROOT)
+    if (next.isNotBlank() && next != country) {
+        country = next
+        keys.clear()
+    }
 }
 
-fun addressKey(raw: String): String {
+// Formatting is slow and a history repeats the same few numbers thousands of times.
+private val keys = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+fun addressKey(raw: String): String = keys.getOrPut(raw) { normalize(raw) }
+
+private fun normalize(raw: String): String {
     val value = raw.trim()
     if (value.any { it.isLetter() } || value.contains('#') || value.contains('*')) return value
     val normalized = PhoneNumberUtils.normalizeNumber(value)
@@ -100,7 +109,11 @@ fun AppState.withActivity(): AppState {
             .distinctBy { it.personId.ifEmpty { it.number.ifEmpty { it.id } } }
             .groupBy { Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate() }
             .toList()
-    return copy(events = events, feed = feed)
+    val conversations =
+        dev.connect.app.sms.conversations(
+            (messages as? Content.Ready)?.value.orEmpty().sortedByDescending { it.timestamp }
+        )
+    return copy(events = events, feed = feed, conversations = conversations)
 }
 
 fun Person.preferred(prefs: Preferences?) =
@@ -156,11 +169,30 @@ suspend fun history(context: Context, access: Access): Content<List<Interaction>
                     Calls.DURATION,
                     Calls.NUMBER_PRESENTATION,
                 )
-            else arrayOf(Sms._ID, Sms.ADDRESS, Sms.DATE, Sms.TYPE, Sms.BODY, Sms.READ)
+            else
+                arrayOf(
+                    Sms._ID,
+                    Sms.ADDRESS,
+                    Sms.DATE,
+                    Sms.TYPE,
+                    Sms.BODY,
+                    Sms.READ,
+                    Sms.STATUS,
+                    Sms.ERROR_CODE,
+                    Sms.SUBSCRIPTION_ID,
+                    Sms.THREAD_ID,
+                )
         val uri = if (calls) Calls.CONTENT_URI else Sms.CONTENT_URI
         val list = mutableListOf<Interaction>()
         val cursor =
-            context.contentResolver.query(uri, columns, null, null, "date DESC, _id DESC")
+            context.contentResolver.query(
+                uri,
+                columns,
+                // Connect keeps its own drafts.
+                if (calls) null else "type<>" + Sms.MESSAGE_TYPE_DRAFT,
+                null,
+                "date DESC, _id DESC",
+            )
                 ?: return@withContext Content.Retry
         cursor.use {
             while (it.moveToNext()) {
@@ -191,7 +223,15 @@ suspend fun history(context: Context, access: Access): Content<List<Interaction>
                         date,
                         incoming = type == 1,
                         missed = calls && type == Calls.MISSED_TYPE,
-                        unread = !calls && it.getInt(5) == 0,
+                        unread = !calls && type == Sms.MESSAGE_TYPE_INBOX && it.getInt(5) == 0,
+                        delivered =
+                            !calls &&
+                                type == Sms.MESSAGE_TYPE_SENT &&
+                                it.getInt(6) == Sms.STATUS_COMPLETE,
+                        unconfirmed =
+                            !calls && it.getInt(7) == dev.connect.app.sms.UNCONFIRMED,
+                        line = if (calls) null else it.getInt(8).takeIf { id -> id >= 0 },
+                        thread = if (calls) 0 else it.getLong(9),
                         failed = !calls && type == Sms.MESSAGE_TYPE_FAILED,
                         pending =
                             !calls &&
