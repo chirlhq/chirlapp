@@ -35,13 +35,14 @@ fun MessagingScreen(
     go: (Screen) -> Unit,
     model: ConnectModel,
     back: () -> Unit,
+    covering: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val number = route.id.orEmpty()
     val snackbars = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var asking by remember { mutableStateOf<List<Interaction>?>(null) }
+    var asking by remember { mutableStateOf<Pair<List<Interaction>, () -> Unit>?>(null) }
     fun show(text: String, undo: List<String> = emptyList()) {
         scope.launch {
             snackbars.currentSnackbarData?.dismiss()
@@ -54,11 +55,15 @@ fun MessagingScreen(
             if (result == SnackbarResult.ActionPerformed) model.restoreTrash(undo, ::show)
         }
     }
-    fun trash(events: List<Interaction>) {
+    /** [accepted] runs once the person has agreed, so Cancel keeps their selection. */
+    fun trash(events: List<Interaction>, accepted: () -> Unit) {
         // One message can be undone at a glance. More than one is worth a question.
-        if (events.size == 1) model.moveToTrash(events, ::show) else asking = events
+        if (events.size == 1) {
+            accepted()
+            model.moveToTrash(events, ::show)
+        } else asking = events to accepted
     }
-    asking?.let { events ->
+    asking?.let { (events, accepted) ->
         AlertDialog(
             onDismissRequest = { asking = null },
             title = { Text("Move ${events.size} messages to Trash?") },
@@ -66,6 +71,7 @@ fun MessagingScreen(
             confirmButton = {
                 TextButton({
                     asking = null
+                    accepted()
                     model.moveToTrash(events, ::show)
                 }) {
                     Text("Move to Trash")
@@ -90,7 +96,7 @@ fun MessagingScreen(
         if (state.draftError)
             Text("Draft storage unavailable. Keep this screen open.", color = colors.error)
         when (route.page) {
-            Page.Messages -> Inbox(state, go, model, ::trash)
+            Page.Messages -> Inbox(state, go, model, covering, ::trash)
             Page.Trash -> TrashList(state, model, ::show)
             Page.NewMessage -> {
                 var query by remember { mutableStateOf(number) }

@@ -98,6 +98,8 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                         ) {
                             composable<Screen> { entry ->
                                 val route = entry.toRoute<Screen>()
+                                // Selecting messages uses the whole screen, with its own bars.
+                                var covered by remember { mutableStateOf(false) }
                                 val body: @Composable () -> Unit = {
                                     when (route.page) {
                                         Page.Setup -> Setup(state, request) { nav.popBackStack() }
@@ -118,9 +120,9 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                                 state,
                                                 go,
                                                 model,
-                                            ) {
-                                                nav.popBackStack()
-                                            }
+                                                back = { nav.popBackStack() },
+                                                covering = { covered = it },
+                                            )
                                         Page.Timeline,
                                         Page.Unknown,
                                         Page.Details ->
@@ -214,7 +216,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                 // Each screen owns its bars, so a whole screen moves as one.
                                 Scaffold(
                                     topBar = {
-                                        if (route.page != Page.Chat)
+                                        if (route.page != Page.Chat && !covered)
                                             Header(
                                                 route.page,
                                                 if (route.page in tabs) null
@@ -225,7 +227,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                             )
                                     },
                                     bottomBar = {
-                                        if (route.page in tabs)
+                                        if (route.page in tabs && !covered)
                                             TabBar(route.page, { pop.value }) { go(Screen(it)) }
                                     },
                                 ) { padding ->

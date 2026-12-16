@@ -5,30 +5,43 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onLongClick
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.connect.app.*
@@ -39,8 +52,6 @@ import dev.connect.app.sms.TrashEntry
 internal val Interaction.written
     get() = if (download != null) "" else caption ?: label
 
-internal fun toggle(list: List<String>, id: String) = if (id in list) list - id else list + id
-
 internal fun copyText(context: Context, text: String) {
     context
         .getSystemService(ClipboardManager::class.java)
@@ -49,29 +60,132 @@ internal fun copyText(context: Context, text: String) {
     if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
 }
 
-@Composable
-internal fun SelectionBar(count: Int, close: () -> Unit, actions: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SpringIconButton(close) { Icon(Icons.Outlined.Close, "Stop selecting") }
-        Text(
-            "$count selected",
-            Modifier.weight(1f).padding(start = 4.dp),
-            style = MaterialTheme.typography.titleMedium,
-        )
-        actions()
+/** What is chosen on a screen. It stays open with nothing chosen, until it is closed. */
+@Stable
+internal class Selection(active: Boolean = false, ids: Set<String> = emptySet()) {
+    var active by mutableStateOf(active)
+        private set
+
+    var ids by mutableStateOf(ids)
+        private set
+
+    fun start() {
+        active = true
+    }
+
+    fun toggle(id: String) {
+        ids = if (id in ids) ids - id else ids + id
+        active = true
+    }
+
+    fun choose(all: Collection<String>) {
+        ids = all.toSet()
+    }
+
+    fun close() {
+        active = false
+        ids = emptySet()
+    }
+
+    companion object {
+        val Saver =
+            listSaver<Selection, String>(
+                { listOf(it.active.toString()) + it.ids },
+                { Selection(it.first().toBoolean(), it.drop(1).toSet()) },
+            )
     }
 }
 
 @Composable
-internal fun SelectedMark() {
+internal fun SelectionTop(count: Int, total: Int, close: () -> Unit, all: (Boolean) -> Unit) {
+    val every = total > 0 && count == total
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SpringIconButton(close) { Icon(Icons.Outlined.Close, "Stop selecting") }
+        Text(
+            if (count == 0) "Tap to select" else "$count selected",
+            Modifier.weight(1f).padding(start = 4.dp),
+            maxLines = 1,
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Row(
+            Modifier.clip(CircleShape)
+                .toggleable(every, enabled = total > 0, role = Role.Checkbox, onValueChange = all)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Select all", style = MaterialTheme.typography.labelLarge)
+            CheckCircle(every)
+        }
+    }
+}
+
+@Composable
+internal fun SelectionActions(actions: @Composable RowScope.() -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Row(Modifier.padding(6.dp), content = actions)
+    }
+}
+
+@Composable
+internal fun RowScope.SelectionAction(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    danger: Boolean = false,
+    act: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    TextButton(
+        act,
+        Modifier.weight(1f).heightIn(min = 56.dp),
+        enabled,
+        colors =
+            ButtonDefaults.textButtonColors(
+                contentColor = if (danger) colors.error else colors.onSurface
+            ),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null)
+            Text(label, maxLines = 1)
+        }
+    }
+}
+
+/** An empty ring that fills when chosen. The row around it carries the meaning for TalkBack. */
+@Composable
+internal fun CheckCircle(chosen: Boolean, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val fill by
+        animateFloatAsState(
+            if (chosen) 1f else 0f,
+            if (LocalReducedMotion.current) snap() else spring(.5f, 700f),
+            label = "chosen",
+        )
     Box(
-        Modifier.size(48.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+        modifier.size(24.dp).border(2.dp, colors.outline, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.onPrimary)
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer {
+                    scaleX = fill
+                    scaleY = fill
+                    alpha = fill.coerceIn(0f, 1f)
+                }
+                .background(colors.primary, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Outlined.Check, null, Modifier.size(16.dp), tint = colors.onPrimary)
+        }
     }
 }
 
@@ -88,17 +202,25 @@ internal fun Selectable(
     val haptics = LocalHapticFeedback.current
     Box(
         Modifier.fillMaxWidth()
+            .padding(vertical = if (selecting) 1.dp else 0.dp)
             .background(
                 if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .14f)
                 else Color.Transparent,
                 RoundedCornerShape(16.dp),
             )
-            .semantics {
-                selected = chosen
-                onLongClick("Select") {
-                    current()
-                    true
-                }
+            .semantics(mergeDescendants = selecting) {
+                if (selecting) {
+                    role = Role.Checkbox
+                    toggleableState = ToggleableState(chosen)
+                    onClick {
+                        current()
+                        true
+                    }
+                } else
+                    onLongClick("Select") {
+                        current()
+                        true
+                    }
             }
             // Restarting when selection begins would let the same touch open the photo.
             .pointerInput(Unit) {
@@ -135,8 +257,13 @@ internal fun Selectable(
                 }
             }
     ) {
-        content()
-        if (selecting) Box(Modifier.matchParentSize().clickable { current() })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selecting) CheckCircle(chosen, Modifier.padding(horizontal = 8.dp))
+            Box(Modifier.weight(1f)) { content() }
+        }
+        // Takes the taps. It has no semantics, so a screen reader still finds the text below.
+        if (selecting)
+            Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { current() } })
     }
 }
 

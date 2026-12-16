@@ -45,7 +45,9 @@ internal fun ColumnScope.Inbox(
     state: AppState,
     go: (Screen) -> Unit,
     model: ConnectModel,
-    trash: (List<Interaction>) -> Unit,
+    /** Tells the app to make room for the selection bars. */
+    covering: (Boolean) -> Unit,
+    trash: (List<Interaction>, () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
     val access = state.grants[Access.Sms]
@@ -53,27 +55,15 @@ internal fun ColumnScope.Inbox(
     val known = remember(state.conversations) { state.conversations.map { it.address }.toSet() }
     val draftOnly = drafts.filter { addressKey(it.number) !in known }
     val handled = access == Grant.Ready
-    var picked by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val selected = state.conversations.filter { it.address in picked }
-    val selecting = selected.isNotEmpty()
-    BackHandler(selecting) { picked = emptyList() }
+    val picked = rememberSaveable(saver = Selection.Saver) { Selection() }
+    val selected = state.conversations.filter { it.address in picked.ids }
+    val selecting = picked.active && handled
+    LaunchedEffect(selecting) { covering(selecting) }
+    DisposableEffect(Unit) { onDispose { covering(false) } }
+    BackHandler(selecting) { picked.close() }
     if (selecting)
-        SelectionBar(selected.size, { picked = emptyList() }) {
-            SpringIconButton({ picked = state.conversations.map { it.address } }) {
-                Icon(Icons.Outlined.SelectAll, "Select all")
-            }
-            SpringIconButton({
-                model.markRead(selected.flatMap { it.messages }.filter { it.unread })
-                picked = emptyList()
-            }) {
-                Icon(Icons.Outlined.MarkChatRead, "Mark read")
-            }
-            SpringIconButton({
-                trash(selected.flatMap { it.messages })
-                picked = emptyList()
-            }) {
-                Icon(Icons.Outlined.Delete, "Delete")
-            }
+        SelectionTop(selected.size, state.conversations.size, picked::close) { all ->
+            picked.choose(if (all) state.conversations.map { it.address } else emptyList())
         }
     LazyColumn(Modifier.weight(1f)) {
         if (handled && !selecting)
@@ -112,7 +102,7 @@ internal fun ColumnScope.Inbox(
                     go(Screen(Page.Setup))
                 }
             }
-        if (draftOnly.isNotEmpty()) {
+        if (draftOnly.isNotEmpty() && !selecting) {
             item { Heading("Drafts") }
             items(draftOnly, key = { "draft-" + it.number }) { draft ->
                 MenuRow(
@@ -130,7 +120,14 @@ internal fun ColumnScope.Inbox(
                 Content.Retry ->
                     item { Text("Couldn’t read your messages.", Modifier.padding(16.dp)) }
                 else -> {
-                    item { Heading("Conversations") }
+                    if (!selecting)
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) { Heading("Conversations") }
+                                if (state.conversations.isNotEmpty())
+                                    TextButton(picked::start) { Text("Select") }
+                            }
+                        }
                     if (state.conversations.isEmpty()) item { Panel("No messages yet.") }
                     items(
                         state.conversations,
@@ -141,10 +138,11 @@ internal fun ColumnScope.Inbox(
                             conversation,
                             state,
                             drafts.find { addressKey(it.number) == conversation.address },
-                            selected = conversation.address in picked,
-                            hold = { picked = toggle(picked, conversation.address) },
+                            selecting,
+                            selected = conversation.address in picked.ids,
+                            hold = { picked.toggle(conversation.address) },
                         ) {
-                            if (selecting) picked = toggle(picked, conversation.address)
+                            if (selecting) picked.toggle(conversation.address)
                             else go(Screen(Page.Chat, conversation.latest.number))
                         }
                     }
@@ -173,7 +171,21 @@ internal fun ColumnScope.Inbox(
             }
         }
     }
-    SpringButton(
+    if (selecting)
+        SelectionActions {
+            SelectionAction(
+                Icons.Outlined.MarkChatRead,
+                "Mark read",
+                selected.any { it.unread > 0 },
+            ) {
+                model.markRead(selected.flatMap { it.messages }.filter { it.unread })
+                picked.close()
+            }
+            SelectionAction(Icons.Outlined.Delete, "Delete", selected.isNotEmpty(), danger = true) {
+                trash(selected.flatMap { it.messages }, picked::close)
+            }
+        }
+    else SpringButton(
         { go(Screen(Page.NewMessage)) },
         Modifier.fillMaxWidth().padding(vertical = 12.dp).height(56.dp),
     ) {
@@ -208,6 +220,7 @@ private fun ConversationRow(
     conversation: Conversation,
     state: AppState,
     draft: Draft?,
+    selecting: Boolean,
     selected: Boolean,
     hold: () -> Unit,
     open: () -> Unit,
@@ -223,17 +236,20 @@ private fun ConversationRow(
     val weight = if (unread) FontWeight.SemiBold else FontWeight.Normal
     Row(
         Modifier.fillMaxWidth()
+            .padding(vertical = if (selecting) 2.dp else 0.dp)
             .background(
                 if (selected) colors.secondaryContainer else Color.Transparent,
                 RoundedCornerShape(20.dp),
             )
             .combinedClickable(onLongClickLabel = "Select", onLongClick = hold, onClick = open)
             .semantics { this.selected = selected }
-            .padding(vertical = 10.dp),
+            .padding(vertical = 10.dp)
+            .padding(end = if (selecting) 12.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected) SelectedMark() else Avatar(person, group)
+        if (selecting) CheckCircle(selected, Modifier.padding(start = 8.dp))
+        Avatar(person, group)
         Column(Modifier.weight(1f)) {
             Text(
                 name,
@@ -304,7 +320,7 @@ internal fun ColumnScope.Thread(
     go: (Screen) -> Unit,
     model: ConnectModel,
     back: () -> Unit,
-    trash: (List<Interaction>) -> Unit,
+    trash: (List<Interaction>, () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -356,30 +372,13 @@ internal fun ColumnScope.Thread(
         }
     }
 
-    var picked by rememberSaveable(address) { mutableStateOf(emptyList<String>()) }
-    val selected = messages.filter { it.id in picked }
-    val selecting = selected.isNotEmpty()
-    BackHandler(selecting) { picked = emptyList() }
+    val picked = rememberSaveable(address, saver = Selection.Saver) { Selection() }
+    val selected = messages.filter { it.id in picked.ids }
+    val selecting = picked.active
+    BackHandler(selecting) { picked.close() }
     if (selecting)
-        SelectionBar(selected.size, { picked = emptyList() }) {
-            SpringIconButton({ picked = messages.map { it.id } }) {
-                Icon(Icons.Outlined.SelectAll, "Select all")
-            }
-            SpringIconButton(
-                {
-                    copyText(context, selected.reversed().joinToString("\n") { it.written })
-                    picked = emptyList()
-                },
-                enabled = selected.any { it.written.isNotBlank() },
-            ) {
-                Icon(Icons.Outlined.ContentCopy, "Copy")
-            }
-            SpringIconButton({
-                trash(selected)
-                picked = emptyList()
-            }) {
-                Icon(Icons.Outlined.Delete, "Delete")
-            }
+        SelectionTop(selected.size, messages.size, picked::close) { all ->
+            picked.choose(if (all) messages.map { it.id } else emptyList())
         }
     else Row(verticalAlignment = Alignment.CenterVertically) {
         SpringIconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
@@ -464,9 +463,9 @@ internal fun ColumnScope.Thread(
                         )
                     }
                     Selectable(
-                        message.id in picked,
+                        message.id in picked.ids,
                         selecting,
-                        { picked = toggle(picked, message.id) },
+                        { picked.toggle(message.id) },
                     ) {
                         Bubble(message, { model.downloadPhoto(message) }, { problem = it }) {
                             withLine { line ->
@@ -489,6 +488,26 @@ internal fun ColumnScope.Thread(
             }
     }
     problem?.let { Text(it, Modifier.padding(8.dp), color = colors.error) }
+    if (selecting) {
+        SelectionActions {
+            SelectionAction(
+                Icons.Outlined.ContentCopy,
+                "Copy",
+                selected.any { it.written.isNotBlank() },
+            ) {
+                copyText(
+                    context,
+                    selected.reversed().map { it.written }.filter(String::isNotBlank)
+                        .joinToString("\n"),
+                )
+                picked.close()
+            }
+            SelectionAction(Icons.Outlined.Delete, "Delete", selected.isNotEmpty(), danger = true) {
+                trash(selected, picked::close)
+            }
+        }
+        return
+    }
     if (!replies) {
         Text(
             if (group) "Connect can’t reply to groups yet." else "This sender can’t receive replies.",
