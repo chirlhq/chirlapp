@@ -35,10 +35,24 @@ data class Preferences(
     val pip: Boolean = true,
     val favourites: Map<String, Boolean> = emptyMap(),
     val preferred: Map<String, String> = emptyMap(),
-    val blocked: Set<String> = emptySet(),
     val dismissed: Set<String> = emptySet(),
     /** Sending SIM chosen for a conversation, by normalized address. */
     val lines: Map<String, Int> = emptyMap(),
+    /** SIM for calls. Empty leaves it to Android, and "ask" asks each time. */
+    val callLine: String = "",
+    /** SIM for calls to one number, by normalized address. */
+    val callLines: Map<String, String> = emptyMap(),
+    /** Numbers behind a long press on the keys 2 to 9. */
+    val speedDial: Map<String, String> = emptyMap(),
+    val filterSpam: Boolean = false,
+    val silenceUnknown: Boolean = false,
+    val silencePrivate: Boolean = false,
+    /** Addresses the person marked as not spam. */
+    val trusted: Set<String> = emptySet(),
+    /** Conversations by normalized address, or by "thread:" and its number for groups. */
+    val pinned: Set<String> = emptySet(),
+    val archived: Set<String> = emptySet(),
+    val muted: Set<String> = emptySet(),
 )
 
 /** One picture, video or file in a photo message. */
@@ -95,6 +109,8 @@ data class Interaction(
     /** A login or delivery code in this received text. */
     val code: dev.connect.app.smart.Code? = null,
     val codeExpiry: Long? = null,
+    /** SIM of a call, as its [dev.connect.app.phone.key]. */
+    val via: String = "",
 ) {
     /** For lists outside Messages, where a code must not show. */
     val summary
@@ -125,6 +141,9 @@ fun interface Feed<T> {
 interface ContactsRepository : Feed<Person> {
     /** The one person with this number. Null when nobody or more than one person has it. */
     suspend fun find(number: String): Person?
+
+    /** Whether anyone has this number, also when several people share it. */
+    suspend fun known(number: String): Boolean
 
     suspend fun add(person: Person)
 }
@@ -157,12 +176,16 @@ private class LocalData(private val context: Context) : ContactsRepository, Sett
 
     override suspend fun preferences() =
         withContext(Dispatchers.IO) {
-            store.read("preferences.v1")?.let { json.decodeFromString<Preferences>(it) }
-                ?: Preferences()
+            (store.read("preferences.v1")?.let { json.decodeFromString<Preferences>(it) }
+                    ?: Preferences())
+                .also(dev.connect.app.phone.CallSettings::set)
         }
 
     override suspend fun update(value: Preferences) =
-        withContext(Dispatchers.IO) { store.write("preferences.v1", json.encodeToString(value)) }
+        withContext(Dispatchers.IO) {
+            store.write("preferences.v1", json.encodeToString(value))
+            dev.connect.app.phone.CallSettings.set(value)
+        }
 
     private fun local() =
         store.read("people.v1")?.let { json.decodeFromString<List<Person>>(it) }.orEmpty()
@@ -179,15 +202,19 @@ private class LocalData(private val context: Context) : ContactsRepository, Sett
             }
         }
 
+    private fun owners(number: String): List<Person> {
+        val saved = local().filter { p -> p.numbers.any { matchNumber(it, number) } }
+        val device =
+            if (context.grants()[Access.Contacts] == Grant.Ready) findDevicePeople(context, number)
+            else emptyList()
+        return saved + device
+    }
+
     override suspend fun find(number: String): Person? =
-        withContext(Dispatchers.IO) {
-            val saved = local().filter { p -> p.numbers.any { matchNumber(it, number) } }
-            val device =
-                if (context.grants()[Access.Contacts] == Grant.Ready)
-                    findDevicePeople(context, number)
-                else emptyList()
-            (saved + device).singleOrNull()
-        }
+        withContext(Dispatchers.IO) { owners(number).singleOrNull() }
+
+    override suspend fun known(number: String): Boolean =
+        withContext(Dispatchers.IO) { owners(number).isNotEmpty() }
 
     override suspend fun load(): Content<List<Person>> =
         withContext(Dispatchers.IO) {

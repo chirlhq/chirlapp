@@ -262,7 +262,7 @@ private fun alerts(context: Context) =
 
 private fun builder(context: Context) =
     Notification.Builder(context, CHANNEL)
-        .setSmallIcon(android.R.drawable.sym_action_email)
+        .setSmallIcon(dev.connect.app.R.drawable.ic_stat_message)
         .setCategory(Notification.CATEGORY_MESSAGE)
         .setAutoCancel(true)
 

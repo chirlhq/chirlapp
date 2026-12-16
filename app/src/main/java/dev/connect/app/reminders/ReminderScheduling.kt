@@ -176,7 +176,7 @@ private fun Context.showReminder(reminder: Reminder) {
         )
     fun builder() =
         Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setSmallIcon(dev.connect.app.R.drawable.ic_stat_bell)
             .setCategory(Notification.CATEGORY_REMINDER)
     val locked = builder().setContentTitle("Reminder").build()
     fun action(label: String, key: String) =

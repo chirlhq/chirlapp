@@ -112,6 +112,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                         Page.Dial ->
                                             dev.connect.app.phone.CallsScreen(
                                                 state,
+                                                model,
                                                 go,
                                                 dial,
                                                 { dial = null },
@@ -133,7 +134,24 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                         Page.Timeline,
                                         Page.Unknown,
                                         Page.Details ->
-                                            PersonScreen(route, state, go, model::change)
+                                            PersonScreen(route, state, model, go)
+                                        Page.Calling ->
+                                            dev.connect.app.phone.CallSettingsScreen(
+                                                state,
+                                                go,
+                                                model::change,
+                                            )
+                                        Page.SpeedDial ->
+                                            dev.connect.app.phone.SpeedDialScreen(
+                                                state,
+                                                model::change,
+                                            )
+                                        Page.Protection ->
+                                            dev.connect.app.phone.ProtectionScreen(
+                                                state,
+                                                model,
+                                                go,
+                                            )
                                         Page.Note ->
                                             NoteScreen(route, state, model, go) {
                                                 nav.popBackStack()
@@ -235,7 +253,9 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                     },
                                     bottomBar = {
                                         if (route.page in tabs && !covered && !dialling)
-                                            TabBar(route.page, { pop.value }) { go(Screen(it)) }
+                                            TabBar(route.page, badges(state), { pop.value }) {
+                                                go(Screen(it))
+                                            }
                                     },
                                 ) { padding ->
                                     Box(
@@ -304,7 +324,21 @@ private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit) {
 }
 
 @Composable
-private fun TabBar(page: Page, pop: () -> Float, select: (Page) -> Unit) {
+private fun badges(state: AppState): Map<Page, Int> =
+    remember(state.calls, state.conversations) {
+        mapOf(
+            Page.Calls to (state.calls as? Content.Ready)?.value.orEmpty().count { it.unread },
+            Page.Messages to state.conversations.count { it.unread > 0 },
+        )
+    }
+
+@Composable
+private fun TabBar(
+    page: Page,
+    badges: Map<Page, Int>,
+    pop: () -> Float,
+    select: (Page) -> Unit,
+) {
     val icons =
         listOf(
             Icons.Outlined.History,
@@ -318,15 +352,26 @@ private fun TabBar(page: Page, pop: () -> Float, select: (Page) -> Unit) {
                 selected = page == destination,
                 onClick = { select(destination) },
                 icon = {
-                    Icon(
-                        icons[i],
-                        null,
-                        Modifier.graphicsLayer {
-                            val size = if (page == destination) .5f + .5f * pop() else 1f
-                            scaleX = size
-                            scaleY = size
-                        },
-                    )
+                    val count = badges[destination] ?: 0
+                    BadgedBox({
+                        if (count > 0)
+                            Badge(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ) {
+                                Text(if (count > 99) "99+" else count.toString())
+                            }
+                    }) {
+                        Icon(
+                            icons[i],
+                            null,
+                            Modifier.graphicsLayer {
+                                val size = if (page == destination) .5f + .5f * pop() else 1f
+                                scaleX = size
+                                scaleY = size
+                            },
+                        )
+                    }
                 },
                 label = { Text(if (i == 0) "Activity" else destination.title) },
             )

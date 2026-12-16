@@ -10,4 +10,9 @@
     <style name="EmojiTheme" parent="android:Theme.DeviceDefault.DayNight">
         <item name="android:colorAccent">#2E8B6A</item>
     </style>
+    <style name="SheetTheme" parent="AppTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

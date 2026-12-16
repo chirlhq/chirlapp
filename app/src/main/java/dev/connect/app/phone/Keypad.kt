@@ -150,7 +150,14 @@ internal fun Matches(state: AppState, typed: Dialled, save: (String) -> Unit) {
  * background, soft tiles and pills as the rest of Connect.
  */
 @Composable
-internal fun DialPanel(state: AppState, typed: Dialled, key: Dp, close: () -> Unit) {
+internal fun DialPanel(
+    state: AppState,
+    typed: Dialled,
+    key: Dp,
+    go: (Screen) -> Unit,
+    change: ((Preferences) -> Preferences) -> Unit,
+    close: () -> Unit,
+) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val number = typed.number
@@ -172,12 +179,30 @@ internal fun DialPanel(state: AppState, typed: Dialled, key: Dp, close: () -> Un
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             NumberField(state, typed, close)
-            DialKeys(key, colors.surfaceContainer) { typed.type(it.toString()) }
+            DialKeys(
+                key,
+                colors.surfaceContainer,
+                // Once a number has been started, a held key is more likely a slow finger.
+                hold =
+                    if (number.isNotEmpty()) null
+                    else {
+                        { digit ->
+                            val saved = state.prefs?.speedDial?.get(digit.toString())
+                            when {
+                                digit == '1' -> callVoicemail(context)
+                                saved != null -> placeVoiceCall(context, saved)
+                                else -> go(Screen(Page.SpeedDial))
+                            }
+                        }
+                    },
+            ) {
+                typed.type(it.toString())
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                LinePicker()
+                LinePicker(state, change)
                 val last =
                     (state.calls as? Content.Ready)?.value?.firstOrNull {
                         it.label.startsWith("Outgoing") && it.number.isNotBlank()
@@ -325,20 +350,31 @@ private fun SuggestionRow(match: Suggestion, pick: () -> Unit, call: () -> Unit)
     }
 }
 
-/** Used for dialling and during a call. Holding 0 types +. */
+/** Used for dialling and during a call. Holding 0 types +, and [hold] takes the keys 1 to 9. */
 @Composable
-internal fun DialKeys(height: Dp, tile: Color, press: (Char) -> Unit) {
+internal fun DialKeys(
+    height: Dp,
+    tile: Color,
+    hold: ((Char) -> Unit)? = null,
+    press: (Char) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("123", "456", "789", "*0#").forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { DialKey(it, height, tile, press) }
+                row.forEach { DialKey(it, height, tile, hold, press) }
             }
         }
     }
 }
 
 @Composable
-private fun RowScope.DialKey(key: Char, height: Dp, tile: Color, press: (Char) -> Unit) {
+private fun RowScope.DialKey(
+    key: Char,
+    height: Dp,
+    tile: Color,
+    hold: ((Char) -> Unit)?,
+    press: (Char) -> Unit,
+) {
     val haptics = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
     val touches = remember { MutableInteractionSource() }
@@ -359,14 +395,25 @@ private fun RowScope.DialKey(key: Char, height: Dp, tile: Color, press: (Char) -
                 touches,
                 null,
                 onLongClick =
-                    if (key != '0') null
+                    if (key in '1'..'9' && hold != null) {
+                        {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            hold(key)
+                        }
+                    } else if (key != '0') null
                     else {
                         {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             press('+')
                         }
                     },
-                onLongClickLabel = if (key == '0') "Plus" else null,
+                onLongClickLabel =
+                    when {
+                        key == '0' -> "Plus"
+                        hold == null || key !in '1'..'9' -> null
+                        key == '1' -> "Voicemail"
+                        else -> "Speed dial"
+                    },
             ) {
                 haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
                 press(key)

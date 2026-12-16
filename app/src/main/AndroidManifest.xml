@@ -2,7 +2,10 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
@@ -64,6 +67,18 @@
         <activity android:name=".phone.CallActivity" android:launchMode="singleTop" android:exported="false"
             android:showWhenLocked="true" android:turnScreenOn="true" />
         <receiver android:name=".phone.CallActionReceiver" android:exported="false" />
+        <!-- Sheets over whatever is open, kept out of the list of recent apps. -->
+        <activity android:name=".phone.DialActivity" android:exported="false"
+            android:theme="@style/SheetTheme" android:taskAffinity="" android:excludeFromRecents="true" />
+        <receiver android:name=".phone.MissedCallReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.telecom.action.SHOW_MISSED_CALLS_NOTIFICATION" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".phone.ScreeningService" android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter><action android:name="android.telecom.CallScreeningService"/></intent-filter>
+        </service>
         <receiver android:name=".reminders.ReminderReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

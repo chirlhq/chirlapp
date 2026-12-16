@@ -123,6 +123,7 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
             upkeep.changed(setOf(Unit))
             bin.changed()
             profile.loadNotes()
+            loadBlocked()
         }
     }
 
@@ -201,6 +202,41 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteForever(ids: List<String>, done: (String) -> Unit) {
         viewModelScope.launch { done(bin.deleteForever(ids)) }
+    }
+
+    // Calls
+
+    private val blocking = dev.connect.app.phone.BlockList(app)
+
+    private suspend fun loadBlocked() {
+        val blocked = blocking.load()
+        state.update { it.copy(blocked = blocked) }
+    }
+
+    fun block(number: String, on: Boolean) {
+        viewModelScope.launch {
+            if (!attempt { if (on) blocking.block(number) else blocking.unblock(number) })
+                state.update {
+                    it.copy(error = "Couldn’t change the block list. Check phone access in Setup.")
+                }
+            loadBlocked()
+        }
+    }
+
+    /** Null [ids] clears the whole call history. [done] receives false when nothing changed. */
+    fun deleteCalls(ids: List<String>?, done: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val rows = ids?.mapNotNull { it.removePrefix("call-").toLongOrNull() }
+            val worked = dev.connect.app.phone.deleteCalls(getApplication(), rows)
+            if (worked) history.changed(Part.Calls)
+            done(worked)
+        }
+    }
+
+    fun seenCalls() {
+        viewModelScope.launch {
+            attempt { dev.connect.app.phone.MissedCalls(getApplication()).seen() }
+        }
     }
 
     // Reminders, notes, contacts and settings

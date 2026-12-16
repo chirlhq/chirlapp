@@ -30,28 +30,34 @@ import dev.connect.app.*
 import dev.connect.app.art.Art
 import dev.connect.app.art.EmptyState
 
+/** The SIM for calls, kept until it is changed. Hidden with one SIM. */
 @Composable
-fun LinePicker() {
+internal fun LinePicker(state: AppState, change: ((Preferences) -> Preferences) -> Unit) {
     val context = LocalContext.current
-    val manager = context.getSystemService(TelecomManager::class.java)
-    val lines = accounts(context)
+    val lines = remember(state.grants) { accounts(context).map { it.key to lineLabel(context, it) } }
     if (lines.size < 2) return
     var expanded by remember { mutableStateOf(false) }
-    fun label(line: PhoneAccountHandle?) =
-        line?.let { manager.getPhoneAccount(it)?.label?.toString() } ?: "System SIM"
+    val current = state.prefs?.callLine.orEmpty()
+    val options = listOf("" to "Auto SIM") + lines + (ASK to "Ask")
     Box {
         TextButton({ expanded = true }) {
-            Text(label(CallRegistry.line))
-            Icon(Icons.Outlined.KeyboardArrowDown, null)
+            Text(
+                options.find { it.first == current }?.second ?: "Choose SIM",
+                Modifier.widthIn(max = 88.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(Icons.Outlined.KeyboardArrowDown, "Choose SIM")
         }
         DropdownMenu(expanded, { expanded = false }) {
-            (listOf<PhoneAccountHandle?>(null) + lines).forEach { line ->
+            options.forEach { (key, label) ->
                 DropdownMenuItem(
-                    { Text(label(line)) },
+                    { Text(if (key == ASK) "Ask each time" else if (key == "") "Android’s choice" else label) },
                     {
-                        CallRegistry.line = line
+                        change { it.copy(callLine = key) }
                         expanded = false
                     },
+                    trailingIcon = { if (key == current) Icon(Icons.Outlined.Check, "Selected") },
                 )
             }
         }
@@ -73,13 +79,32 @@ fun OngoingCall() {
 @Composable
 fun CallsScreen(
     state: AppState,
+    model: ConnectModel,
     go: (Screen) -> Unit,
     dial: String? = null,
     dialled: () -> Unit = {},
     /** Tells the app to make room for the keypad. */
     covering: (Boolean) -> Unit = {},
 ) {
-    var missedOnly by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    var filter by rememberSaveable { mutableStateOf("") }
+    val lines =
+        remember(state.grants) { accounts(context).map { it.key to lineLabel(context, it) } }
+    // Comes with the access already given, so Android answers without asking anyone.
+    val writing =
+        androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+        ) {
+            model.seenCalls()
+        }
+    LaunchedEffect(state.calls) {
+        if ((state.calls as? Content.Ready)?.value?.any { it.unread } != true) return@LaunchedEffect
+        val allowed =
+            context.checkSelfPermission(android.Manifest.permission.WRITE_CALL_LOG) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (allowed) model.seenCalls()
+        else writing.launch(android.Manifest.permission.WRITE_CALL_LOG)
+    }
     var open by rememberSaveable { mutableStateOf(false) }
     val typed = rememberDialled()
     LaunchedEffect(dial) {
@@ -109,25 +134,19 @@ fun CallsScreen(
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
                             item {
                                 Row(
-                                    Modifier.fillMaxWidth(),
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    FilterChip(
-                                        !missedOnly,
-                                        { missedOnly = false },
-                                        { Text("All") },
-                                    )
-                                    FilterChip(
-                                        missedOnly,
-                                        { missedOnly = true },
-                                        { Text("Missed") },
-                                    )
-                                    Spacer(Modifier.weight(1f))
-                                    if (!open) LinePicker()
+                                    val filters =
+                                        listOf("" to "All", "missed" to "Missed") +
+                                            if (lines.size > 1) lines else emptyList()
+                                    filters.forEach { (key, label) ->
+                                        FilterChip(filter == key, { filter = key }, { Text(label) })
+                                    }
                                 }
                             }
-                            history(state, go, missedOnly)
+                            history(state, model, go, filter)
                         }
                 }
             }
@@ -140,17 +159,29 @@ fun CallsScreen(
                     if (still) ExitTransition.None
                     else shrinkVertically(tween(180), Alignment.Top) + fadeOut(tween(140)),
             ) {
-                DialPanel(state, typed, key, ::close)
+                DialPanel(state, typed, key, go, model::change, ::close)
             }
         }
     }
 }
 
-private fun LazyListScope.history(state: AppState, go: (Screen) -> Unit, missedOnly: Boolean) {
+private fun LazyListScope.history(
+    state: AppState,
+    model: ConnectModel,
+    go: (Screen) -> Unit,
+    filter: String,
+) {
     when (val calls = state.calls) {
         is Content.Ready -> {
-            val groups = callGroups(calls.value.filter { !missedOnly || it.missed })
-            if (groups.isEmpty()) item { EmptyState(Art.Cradle, "No missed calls") }
+            val groups = callGroups(
+                    calls.value.filter {
+                        filter.isEmpty() || (if (filter == "missed") it.missed else it.via == filter)
+                    }
+                )
+            if (groups.isEmpty()) item { EmptyState(
+                        Art.Cradle,
+                        if (filter == "missed") "No missed calls" else "No calls with this SIM",
+                    ) }
             groups.groupBy { callDay(it.first().timestamp) }.forEach { (day, list) ->
                 item {
                     Text(
@@ -160,7 +191,7 @@ private fun LazyListScope.history(state: AppState, go: (Screen) -> Unit, missedO
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                items(list, key = { it.first().id }) { CallRow(it, state, go) }
+                items(list, key = { it.first().id }) { CallRow(it, state, model, go) }
             }
         }
         Content.Loading -> item { CircularProgressIndicator() }
@@ -215,25 +246,45 @@ private fun callDay(time: Long): String {
 }
 
 @Composable
-private fun CallRow(calls: List<Interaction>, state: AppState, go: (Screen) -> Unit) {
+private fun CallRow(
+    calls: List<Interaction>,
+    state: AppState,
+    model: ConnectModel,
+    go: (Screen) -> Unit,
+) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val call = calls.first()
     val person = state.contacts.firstOrNull { it.id == call.personId }
     val kind = call.label.substringBefore(" /")
     val tint = if (call.missed) colors.error else colors.onSurfaceVariant
+    val name = person?.name ?: call.number.ifBlank { "Private caller" }
+    val blocked = state.blocked.orEmpty().any { matchNumber(it, call.number) }
+    var menu by remember { mutableStateOf(false) }
+    var blocking by remember { mutableStateOf(false) }
+    if (blocking)
+        BlockDialog(name, { blocking = false }) {
+            blocking = false
+            model.block(call.number, true)
+        }
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .clickable(enabled = call.number.isNotBlank() || person != null) { go(call.destination()) }
+            .combinedClickable(
+                onLongClickLabel = "More actions",
+                onLongClick = { menu = true },
+            ) {
+                if (call.number.isNotBlank() || person != null) go(call.destination()) else menu = true
+            }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         dev.connect.app.chat.Avatar(person)
         Column(Modifier.weight(1f)) {
+            CallMenu(menu, call, blocked, { menu = false }, { blocking = true }, model, go, calls)
             Text(
-                (person?.name ?: call.number.ifBlank { "Private caller" }) +
+                name +
                     if (calls.size > 1) " (${calls.size})" else "",
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -267,5 +318,61 @@ private fun CallRow(calls: List<Interaction>, state: AppState, go: (Screen) -> U
         Text(call.time, style = MaterialTheme.typography.bodySmall)
         if (call.number.isNotBlank())
             RowCall("Call back") { placeVoiceCall(context, call.number) }
+    }
+}
+
+@Composable
+private fun CallMenu(
+    open: Boolean,
+    call: Interaction,
+    blocked: Boolean,
+    close: () -> Unit,
+    block: () -> Unit,
+    model: ConnectModel,
+    go: (Screen) -> Unit,
+    calls: List<Interaction>,
+) {
+    val context = LocalContext.current
+    @Composable
+    fun Item(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, tap: () -> Unit) =
+        DropdownMenuItem(
+            { Text(text) },
+            {
+                close()
+                tap()
+            },
+            leadingIcon = { Icon(icon, null) },
+        )
+    DropdownMenu(open, close) {
+        if (call.number.isNotBlank()) {
+            Item(Icons.Outlined.ChatBubbleOutline, "Message") { go(Screen(Page.Chat, call.number)) }
+            Item(Icons.Outlined.ContentCopy, "Copy number") {
+                context
+                    .getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(
+                        android.content.ClipData.newPlainText("Phone number", call.number)
+                    )
+            }
+            if (call.personId.isEmpty())
+                Item(Icons.Outlined.PersonAdd, "Add contact") {
+                    go(Screen(Page.NewNumber, call.number))
+                }
+            if (blocked) Item(Icons.Outlined.Block, "Unblock") { model.block(call.number, false) }
+            else Item(Icons.Outlined.Block, "Block", block)
+        }
+        Item(
+            Icons.Outlined.Delete,
+            if (calls.size == 1) "Delete call" else "Delete ${calls.size} calls",
+        ) {
+            model.deleteCalls(calls.map { it.id }) {
+                if (!it)
+                    android.widget.Toast.makeText(
+                            context,
+                            "Couldn’t delete. Check phone access in Setup.",
+                            android.widget.Toast.LENGTH_LONG,
+                        )
+                        .show()
+            }
+        }
     }
 }

@@ -177,7 +177,11 @@ fun ContentScreen(
                     MenuRow(Icons.Outlined.Smartphone, "Default apps & access", "") {
                         open(Page.Setup)
                     }
+                    MenuRow(Icons.Outlined.Phone, "Calls", "SIM, speed dial and voicemail") {
+                        open(Page.Calling)
+                    }
                     MenuRow(Icons.Outlined.Notifications, "Reminders", "") { open(Page.Reminders) }
+                    MenuRow(Icons.Outlined.Shield, "Spam & blocking", "") { open(Page.Protection) }
                     MenuRow(Icons.Outlined.Lock, "Privacy", "Local storage and permissions") {
                         open(Page.Privacy)
                     }
@@ -187,12 +191,7 @@ fun ContentScreen(
             PageColumn {
                 Group {
                     listOf("System", "Light", "Dark").forEach { option ->
-                        MenuRow(
-                            if (prefs.theme == option) Icons.Outlined.CheckCircle
-                            else Icons.Outlined.Circle,
-                            option,
-                            if (prefs.theme == option) "Selected" else "",
-                        ) {
+                        ChoiceRow(option, prefs.theme == option) {
                             change { it.copy(theme = option) }
                         }
                     }

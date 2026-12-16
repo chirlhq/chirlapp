@@ -46,7 +46,9 @@ class ProfileTest {
                 override suspend fun delete(id: String) { notes.removeAll { it.id == id } }
             },
             object : ContactsRepository {
-                override suspend fun find(number: String) = null
+                override suspend fun known(number: String) = false
+
+            override suspend fun find(number: String) = null
 
                 override suspend fun add(person: Person) { added += person }
 

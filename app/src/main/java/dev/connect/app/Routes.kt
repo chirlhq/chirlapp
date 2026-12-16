@@ -31,6 +31,8 @@ enum class Page(val title: String) {
     Protection("Spam & blocking"),
     Trash("Trash"),
     Codes("Codes"),
+    Calling("Call settings"),
+    SpeedDial("Speed dial"),
 }
 
 val tabs = listOf(Page.Activity, Page.Calls, Page.Messages, Page.Contacts)
@@ -49,5 +51,6 @@ fun linkTarget(path: String): Screen? =
         "/notifications" -> Screen(Page.Notifications)
         "/reminders" -> Screen(Page.Reminders)
         "/privacy" -> Screen(Page.Privacy)
+        "/protection" -> Screen(Page.Protection)
         else -> null
     }

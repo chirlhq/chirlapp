@@ -221,6 +221,10 @@ suspend fun history(context: Context, access: Access): Content<List<Interaction>
                     Calls.TYPE,
                     Calls.DURATION,
                     Calls.NUMBER_PRESENTATION,
+                    Calls.FEATURES,
+                    Calls.IS_READ,
+                    Calls.PHONE_ACCOUNT_COMPONENT_NAME,
+                    Calls.PHONE_ACCOUNT_ID,
                 )
             else
                 arrayOf(
@@ -264,6 +268,9 @@ suspend fun history(context: Context, access: Access): Content<List<Interaction>
                             Calls.BLOCKED_TYPE -> "Blocked call"
                             Calls.OUTGOING_TYPE -> "Outgoing call"
                             else -> "Call"
+                        }.let { kind ->
+                            if (it.getInt(6) and Calls.FEATURES_VIDEO == 0) kind
+                            else kind.replace("call", "video call").replace("Call", "Video call")
                         }
                     else it.getString(4).orEmpty()
                 val code =
@@ -280,7 +287,12 @@ suspend fun history(context: Context, access: Access): Content<List<Interaction>
                         date,
                         incoming = type == 1,
                         missed = calls && type == Calls.MISSED_TYPE,
-                        unread = !calls && type == Sms.MESSAGE_TYPE_INBOX && it.getInt(5) == 0,
+                        unread =
+                            if (calls) type == Calls.MISSED_TYPE && it.getInt(7) == 0
+                            else type == Sms.MESSAGE_TYPE_INBOX && it.getInt(5) == 0,
+                        via =
+                            if (calls) it.getString(8).orEmpty() + "/" + it.getString(9).orEmpty()
+                            else "",
                         delivered =
                             !calls &&
                                 type == Sms.MESSAGE_TYPE_SENT &&

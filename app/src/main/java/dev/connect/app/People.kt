@@ -319,9 +319,10 @@ fun ActivityFeed(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
 fun PersonScreen(
     route: Screen,
     state: AppState,
+    model: ConnectModel,
     go: (Screen) -> Unit,
-    change: ((Preferences) -> Preferences) -> Unit,
 ) {
+    val change = model::change
     val context = LocalContext.current
     val unknown = route.page == Page.Unknown
     val person =
@@ -366,7 +367,6 @@ fun PersonScreen(
                         else change { it.copy(preferred = it.preferred + (person.id to n)) }
                     }
                 }
-                dev.connect.app.phone.LinePicker()
                 MenuRow(Icons.Outlined.ChatBubbleOutline, "Text message", number) {
                     go(Screen(Page.Chat, number))
                 }

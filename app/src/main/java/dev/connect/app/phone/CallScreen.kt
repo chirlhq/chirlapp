@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.CallMerge
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -53,6 +54,7 @@ fun VoiceScreen(call: Call, revision: Int, showPip: Boolean, minimize: () -> Uni
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val service = CallRegistry.service
+    val link = CallRegistry.videos[call]
     val status = remember(revision, call) { call.state }
     val ringing = status == Call.STATE_RINGING
     val person = CallRegistry.people[call]
@@ -70,7 +72,7 @@ fun VoiceScreen(call: Call, revision: Int, showPip: Boolean, minimize: () -> Uni
     }
     val title =
         when (status) {
-            Call.STATE_RINGING -> "Incoming call"
+            Call.STATE_RINGING -> if (call.video) "Incoming video call" else "Incoming call"
             Call.STATE_ACTIVE -> callTime(elapsed)
             Call.STATE_HOLDING -> "On hold"
             Call.STATE_DISCONNECTING -> "Ending call"
@@ -85,6 +87,11 @@ fun VoiceScreen(call: Call, revision: Int, showPip: Boolean, minimize: () -> Uni
                     context.getSystemService(TelecomManager::class.java).getPhoneAccount(it)?.label
                 }
         }
+    // Read through the revision, because the call object stays the same when its video changes.
+    if (link != null && !ringing && remember(revision, call) { call.video }) {
+        VideoScreen(call, link, status, listOfNotNull(title, line).joinToString(" / "), minimize)
+        return
+    }
     if (replies && ringing)
         ModalBottomSheet({ replies = false }) {
             Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
@@ -126,7 +133,7 @@ fun VoiceScreen(call: Call, revision: Int, showPip: Boolean, minimize: () -> Uni
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 SpringIconButton(minimize) { Icon(Icons.Outlined.KeyboardArrowDown, "Minimize") }
                 Text(
-                    listOfNotNull(title, line).joinToString(" · "),
+                    listOfNotNull(title, line).joinToString(" / "),
                     Modifier.weight(1f).semantics {
                         // The timer would otherwise be read out every second.
                         if (status != Call.STATE_ACTIVE) liveRegion = LiveRegionMode.Polite
@@ -138,6 +145,7 @@ fun VoiceScreen(call: Call, revision: Int, showPip: Boolean, minimize: () -> Uni
                 if (ringing) Silence() else Spacer(Modifier.width(48.dp))
             }
             CallRegistry.other?.let { OtherCall(it) }
+            if (link != null && !ringing) VideoRequest(link)
             Spacer(Modifier.height(if (tight) 0.dp else 20.dp))
             Text(
                 name,
@@ -183,7 +191,10 @@ fun VoiceScreen(call: Call, revision: Int, showPip: Boolean, minimize: () -> Uni
                 }
             }
             if (ringing) Incoming(call) { replies = true }
-            else Live(call, status, keys, tight, { keys = !keys }, service)
+            else {
+                link?.let { Notice(it) }
+                Live(call, status, keys, tight, { keys = !keys }, service)
+            }
             Spacer(Modifier.height(20.dp))
         }
     }
@@ -327,6 +338,7 @@ private fun InCallKeys(call: Call, height: androidx.compose.ui.unit.Dp) {
 @Composable
 private fun Incoming(call: Call, reply: () -> Unit) {
     CallRegistry.revision
+    val camera = rememberCamera()
     val colors = MaterialTheme.colorScheme
     if (call.details.can(Call.Details.CAPABILITY_RESPOND_VIA_TEXT))
         Surface(
@@ -348,14 +360,28 @@ private fun Incoming(call: Call, reply: () -> Unit) {
         RoundAction(Icons.Outlined.CallEnd, "Decline", colors.error, colors.onError) {
             if (call.state == Call.STATE_RINGING) call.reject(false, null)
         }
-        RoundAction(Icons.Outlined.Phone, "Answer", colors.primary, colors.onPrimary) {
-            if (call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
-        }
+        if (call.video) {
+            RoundAction(Icons.Outlined.Phone, "Voice only", colors.raised, colors.onSurface) {
+                if (call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
+            }
+            RoundAction(Icons.Outlined.Videocam, "Answer", colors.primary, colors.onPrimary) {
+                // Without the camera they can still be seen, and only our picture is missing.
+                camera { allowed ->
+                    if (call.state == Call.STATE_RINGING)
+                        call.answer(
+                            if (allowed) call.details.videoState else VideoProfile.STATE_RX_ENABLED
+                        )
+                }
+            }
+        } else
+            RoundAction(Icons.Outlined.Phone, "Answer", colors.primary, colors.onPrimary) {
+                if (call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
+            }
     }
 }
 
 @Composable
-private fun RoundAction(
+internal fun RoundAction(
     icon: ImageVector,
     label: String,
     color: Color,
@@ -397,6 +423,7 @@ private fun Live(
 ) {
     CallRegistry.revision
     val context = LocalContext.current
+    val camera = rememberCamera()
     val colors = MaterialTheme.colorScheme
     if (status == Call.STATE_SELECT_PHONE_ACCOUNT)
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -415,50 +442,12 @@ private fun Live(
         val audio = CallRegistry.audio ?: service?.callAudioState
         val muted = audio?.isMuted == true
         val held = status == Call.STATE_HOLDING
-        val routes = ROUTES.filter { (route, _) -> ((audio?.supportedRouteMask ?: 0) and route) != 0 }
-        val external =
-            routes.any { it.first == CallAudioState.ROUTE_BLUETOOTH }
-        var choosing by remember(call) { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth()) {
             Control("Mute", if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, muted) {
                 service?.setMuted(!muted)
             }
             Control("Keypad", Icons.Outlined.Dialpad, keys, tap = toggleKeys)
-            Box(Modifier.weight(1f)) {
-                val current = audio?.route
-                val speaker = current == CallAudioState.ROUTE_SPEAKER
-                Row {
-                    Control(
-                        // With Bluetooth there are three places the sound can go, so ask.
-                        if (external) routes.find { it.first == current }?.second ?: "Audio"
-                        else "Speaker",
-                        if (current == CallAudioState.ROUTE_BLUETOOTH) Icons.Outlined.Bluetooth
-                        else Icons.AutoMirrored.Outlined.VolumeUp,
-                        speaker || current == CallAudioState.ROUTE_BLUETOOTH,
-                    ) {
-                        if (external) choosing = true
-                        else
-                            service?.setAudioRoute(
-                                if (speaker) CallAudioState.ROUTE_WIRED_OR_EARPIECE
-                                else CallAudioState.ROUTE_SPEAKER
-                            )
-                    }
-                }
-                DropdownMenu(choosing, { choosing = false }) {
-                    routes.forEach { (route, label) ->
-                        DropdownMenuItem(
-                            { Text(label) },
-                            {
-                                service?.setAudioRoute(route)
-                                choosing = false
-                            },
-                            trailingIcon = {
-                                if (route == current) Icon(Icons.Outlined.Check, "Selected")
-                            },
-                        )
-                    }
-                }
-            }
+            AudioControl(service)
         }
         if (tight) Spacer(Modifier.height(16.dp))
         else Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 24.dp)) {
@@ -479,9 +468,32 @@ private fun Live(
             ) {
                 openChat(context, call.number())
             }
-            Control("Add call", Icons.Outlined.AddIcCall, false, toggles = false) {
-                openKeypad(context)
-            }
+            // A phone line holds two calls, so joining them takes the place of adding one.
+            if (CallRegistry.canMerge)
+                Control("Merge", Icons.AutoMirrored.Outlined.CallMerge, false, toggles = false) {
+                    CallRegistry.merge()
+                }
+            else
+                Control(
+                    "Add call",
+                    Icons.Outlined.AddIcCall,
+                    false,
+                    toggles = false,
+                    enabled = CallRegistry.other == null,
+                ) {
+                    openKeypad(context)
+                }
+            val link = CallRegistry.videos[call]
+            if (link != null && call.canAddVideo())
+                Control(
+                    "Video",
+                    Icons.Outlined.Videocam,
+                    false,
+                    toggles = false,
+                    enabled = status == Call.STATE_ACTIVE && !link.asking,
+                ) {
+                    camera { if (it) link.start() else link.notice = "Allow the camera to turn on video" }
+                }
         }
     }
     RoundAction(Icons.Outlined.CallEnd, "End call", colors.error, colors.onError) {
@@ -490,7 +502,7 @@ private fun Live(
 }
 
 @Composable
-private fun RowScope.Control(
+internal fun RowScope.Control(
     title: String,
     icon: ImageVector,
     on: Boolean,
@@ -529,5 +541,47 @@ private fun RowScope.Control(
             style = MaterialTheme.typography.labelMedium,
             color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .4f),
         )
+    }
+}
+
+/** Where the sound goes. With Bluetooth there are three places, so it asks. */
+@Composable
+internal fun RowScope.AudioControl(service: InCallService?) {
+    val audio = CallRegistry.audio ?: service?.callAudioState
+    val routes = ROUTES.filter { (route, _) -> ((audio?.supportedRouteMask ?: 0) and route) != 0 }
+    val external = routes.any { it.first == CallAudioState.ROUTE_BLUETOOTH }
+    var choosing by remember { mutableStateOf(false) }
+    Box(Modifier.weight(1f)) {
+        val current = audio?.route
+        val speaker = current == CallAudioState.ROUTE_SPEAKER
+        Row {
+            Control(
+                if (external) routes.find { it.first == current }?.second ?: "Audio" else "Speaker",
+                if (current == CallAudioState.ROUTE_BLUETOOTH) Icons.Outlined.Bluetooth
+                else Icons.AutoMirrored.Outlined.VolumeUp,
+                speaker || current == CallAudioState.ROUTE_BLUETOOTH,
+            ) {
+                if (external) choosing = true
+                else
+                    service?.setAudioRoute(
+                        if (speaker) CallAudioState.ROUTE_WIRED_OR_EARPIECE
+                        else CallAudioState.ROUTE_SPEAKER
+                    )
+            }
+        }
+        DropdownMenu(choosing, { choosing = false }) {
+            routes.forEach { (route, label) ->
+                DropdownMenuItem(
+                    { Text(label) },
+                    {
+                        service?.setAudioRoute(route)
+                        choosing = false
+                    },
+                    trailingIcon = {
+                        if (route == current) Icon(Icons.Outlined.Check, "Selected")
+                    },
+                )
+            }
+        }
     }
 }

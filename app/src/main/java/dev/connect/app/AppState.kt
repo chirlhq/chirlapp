@@ -32,6 +32,8 @@ data class AppState(
     /** Steps done and in total while messages move to Trash. */
     val moving: Pair<Int, Int>? = null,
     val restoring: Boolean = false,
+    /** Numbers blocked in Android. Null when Connect may not manage them. */
+    val blocked: List<String>? = null,
     val saving: Boolean = false,
     val error: String? = null,
 )
