@@ -1,0 +1,14 @@
+<resources>
+    <string name="widget_dial">Quick dial</string>
+    <string name="widget_dial_description">Call a favourite or open the keypad.</string>
+    <string name="widget_keypad">Keypad</string>
+    <string name="widget_star">Star a contact to see them here</string>
+    <string name="widget_call">Call %1$s</string>
+    <string name="widget_changed">This contact changed. Widget updated.</string>
+    <string name="widget_reminder">Next reminder</string>
+    <string name="widget_reminder_description">See what’s due next and open reminders.</string>
+    <string name="widget_none">No reminders</string>
+    <string name="widget_unlock">Unlock to see reminders</string>
+    <string name="widget_add">Add a reminder</string>
+    <string name="widget_plus">+</string>
+</resources>

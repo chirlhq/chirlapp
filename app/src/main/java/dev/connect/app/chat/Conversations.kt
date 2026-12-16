@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Forward
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -50,31 +51,57 @@ internal fun ColumnScope.Inbox(
     /** Tells the app to make room for the selection bars. */
     covering: (Boolean) -> Unit,
     trash: (List<Interaction>, () -> Unit) -> Unit,
+    /** Shows the archived conversations instead of the others. */
+    archive: Boolean = false,
 ) {
     val context = LocalContext.current
+    val prefs = state.prefs ?: Preferences()
+    val (shelf, open) =
+        remember(state.conversations, prefs) {
+            state.conversations.sortedByDescending { it.address in prefs.pinned }
+                .partition { it.shelved(prefs) }
+        }
+    val shown = if (archive) shelf else open
+    // Anything still waiting here was given up on.
+    LaunchedEffect(Unit) { model.dropShared() }
     val access = state.grants[Access.Sms]
     val drafts = state.drafts.orEmpty()
     val known = remember(state.conversations) { state.conversations.map { it.address }.toSet() }
-    val draftOnly = drafts.filter { addressKey(it.number) !in known }
+    val draftOnly =
+        if (archive) emptyList() else drafts.filter { addressKey(it.number) !in known }
     val handled = access == Grant.Ready
     val picked = rememberSaveable(saver = Selection.Saver) { Selection() }
-    val selected = state.conversations.filter { it.address in picked.ids }
+    val selected = shown.filter { it.address in picked.ids }
     val selecting = picked.active && handled
     LaunchedEffect(selecting) { covering(selecting) }
     DisposableEffect(Unit) { onDispose { covering(false) } }
     BackHandler(selecting) { picked.close() }
     if (selecting)
-        SelectionTop(selected.size, state.conversations.size, picked::close) { all ->
-            picked.choose(if (all) state.conversations.map { it.address } else emptyList())
+        SelectionTop(selected.size, shown.size, picked::close) { all ->
+            picked.choose(if (all) shown.map { it.address } else emptyList())
         }
     ListWithAction(
         "New message",
         Icons.Outlined.Edit,
         { go(Screen(Page.NewMessage)) },
-        show = !selecting,
+        show = !selecting && !archive,
+        also = {
+            SpringTonalButton({ go(Screen(Page.Scheduled)) }, Modifier.heightIn(min = 48.dp)) {
+                if (state.scheduled.any { it.hold != Hold.None }) {
+                    Icon(
+                        Icons.Outlined.ErrorOutline,
+                        "Needs you",
+                        Modifier.size(18.dp),
+                        MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text("Scheduled")
+            }
+        },
     ) { room ->
     LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
-        if (handled && !selecting)
+        if (handled && !selecting && !archive)
             item {
                 Surface(
                     onClick = { go(Screen(Page.Search)) },
@@ -100,7 +127,7 @@ internal fun ColumnScope.Inbox(
                     }
                 }
             }
-        if (handled && !selecting)
+        if (handled && !selecting && !archive)
             item {
                 AssistChip(
                     { go(Screen(Page.Codes)) },
@@ -140,14 +167,22 @@ internal fun ColumnScope.Inbox(
                         item {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.weight(1f)) { Heading("Conversations") }
-                                if (state.conversations.isNotEmpty())
+                                if (shown.isNotEmpty())
                                     TextButton(picked::start) { Text("Select") }
                             }
                         }
-                    if (state.conversations.isEmpty())
-                        item { EmptyState(Art.Trays, "No messages yet") }
+                    if (shown.isEmpty())
+                        item {
+                            if (archive)
+                                EmptyState(
+                                    Art.Trays,
+                                    "Nothing archived",
+                                    "Archived conversations wait here until a new message arrives.",
+                                )
+                            else EmptyState(Art.Trays, "No messages yet")
+                        }
                     items(
-                        state.conversations,
+                        shown,
                         key = { "thread-" + it.address },
                         contentType = { "thread" },
                     ) { conversation ->
@@ -163,6 +198,12 @@ internal fun ColumnScope.Inbox(
                             else go(Screen(Page.Chat, conversation.latest.number))
                         }
                     }
+                    if (!archive && !selecting && shelf.isNotEmpty())
+                        item(key = "archived") {
+                            MenuRow(Icons.Outlined.Archive, "Archived", "${shelf.size}") {
+                                go(Screen(Page.Archived))
+                            }
+                        }
                 }
             }
         else {
@@ -190,9 +231,43 @@ internal fun ColumnScope.Inbox(
     }
     if (selecting)
         SelectionActions {
+            val keys = selected.map { it.address }.toSet()
+            val some = keys.isNotEmpty()
+            val unpin = some && prefs.pinned.containsAll(keys)
+            SelectionAction(Icons.Outlined.PushPin, if (unpin) "Unpin" else "Pin", some) {
+                model.change {
+                    it.copy(pinned = if (unpin) it.pinned - keys else it.pinned + keys)
+                }
+                picked.close()
+            }
+            val unmute = some && prefs.muted.containsAll(keys)
+            SelectionAction(
+                if (unmute) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
+                if (unmute) "Unmute" else "Mute",
+                some,
+            ) {
+                model.change { it.copy(muted = if (unmute) it.muted - keys else it.muted + keys) }
+                picked.close()
+            }
+            SelectionAction(
+                if (archive) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
+                if (archive) "Restore" else "Archive",
+                some,
+            ) {
+                model.change {
+                    if (archive) it.copy(shelved = it.shelved - keys)
+                    else
+                        it.copy(
+                            shelved =
+                                it.shelved +
+                                    selected.associate { c -> c.address to c.latest.timestamp }
+                        )
+                }
+                picked.close()
+            }
             SelectionAction(
                 Icons.Outlined.MarkChatRead,
-                "Mark read",
+                "Read",
                 selected.any { it.unread > 0 },
             ) {
                 model.markRead(selected.flatMap { it.messages }.filter { it.unread })
@@ -203,6 +278,10 @@ internal fun ColumnScope.Inbox(
             }
         }
 }
+
+/** A newer message brings an archived conversation back. */
+internal fun Conversation.shelved(prefs: Preferences) =
+    (prefs.shelved[address] ?: -1) >= latest.timestamp
 
 @Composable
 internal fun Heading(text: String) {
@@ -258,14 +337,29 @@ private fun ConversationRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selecting) CheckCircle(selected, Modifier.padding(start = 8.dp))
-        Avatar(person, group)
+        Face(person, group = group)
         Column(Modifier.weight(1f)) {
-            Text(
-                name,
-                fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    name,
+                    Modifier.weight(1f, fill = false),
+                    fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (conversation.address in state.prefs?.pinned.orEmpty())
+                    Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), colors.onSurfaceVariant)
+                if (conversation.address in state.prefs?.muted.orEmpty())
+                    Icon(
+                        Icons.Outlined.NotificationsOff,
+                        "Muted",
+                        Modifier.size(14.dp),
+                        colors.onSurfaceVariant,
+                    )
+            }
             Text(
                 when {
                     draft != null -> "Draft: " + draft.body
@@ -307,22 +401,6 @@ private fun ConversationRow(
 }
 
 @Composable
-internal fun Avatar(person: Person?, group: Boolean = false) {
-    Box(
-        Modifier.size(48.dp)
-            .background(avatarPalette[(person?.hue ?: 3).mod(avatarPalette.size)], CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (group) Icon(Icons.Outlined.Group, null, tint = Color(0xff193c30))
-        else Text(
-            person?.let { initials(it.name) } ?: "?",
-            color = Color(0xff193c30),
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
-}
-
-@Composable
 internal fun ColumnScope.Thread(
     number: String,
     state: AppState,
@@ -340,9 +418,22 @@ internal fun ColumnScope.Thread(
         remember(state.conversations, address) {
             state.conversations.find { it.address == address }?.messages.orEmpty()
         }
-    val replies = canReply(number)
-    val members = messages.firstOrNull()?.members.orEmpty()
+    val members = messages.firstOrNull()?.members?.ifEmpty { null } ?: groupMembers(number).orEmpty()
     val group = members.isNotEmpty()
+    val replies = if (group) members.all(::canReply) else canReply(number)
+    var showGroup by remember { mutableStateOf(false) }
+    if (showGroup)
+        GroupSheet(
+            members,
+            state,
+            address in state.prefs?.muted.orEmpty(),
+            { on ->
+                model.change { it.copy(muted = if (on) it.muted + address else it.muted - address) }
+            },
+            go,
+        ) {
+            showGroup = false
+        }
     var lines by remember { mutableStateOf(smsLines(context)) }
     var resumed by remember { mutableStateOf(false) }
     LifecycleResumeEffect(address) {
@@ -393,8 +484,9 @@ internal fun ColumnScope.Thread(
         SpringIconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         Row(
             Modifier.weight(1f)
-                .clickable(enabled = !group) {
-                    go(
+                .clickable {
+                    if (group) showGroup = true
+                    else go(
                         person?.let { Screen(Page.Timeline, it.id) }
                             ?: Screen(Page.Unknown, number)
                     )
@@ -403,7 +495,7 @@ internal fun ColumnScope.Thread(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Avatar(person, group)
+            Face(person, group = group)
             Column {
                 Text(
                     if (group) state.names(members) else person?.name ?: number,
@@ -412,17 +504,17 @@ internal fun ColumnScope.Thread(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    if (group) "Group conversation" else "View timeline",
+                    if (group) "${members.size} people" else "View timeline",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
             }
         }
-        if (replies) {
+        if (replies && !group) {
             SpringIconButton({ placeVoiceCall(context, number) }) {
                 Icon(Icons.Outlined.Call, "Call")
             }
-            VideoButton(number)
+            VideoButton(person, number)
         }
     }
 
@@ -485,6 +577,7 @@ internal fun ColumnScope.Thread(
                                 }
                             },
                             { problem = it },
+                            go,
                         ) {
                             withLine { line ->
                                 model.retryMessage(message, line) {
@@ -520,6 +613,28 @@ internal fun ColumnScope.Thread(
                 )
                 picked.close()
             }
+            SelectionAction(
+                Icons.AutoMirrored.Outlined.Forward,
+                "Forward",
+                selected.any { it.written.isNotBlank() || it.media.any(Media::forwards) },
+            ) {
+                val chosenNow = selected.reversed()
+                scope.launch {
+                    val media = chosenNow.flatMap { it.media }.filter(Media::forwards)
+                    val files =
+                        media.take(MAX_PHOTOS).mapNotNull {
+                            if (it.image) keepPhoto(context, partUri(it.id))
+                            else keepCard(context, partUri(it.id))
+                        }
+                    val words = chosenNow.map { it.written }.filter(String::isNotBlank)
+                    if (words.isEmpty() && files.isEmpty()) problem = "Couldn’t read this attachment."
+                    else {
+                        model.share(words.joinToString("\n"), files)
+                        picked.close()
+                        go(Screen(Page.NewMessage))
+                    }
+                }
+            }
             SelectionAction(Icons.Outlined.Delete, "Delete", selected.isNotEmpty(), danger = true) {
                 trash(selected, picked::close)
             }
@@ -528,16 +643,20 @@ internal fun ColumnScope.Thread(
     }
     if (!replies) {
         Text(
-            if (group) "Chirl can’t reply to groups yet." else "This sender can’t receive replies.",
+            if (group) "Someone in this group can’t receive replies."
+            else "This sender can’t receive replies.",
             Modifier.padding(16.dp),
             color = colors.onSurfaceVariant,
         )
         return
     }
+    PlannedHint(state.scheduled.filter { addressKey(it.number) == address }, go)
     Composer(
         number,
         state,
         model,
+        go,
+        group,
         withLine = ::withLine,
         report = { problem = it },
     ) {
@@ -579,25 +698,11 @@ private fun LineMenu(
 }
 
 @Composable
-private fun VideoButton(number: String) {
-    val context = LocalContext.current
+internal fun VideoButton(person: Person?, number: String) {
     var asking by remember { mutableStateOf(false) }
     SpringIconButton({ asking = true }) { Icon(Icons.Outlined.Videocam, "Video call") }
     if (asking)
-        AlertDialog(
-            onDismissRequest = { asking = false },
-            title = { Text("Open WhatsApp?") },
-            text = { Text("Start the video call from the WhatsApp conversation.") },
-            confirmButton = {
-                TextButton({
-                    asking = false
-                    videoHandoff(context, number)
-                }) {
-                    Text("Continue")
-                }
-            },
-            dismissButton = { TextButton({ asking = false }) { Text("Cancel") } },
-        )
+        VideoSheet(person ?: Person("", number, number, hue = 3), number) { asking = false }
 }
 
 @Composable
@@ -605,6 +710,7 @@ private fun Bubble(
     message: Interaction,
     download: () -> Unit,
     report: (String) -> Unit,
+    go: (Screen) -> Unit,
     retry: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -616,7 +722,7 @@ private fun Bubble(
         val shape =
             if (mine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
             else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
-        message.media.forEach { MediaTile(it, shape, report) }
+        message.media.forEach { MediaTile(it, shape, go, report) }
         message.download?.let { DownloadCard(message, it, shape, download) }
         // A photo without text has no caption, and a waiting one has nothing to show yet.
         val text = message.written
@@ -656,9 +762,9 @@ private fun Bubble(
                 message.time +
                     when {
                         !mine -> ""
-                        message.pending -> " · Sending"
-                        message.delivered -> " · Delivered"
-                        else -> " · Sent"
+                        message.pending -> " / Sending"
+                        message.delivered -> " / Delivered"
+                        else -> " / Sent"
                     },
                 Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.bodySmall,

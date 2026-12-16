@@ -1,6 +1,12 @@
 package dev.connect.app
 
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,8 +21,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,7 +31,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +44,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 internal val avatarPalette =
     listOf(
@@ -45,7 +57,7 @@ internal val avatarPalette =
 
 @Composable
 fun ContactForm(
-    onSave: (Person) -> Unit,
+    onSave: (Person, ByteArray?) -> Unit,
     saving: Boolean,
     saveError: String?,
     onBack: () -> Unit,
@@ -59,6 +71,25 @@ fun ContactForm(
     var company by rememberSaveable { mutableStateOf(initial?.company ?: "") }
     var birthday by rememberSaveable { mutableStateOf(initial?.birthday ?: "") }
     var hue by rememberSaveable { mutableIntStateOf(initial?.hue ?: 0) }
+    var others by rememberSaveable { mutableStateOf(initial?.otherNumbers.orEmpty()) }
+    var photo by rememberSaveable { mutableStateOf(initial?.photo) }
+    var bytes by rememberSaveable { mutableStateOf<ByteArray?>(null) }
+    var photoError by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null)
+                scope.launch {
+                    val small =
+                        shrinkPhoto(ImageDecoder.createSource(context.contentResolver, uri))
+                    photoError = small == null
+                    if (small != null) {
+                        photo = newPhotoKey()
+                        bytes = small
+                    }
+                }
+        }
     var attempted by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable {
         mutableStateOf(
@@ -76,8 +107,11 @@ fun ContactForm(
             phone != (initial?.phone ?: prefill) ||
             email != initial?.email.orEmpty() ||
             company != initial?.company.orEmpty() ||
+            others != initial?.otherNumbers.orEmpty() ||
+            photo != initial?.photo ||
             birthday != initial?.birthday.orEmpty()
     val phoneValid = validMobile(phone)
+    val othersValid = others.all { it.isBlank() || validMobile(it) }
     val nameValid = name.isNotBlank()
     val emailValid =
         email.isBlank() || android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
@@ -94,24 +128,52 @@ fun ContactForm(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(16.dp))
-            Box(
-                Modifier.size(84.dp).background(avatarPalette[hue], CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                val ink = Color(0xff18372a)
-                if (name.isBlank())
-                    Icon(Icons.Default.Person, null, Modifier.size(38.dp), tint = ink)
-                else
-                    Text(
-                        initials(name),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = ink,
-                    )
+            Box {
+                val picked = bytes
+                val image =
+                    remember(picked) {
+                        picked?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+                    }
+                Box(
+                    Modifier.clip(CircleShape).clickable(onClickLabel = "Choose a photo") {
+                        picker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                ) {
+                    if (image != null)
+                        Image(
+                            image,
+                            "Contact photo",
+                            Modifier.size(84.dp),
+                            contentScale = ContentScale.Crop,
+                        )
+                    else Face(Person("", name, "", hue = hue, photo = photo), 84.dp)
+                }
                 if (showPip)
                     PipFace(Modifier.align(Alignment.BottomEnd).offset(x = 18.dp).size(38.dp))
             }
-            Row(
-                Modifier.padding(top = 12.dp, bottom = 20.dp),
+            Row {
+                TextButton({
+                    picker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }) {
+                    Text(if (photo == null) "Add photo" else "Change photo")
+                }
+                if (photo != null)
+                    TextButton({
+                        photo = null
+                        bytes = null
+                    }) {
+                        Text("Remove photo")
+                    }
+            }
+            if (photoError)
+                Text("Couldn’t read this photo.", color = MaterialTheme.colorScheme.error)
+            // A photo covers the colour, so there is nothing to choose.
+            if (photo == null) Row(
+                Modifier.padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -161,6 +223,29 @@ fun ContactForm(
                 errorText = if (attempted && !phoneValid) "Check the mobile number" else null,
                 focusRequester = focus,
             )
+            others.forEachIndexed { i, value ->
+                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ConnectField(
+                        value,
+                        { v -> others = others.toMutableList().also { it[i] = v } },
+                        "Another number",
+                        Modifier.weight(1f),
+                        keyboardType = KeyboardType.Phone,
+                        error = attempted && value.isNotBlank() && !validMobile(value),
+                        errorText =
+                            if (attempted && value.isNotBlank() && !validMobile(value))
+                                "Check this number"
+                            else null,
+                    )
+                    SpringIconButton({ others = others.filterIndexed { n, _ -> n != i } }) {
+                        Icon(Icons.Default.Close, "Remove this number")
+                    }
+                }
+            }
+            if (others.size < 8)
+                QuickAction("Add number", Icons.Default.Phone, Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    others = others + ""
+                }
             listOf(
                     Triple("email", "Add email", Icons.Default.Email),
                     Triple("company", "Add company", Icons.Default.Business),
@@ -230,6 +315,7 @@ fun ContactForm(
                             focus.requestFocus()
                             keyboard?.show()
                         }
+                        !othersValid -> Unit
                         !emailValid -> {
                             emailFocus.requestFocus()
                             keyboard?.show()
@@ -246,7 +332,10 @@ fun ContactForm(
                                     company.trim(),
                                     birthday.trim(),
                                     hue,
-                                )
+                                    others.map(String::trim).filter(String::isNotEmpty),
+                                    photo = photo,
+                                ),
+                                bytes,
                             )
                         }
                     }

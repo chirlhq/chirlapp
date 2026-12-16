@@ -20,6 +20,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.connect.app.art.Art
 import dev.connect.app.art.EmptyState
+import dev.connect.app.phone.LinePicker
 import dev.connect.app.phone.placeVoiceCall
 import dev.connect.app.reminders.birthdayReminder
 import dev.connect.app.reminders.editReminder
@@ -337,86 +340,9 @@ fun PersonScreen(
     val star = person.favorite(state.prefs)
     var filter by rememberSaveable { mutableStateOf("All") }
     var video by rememberSaveable { mutableStateOf(false) }
-    if (video)
-        AlertDialog(
-            onDismissRequest = { video = false },
-            title = { Text("Open WhatsApp?") },
-            text = { Text("Start a video call from the conversation in WhatsApp.") },
-            confirmButton = {
-                TextButton({
-                    video = false
-                    videoHandoff(context, number)
-                }) {
-                    Text("Continue")
-                }
-            },
-            dismissButton = { TextButton({ video = false }) { Text("Cancel") } },
-        )
+    if (video) VideoSheet(person, number) { video = false }
     if (route.page == Page.Details) {
-        PageColumn {
-            PersonLine(person)
-            Group {
-                person.numbers.forEach { n ->
-                    MenuRow(
-                        Icons.Outlined.Phone,
-                        n,
-                        if (person.numbers.size == 1) "Mobile"
-                        else if (n == number) "Preferred number" else "Set as preferred",
-                    ) {
-                        if (person.numbers.size == 1) placeVoiceCall(context, n)
-                        else change { it.copy(preferred = it.preferred + (person.id to n)) }
-                    }
-                }
-                MenuRow(Icons.Outlined.ChatBubbleOutline, "Text message", number) {
-                    go(Screen(Page.Chat, number))
-                }
-                if (person.email.isNotBlank())
-                    MenuRow(Icons.Outlined.Email, "Email", person.email) {
-                        launchExternal(
-                            context,
-                            Intent(
-                                Intent.ACTION_SENDTO,
-                                Uri.fromParts("mailto", person.email, null),
-                            ),
-                        )
-                    }
-                if (person.company.isNotBlank())
-                    MenuRow(Icons.Outlined.Business, "Company", person.company)
-                if (person.birthday.isNotBlank())
-                    MenuRow(
-                        Icons.Outlined.Cake,
-                        "Birthday",
-                        person.birthday +
-                            if (birthdayReminder(state, person) == null) " / Set a reminder"
-                            else " / Reminder on",
-                    ) {
-                        go(
-                            birthdayReminder(state, person)?.let { editReminder(it) }
-                                ?: Screen(Page.Reminder, person.id, "birthday")
-                        )
-                    }
-                MenuRow(Icons.AutoMirrored.Outlined.OpenInNew, "Open WhatsApp", "External app") {
-                    videoHandoff(context, number)
-                }
-                if (person.lookupUri == null)
-                    MenuRow(
-                        Icons.Outlined.PersonAdd,
-                        "Copy to device contacts",
-                        "Choose an account in Contacts",
-                    ) {
-                        deviceEditor(context, person)
-                    }
-            }
-            SpringTonalButton(
-                {
-                    if (person.lookupUri != null) deviceEditor(context, person)
-                    else go(Screen(Page.EditContact, person.id))
-                },
-                Modifier.heightIn(min = ACTION),
-            ) {
-                Text("Edit contact")
-            }
-        }
+        DetailsScreen(person, state, model, go)
         return
     }
     val history =
@@ -485,22 +411,7 @@ fun PersonScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.padding(vertical = 12.dp),
                 ) {
-                    Box(
-                        Modifier.size(68.dp)
-                            .background(
-                                if (unknown) Color(0xffffd6dc)
-                                else avatarPalette[person.hue.mod(5)],
-                                RoundedCornerShape(24.dp),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            if (unknown) "?" else initials(person.name),
-                            fontSize = 25.sp,
-                            color = Color(0xff173729),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                    Face(person, 68.dp, shape = RoundedCornerShape(24.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             person.name,
@@ -553,18 +464,25 @@ fun PersonScreen(
                         Icon(Icons.Outlined.Videocam, "Video call")
                     }
                 }
-                TextButton({
-                    go(
-                        if (unknown) Screen(Page.NewNumber, number)
-                        else Screen(Page.Details, person.id)
-                    )
-                }) {
-                    Icon(
-                        if (unknown) Icons.Outlined.PersonAdd else Icons.Outlined.ContactPage,
-                        null,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (unknown) "Add contact" else "Contact details")
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton({
+                        go(
+                            if (unknown) Screen(Page.NewNumber, number)
+                            else Screen(Page.Details, person.id)
+                        )
+                    }) {
+                        Icon(
+                            if (unknown) Icons.Outlined.PersonAdd else Icons.Outlined.ContactPage,
+                            null,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (unknown) "Add contact" else "Contact details")
+                    }
+                    LinePicker(state, change, person.numbers)
                 }
                 Row(Modifier.fillMaxWidth()) {
                     listOf("All", "Calls", "Texts", "Notes").forEach { f ->
@@ -611,8 +529,20 @@ fun PersonScreen(
                         val note = e.id.startsWith("note-")
                         val call = e.id.startsWith("call-")
                         val reminder = e.id.startsWith("reminder-")
+                        val rail = MaterialTheme.colorScheme.secondaryContainer
+                        val last = e.id == rows.last().id
                         Row(
                             Modifier.fillMaxWidth()
+                                // Joins the events of one day.
+                                .drawBehind {
+                                    if (!last)
+                                        drawLine(
+                                            rail,
+                                            Offset(19.dp.toPx(), 52.dp.toPx()),
+                                            Offset(19.dp.toPx(), size.height + 10.dp.toPx()),
+                                            2.dp.toPx(),
+                                        )
+                                }
                                 .clickable {
                                     when {
                                         note ->

@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.connect.app.*
-import dev.connect.app.chat.Avatar
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
@@ -329,7 +328,7 @@ private fun SuggestionRow(match: Suggestion, pick: () -> Unit, call: () -> Unit)
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Avatar(match.person)
+        Face(match.person)
         Column(Modifier.weight(1f)) {
             Text(
                 if (match.person == null) marked(match.number, match.inNumber, colors.primary)

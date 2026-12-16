@@ -52,7 +52,7 @@ fun matchNumber(a: String, b: String): Boolean {
     return key.isNotEmpty() && key == addressKey(b)
 }
 
-private fun deviceId(lookup: String) =
+internal fun deviceId(lookup: String) =
     "device-" + java.util.UUID.nameUUIDFromBytes(lookup.toByteArray())
 
 /** Finds the contacts with one number, without reading all of them. */
@@ -66,7 +66,8 @@ fun findDevicePeople(context: Context, number: String): List<Person> {
         else Phone.CONTACT_ID to Phone.CONTENT_URI
     // The other columns have the same names in both sources.
     val digits = if (plain) ContactsContract.PhoneLookup.NUMBER else Phone.NUMBER
-    val columns = arrayOf(id, Phone.LOOKUP_KEY, Phone.DISPLAY_NAME, digits, Phone.STARRED)
+    val columns =
+        arrayOf(id, Phone.LOOKUP_KEY, Phone.DISPLAY_NAME, digits, Phone.STARRED, Phone.PHOTO_URI)
     val cursor =
         context.contentResolver.query(
             uri,
@@ -94,6 +95,7 @@ fun findDevicePeople(context: Context, number: String): List<Person> {
                                 ContactsContract.Contacts.getLookupUri(it.getLong(0), key)
                                     .toString(),
                             starred = it.getInt(4) == 1,
+                            photo = it.getString(5),
                         )
                     )
                 }
@@ -112,6 +114,7 @@ fun loadDevicePeople(context: Context): List<Person> {
             Phone.NUMBER,
             Phone.STARRED,
             Phone.IS_SUPER_PRIMARY,
+            Phone.PHOTO_URI,
         )
     val cursor =
         context.contentResolver.query(Phone.CONTENT_URI, columns, null, null, null)
@@ -132,6 +135,7 @@ fun loadDevicePeople(context: Context): List<Person> {
                         hue = id.hashCode().mod(5),
                         lookupUri = uri.toString(),
                         starred = it.getInt(4) == 1,
+                        photo = it.getString(6),
                     )
             } else if (prev.numbers.none { n -> matchNumber(n, number) }) {
                 result[id] =
@@ -140,7 +144,41 @@ fun loadDevicePeople(context: Context): List<Person> {
             }
         }
     }
+    addExtras(context, result)
     return result.values.toList()
+}
+
+/** Email, company and birthday, which Android keeps in rows of their own. */
+private fun addExtras(context: Context, people: MutableMap<String, Person>) {
+    val data = ContactsContract.Data.CONTENT_URI
+    val type = ContactsContract.Data.MIMETYPE
+    val email = ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE
+    val company = ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE
+    val event = ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE
+    context.contentResolver
+        .query(
+            data,
+            arrayOf(ContactsContract.Data.LOOKUP_KEY, type, "data1", "data2"),
+            "$type IN (?,?,?)",
+            arrayOf(email, company, event),
+            null,
+        )
+        ?.use {
+            while (it.moveToNext()) {
+                val id = deviceId(it.getString(0) ?: continue)
+                val person = people[id] ?: continue
+                val value = it.getString(2)?.trim().orEmpty()
+                people[id] =
+                    when (it.getString(1)) {
+                        email -> person.copy(email = person.email.ifEmpty { value })
+                        company -> person.copy(company = person.company.ifEmpty { value })
+                        else ->
+                            if (it.getInt(3) == ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY)
+                                person.copy(birthday = value)
+                            else person
+                    }
+            }
+        }
 }
 
 val Person.numbers
@@ -176,6 +214,8 @@ fun Person.favorite(prefs: Preferences?) = prefs?.favourites?.get(id) ?: starred
 
 fun Person.matches(q: String) =
     name.contains(q, true) ||
+        company.contains(q, true) ||
+        email.contains(q, true) ||
         numbers.any {
             it.contains(q, true) ||
                 (q.any(Char::isDigit) &&

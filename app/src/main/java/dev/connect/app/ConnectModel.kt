@@ -3,8 +3,10 @@ package dev.connect.app
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.connect.app.data.DeviceContacts
 import dev.connect.app.model.AppGraph
 import dev.connect.app.model.History
+import dev.connect.app.model.LinkKeeper
 import dev.connect.app.model.Part
 import dev.connect.app.model.Profile
 import dev.connect.app.model.ProviderChanges
@@ -13,18 +15,28 @@ import dev.connect.app.model.TrashBin
 import dev.connect.app.reminders.RemindersRepository
 import dev.connect.app.sms.CodeCleanup
 import dev.connect.app.sms.MmsGateway
+import dev.connect.app.sms.Planned
+import dev.connect.app.sms.PlannedTexts
 import dev.connect.app.sms.SmsGateway
 import dev.connect.app.sms.Trash
 import dev.connect.app.sms.hideMessages
 import dev.connect.app.sms.photo
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Something to send that came from another app or another conversation. */
+data class Shared(val text: String, val files: List<File>)
 
 /** Connects the screens to the parts in the model package. The rules live in those parts. */
 class ConnectModel(app: Application) : AndroidViewModel(app) {
@@ -54,6 +66,9 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
         )
     private val upkeep = Reloader<Unit>(viewModelScope, wait = 0) { tidy() }
     private val changes = ProviderChanges(app.contentResolver, ::changed)
+    private val planned = PlannedTexts(app)
+    private val device = DeviceContacts(app)
+    private val links = LinkKeeper(app, device)
     private var people: Job? = null
 
     init {
@@ -63,6 +78,12 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
             repos.reminders.revision.collect { loadReminders() }
         }
         viewModelScope.launch {
+            planned.revision.collect {
+                val loaded = safeLoad(planned)
+                state.update { it.copy(planned = loaded) }
+            }
+        }
+        viewModelScope.launch {
             graph.drafts.all.collect { drafts -> state.update { it.copy(drafts = drafts) } }
         }
         viewModelScope.launch {
@@ -70,6 +91,20 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             graph.outbox.sending.collect { busy -> state.update { it.copy(sending = busy) } }
+        }
+        viewModelScope.launch {
+            state
+                .map { listOf(it.people, it.notes, it.reminders, it.prefs?.favourites, it.prefs?.preferred) }
+                .distinctUntilChanged()
+                // A merge changes several of these in a row. Only the last one matters.
+                .collectLatest {
+                    delay(300)
+                    attempt {
+                        links.settle(state.value).forEach { (old, now) ->
+                            profile.move(old, now, repos.reminders::move)
+                        }
+                    }
+                }
         }
     }
 
@@ -85,6 +120,7 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                     people =
                         viewModelScope.launch {
                             delay(500)
+                            forgetFaces()
                             history.changed(Part.People)
                         }
             Part.Calls -> history.changed(Part.Calls)
@@ -135,6 +171,7 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
         attempt { trash.reconcile() }
         attempt { CodeCleanup(app).run() }
         attempt { repos.reminders.reconcile() }
+        attempt { planned.reconcile() }
         loadReminders()
         bin.changed()
     }
@@ -160,6 +197,54 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
     fun draft(number: String) = graph.drafts.text(number)
 
     fun editDraft(number: String, body: String) = graph.drafts.edit(number, body)
+
+    /** Adds to what is already written, so a forwarded text never replaces it. */
+    fun addToDraft(number: String, body: String) {
+        val old = draft(number)
+        if (body.isNotBlank()) editDraft(number, if (old.isBlank()) body else old + "\n" + body)
+    }
+
+    private val handed = MutableStateFlow<Shared?>(null)
+
+    /** Words and files that wait for the person to choose a recipient. */
+    val shared = handed.asStateFlow()
+
+    fun share(text: String, files: List<File>) {
+        handed.value = Shared(text, files)
+    }
+
+    fun dropShared() {
+        handed.value = null
+    }
+
+    /** Puts what is shared into this conversation. Nothing is sent. */
+    fun deliverShared(number: String) {
+        val value = handed.value ?: return
+        handed.value = null
+        addToDraft(number, value.text)
+        if (value.files.isNotEmpty())
+            ready.update { it + (addressKey(number) to value.files.map(File::getPath)) }
+    }
+
+    private val ready = MutableStateFlow(emptyMap<String, List<String>>())
+
+    /** Files for a conversation that its composer has not picked up yet. */
+    val files = ready.asStateFlow()
+
+    fun takeFiles(number: String) = ready.update { it - addressKey(number) }
+
+    /** [clearDraft] when the words came from the composer, which now has nothing left to send. */
+    fun plan(text: Planned, clearDraft: Boolean, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val saved = attempt { planned.put(text) }
+            if (saved && clearDraft) editDraft(text.number, "")
+            done(saved)
+        }
+    }
+
+    fun cancelPlanned(id: String, done: () -> Unit) {
+        viewModelScope.launch { if (attempt { planned.delete(id) }) done() }
+    }
 
     fun suggestDraft(number: String, body: String) = graph.drafts.suggest(number, body)
 
@@ -252,8 +337,52 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { if (profile.saveNote(note, delete)) done() }
     }
 
-    fun add(person: Person, done: () -> Unit) {
-        viewModelScope.launch { if (profile.add(person)) done() }
+    fun add(person: Person, photo: ByteArray? = null, done: () -> Unit) {
+        viewModelScope.launch { if (profile.add(person, photo)) done() }
+    }
+
+    fun addAll(people: List<Person>, photos: Map<String, ByteArray>, done: () -> Unit) {
+        viewModelScope.launch { if (profile.addAll(people, photos)) done() }
+    }
+
+    fun remove(person: Person, done: () -> Unit) {
+        viewModelScope.launch { if (profile.remove(person)) done() }
+    }
+
+    /** Keeps [keep] and gives it everything that the [others] have. Stops at a failure. */
+    fun merge(keep: Person, others: List<Person>, done: (Person) -> Unit) {
+        viewModelScope.launch {
+            for (gone in others) {
+                // It has more numbers after each step.
+                val now = state.value.contacts.find { it.id == keep.id } ?: keep
+                val worked =
+                    profile.merge(now, gone, repos.reminders::move) {
+                        withContext(Dispatchers.IO) {
+                            if (gone.lookupUri != null) device.join(now, gone)
+                            else device.addNumbers(now, gone.numbers)
+                        }
+                    }
+                if (!worked) return@launch
+            }
+            // Android can give a merged contact a new identity.
+            val now = state.value.contacts
+            done(
+                now.find { it.id == keep.id }
+                    ?: now.find { p -> p.numbers.any { matchNumber(it, keep.phone) } }
+                    ?: keep
+            )
+        }
+    }
+
+    /** Gives the notes of a deleted contact to someone who still exists. */
+    fun moveNotes(from: String, to: String) {
+        viewModelScope.launch { attempt { profile.move(from, to, repos.reminders::move) } }
+    }
+
+    fun setRingtone(person: Person, sound: android.net.Uri?, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            done(attempt { withContext(Dispatchers.IO) { device.setRingtone(person, sound) } })
+        }
     }
 
     fun change(transform: (Preferences) -> Preferences) {

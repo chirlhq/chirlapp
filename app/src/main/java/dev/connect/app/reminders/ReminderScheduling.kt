@@ -44,6 +44,9 @@ interface RemindersRepository : Feed<Reminder> {
 
     suspend fun delete(id: String)
 
+    /** Gives one person's reminders to another, after their contacts were merged. */
+    suspend fun move(from: String, to: String)
+
     suspend fun complete(id: String, version: Int? = null)
 
     suspend fun snooze(id: String, until: Long, version: Int? = null)
@@ -108,6 +111,10 @@ class LocalReminders(context: Context) : RemindersRepository {
     }
 
     override suspend fun delete(id: String) = modify { list -> list.filterNot { it.id == id } }
+
+    override suspend fun move(from: String, to: String) = modify { list ->
+        list.map { if (it.personId == from) it.copy(personId = to) else it }
+    }
 
     override suspend fun complete(id: String, version: Int?) =
         edit(id, version) { it.completed(System.currentTimeMillis(), ZoneId.systemDefault()) }

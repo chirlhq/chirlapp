@@ -22,7 +22,7 @@ class ContactFormUiTest {
 
     @Test
     fun invalidPhoneShowsMessageAndReceivesFocus() {
-        compose.setContent { MaterialTheme { ContactForm({}, false, null, {}) } }
+        compose.setContent { MaterialTheme { ContactForm({ _, _ -> }, false, null, {}) } }
         compose.onNodeWithText("Full name").performClick().performTextInput("Mira Sen")
         compose.onNodeWithText("Save contact").performClick()
         compose.onNodeWithText("Check the mobile number").assertIsDisplayed()
@@ -31,7 +31,7 @@ class ContactFormUiTest {
 
     @Test
     fun invalidNameAndEmailHaveInlineErrors() {
-        compose.setContent { MaterialTheme { ContactForm({}, false, null, {}) } }
+        compose.setContent { MaterialTheme { ContactForm({ _, _ -> }, false, null, {}) } }
         compose.onNodeWithText("Save contact").performClick()
         compose.onNodeWithText("Enter a name").assertIsDisplayed()
         compose.onNodeWithText("Add email").performScrollTo().performClick()
@@ -49,7 +49,7 @@ class ContactFormUiTest {
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density, fontScale = 2f)
             ) {
-                MaterialTheme { ContactForm({}, false, null, {}) }
+                MaterialTheme { ContactForm({ _, _ -> }, false, null, {}) }
             }
         }
         compose.onNodeWithText("Full name").performClick().performTextInput("Mira Sen")

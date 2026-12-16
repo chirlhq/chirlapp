@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
@@ -52,6 +53,9 @@ internal fun Composer(
     number: String,
     state: AppState,
     model: ConnectModel,
+    go: (Screen) -> Unit,
+    /** A group only works as a multimedia message. */
+    group: Boolean,
     withLine: ((Int) -> Unit) -> Unit,
     report: (String?) -> Unit,
     line: @Composable () -> Unit,
@@ -102,11 +106,33 @@ internal fun Composer(
         field = next
         if (changed) model.editDraft(number, next.text)
     }
+    val arrived by model.files.collectAsState()
+    LaunchedEffect(arrived[address]) {
+        val files = arrived[address] ?: return@LaunchedEffect
+        photos = (photos + files).distinct().take(MAX_PHOTOS)
+        model.takeFiles(number)
+    }
+    var tray by rememberSaveable(number) { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
+    if (sharing)
+        PersonPicker(state, "Send a contact", { sharing = false }, typing = false, whole = true) { who, _ ->
+            sharing = false
+            tray = false
+            if (who != null)
+                scope.launch {
+                    if (photos.size < MAX_PHOTOS)
+                        photos = photos + cardFile(context, who).path
+                    else report("You can send up to $MAX_PHOTOS attachments.")
+                }
+        }
     val touches = remember { MutableInteractionSource() }
     LaunchedEffect(touches) {
         touches.interactions.collect { if (it is PressInteraction.Press) emoji = false }
     }
-    BackHandler(emoji) { emoji = false }
+    BackHandler(emoji || tray) {
+        emoji = false
+        tray = false
+    }
 
     if (photos.isNotEmpty() || adding)
         Row(
@@ -133,8 +159,12 @@ internal fun Composer(
         }
     val hint =
         when {
+            photos.any { it.endsWith(".vcf") } ->
+                "Sends as a multimedia message (MMS). Your carrier may charge."
             photos.isNotEmpty() ->
                 "Sends as a photo message (MMS), made smaller to fit. Your carrier may charge."
+            group && field.text.isNotEmpty() ->
+                "Everyone gets this as one group message (MMS). Your carrier may charge."
             parts > 1 -> "Sends as $parts texts"
             else -> null
         }
@@ -145,6 +175,27 @@ internal fun Composer(
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )
+    if (tray)
+        Surface(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = colors.surfaceContainer,
+        ) {
+            Row(Modifier.padding(8.dp)) {
+                val room = !sending && !adding && photos.size < MAX_PHOTOS
+                TrayItem(Icons.Outlined.Image, "Photo", room) {
+                    tray = false
+                    picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                }
+                TrayItem(Icons.Outlined.Person, "Contact", room) { sharing = true }
+                // Photos and groups go as multimedia, which can't be scheduled safely yet.
+                if (!group)
+                    TrayItem(Icons.Outlined.Schedule, "Schedule", !sending && photos.isEmpty()) {
+                        tray = false
+                        go(Screen(Page.Schedule, number))
+                    }
+            }
+        }
     Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         TextField(
             field,
@@ -159,10 +210,15 @@ internal fun Composer(
             interactionSource = touches,
             leadingIcon = {
                 SpringIconButton(
-                    { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
-                    enabled = !sending && !adding && photos.size < MAX_PHOTOS,
+                    {
+                        tray = !tray
+                        if (tray) emoji = false
+                    }
                 ) {
-                    Icon(Icons.Outlined.AddPhotoAlternate, "Add photo")
+                    Icon(
+                        if (tray) Icons.Outlined.Close else Icons.Outlined.Add,
+                        if (tray) "Close attachments" else "Attach",
+                    )
                 }
             },
             trailingIcon = {
@@ -192,8 +248,8 @@ internal fun Composer(
                 if (!sending)
                     withLine { line ->
                         val files = photos.map(::File)
-                        if (files.isNotEmpty() && !photosAllowed(context, line)) {
-                            report("The carrier for this SIM doesn’t support photo messages.")
+                        if ((files.isNotEmpty() || group) && !photosAllowed(context, line)) {
+                            report("The carrier for this SIM doesn’t support multimedia messages.")
                             return@withLine
                         }
                         model.sendMessage(number, field.text, files, line) { saved ->
@@ -204,7 +260,7 @@ internal fun Composer(
                                 report(
                                     if (files.isEmpty())
                                         "Couldn’t save this message. Your text is still here."
-                                    else "Couldn’t prepare these photos. They are still here."
+                                    else "Couldn’t prepare these attachments. They are still here."
                                 )
                         }
                     }
@@ -218,6 +274,21 @@ internal fun Composer(
         }
     }
     if (emoji) EmojiPanel { if (!sending) edit(field.insert(it)) }
+}
+
+@Composable
+private fun RowScope.TrayItem(icon: ImageVector, label: String, enabled: Boolean, click: () -> Unit) {
+    TextButton(
+        click,
+        Modifier.weight(1f).heightIn(min = 48.dp),
+        enabled,
+        colors =
+            ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+    ) {
+        Icon(icon, null, Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, maxLines = 1)
+    }
 }
 
 @Composable

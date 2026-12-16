@@ -1,6 +1,7 @@
 package dev.connect.app.sms
 
 import dev.connect.app.Interaction
+import dev.connect.app.addressKey
 import kotlinx.serialization.Serializable
 
 /** Stored in the provider's error_code when Android never reported a result. */
@@ -82,6 +83,16 @@ data class Conversation(val address: String, val messages: List<Interaction>) {
 /** Expects newest first and keeps that order. */
 fun conversations(messages: List<Interaction>): List<Conversation> =
     messages.groupBy { it.address }.map { (address, list) -> Conversation(address, list) }
+
+private const val GROUP = "Group "
+
+/** Letters in this name keep it from being dialled. The order of the members does not matter. */
+fun groupId(members: List<String>) =
+    GROUP + members.map(::addressKey).distinct().sorted().joinToString(", ")
+
+/** Null for a conversation with one person. */
+fun groupMembers(number: String): List<String>? =
+    if (number.startsWith(GROUP)) number.removePrefix(GROUP).split(", ") else null
 
 /** Names such as VM-HDFCBK identify a sender but cannot receive a text. */
 fun canReply(number: String) = number.any(Char::isDigit) && number.none(Char::isLetter)

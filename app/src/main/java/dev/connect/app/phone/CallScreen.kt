@@ -295,22 +295,7 @@ private fun CallerCircle(
             }
         }
         Box(Modifier.size(size)) {
-            Box(
-                Modifier.fillMaxSize()
-                    .background(avatarPalette[(person?.hue ?: 0).mod(avatarPalette.size)], CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                val ink = Color(0xff193c30)
-                if (person == null)
-                    Icon(Icons.Outlined.Person, null, Modifier.size(size * .4f), tint = ink)
-                else
-                    Text(
-                        initials(person.name),
-                        color = ink,
-                        fontSize = (size.value * .34f).sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-            }
+            Face(person, size)
             if (showPip) PipFace(Modifier.align(Alignment.BottomEnd).size(size * .34f))
         }
     }

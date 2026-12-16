@@ -168,8 +168,7 @@ internal fun photoMessages(context: Context): List<Interaction> {
                 "",
                 if (download != null) "Photo message" else caption.ifBlank { mediaLabel(content.media) },
                 localTime(row.date),
-                // Letters in this name also keep it from being dialled or replied to.
-                if (group) "Group " + members.sorted().joinToString(" ")
+                if (group) groupId(members)
                 else members.firstOrNull() ?: HIDDEN_SENDER,
                 row.date,
                 incoming = incoming,

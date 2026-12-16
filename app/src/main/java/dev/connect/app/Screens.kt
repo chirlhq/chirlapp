@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.connect.app.art.Art
@@ -27,17 +28,12 @@ import dev.connect.app.reminders.pendingReminders
 
 @Composable
 fun BrandMark() {
-    val color = MaterialTheme.colorScheme.onSurface
-    val red = MaterialTheme.colorScheme.error
-    Canvas(Modifier.size(24.dp)) {
-        for (i in listOf(1, 2, 3, 4, 6, 7, 8)) {
-            drawCircle(
-                if (i == 4) red else color,
-                2.dp.toPx(),
-                Offset((4 + i % 3 * 7).dp.toPx(), (5 + i / 3 * 7).dp.toPx()),
-            )
-        }
-    }
+    Icon(
+        painterResource(R.drawable.ic_bird),
+        null,
+        Modifier.padding(start = 4.dp).size(26.dp),
+        tint = MaterialTheme.colorScheme.primary,
+    )
 }
 
 @Composable
@@ -182,6 +178,12 @@ fun ContentScreen(
                     }
                     MenuRow(Icons.Outlined.Notifications, "Reminders", "") { open(Page.Reminders) }
                     MenuRow(Icons.Outlined.Shield, "Spam & blocking", "") { open(Page.Protection) }
+                    MenuRow(Icons.Outlined.PeopleOutline, "Contacts", "Import, export and duplicates") {
+                        open(Page.ContactTools)
+                    }
+                    MenuRow(Icons.Outlined.Forum, "Messaging support", "SMS, RCS and WhatsApp") {
+                        open(Page.Channels)
+                    }
                     MenuRow(Icons.Outlined.Lock, "Privacy", "Local storage and permissions") {
                         open(Page.Privacy)
                     }
@@ -280,7 +282,7 @@ internal fun PersonLine(
     person: Person,
     detail: String = person.phone,
     time: String = "",
-    initials: String = initials(person.name),
+    title: String = person.name,
     click: (() -> Unit)? = null,
 ) {
     Row(
@@ -290,20 +292,9 @@ internal fun PersonLine(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val colors = listOf(0xffc7e5ce, 0xffffe1be, 0xffbceadf, 0xffffd6dc, 0xffcbe4ff)
-        Box(
-            Modifier.size(48.dp)
-                .background(Color(colors[person.hue.mod(colors.size)]), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                initials,
-                color = Color(0xff193c30),
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
+        Face(person)
         Column(Modifier.weight(1f)) {
-            Text(person.name, fontWeight = FontWeight.Medium)
+            Text(title, fontWeight = FontWeight.Medium)
             Text(
                 detail,
                 maxLines = 1,

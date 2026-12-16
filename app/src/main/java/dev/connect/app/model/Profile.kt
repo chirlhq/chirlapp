@@ -92,15 +92,64 @@ internal class Profile(
             loadNotes()
         }
 
-    suspend fun add(person: Person): Boolean =
+    suspend fun add(person: Person, photo: ByteArray? = null): Boolean =
         saving("Couldn’t save this contact. Try again.") {
-            val taken =
-                state.value.contacts.any {
-                    it.id != person.id && it.numbers.any { n -> same(n, person.phone) }
+            val owner =
+                state.value.contacts.firstOrNull {
+                    it.id != person.id &&
+                        it.numbers.any { n -> person.numbers.any { same(n, it) } }
                 }
-            if (taken) throw Refused("That number is already saved.")
-            contacts.add(person)
+            if (owner != null) throw Refused("${owner.name} already has this number.")
+            contacts.add(person, photo)
             // The next screen looks this person up, so they must be in the list first.
             reloadPeople()
         }
+
+    suspend fun addAll(people: List<Person>, photos: Map<String, ByteArray>): Boolean =
+        saving("Couldn’t save these contacts. Try again.") {
+            contacts.addAll(people, photos)
+            reloadPeople()
+        }
+
+    /** Deletes the contact with its private notes. Calls, texts and reminders stay. */
+    suspend fun remove(person: Person): Boolean =
+        saving("Couldn’t delete this contact.") {
+            contacts.delete(person)
+            notes.deleteOf(person.id)
+            loadNotes()
+            reloadPeople()
+        }
+
+    /**
+     * Makes one contact of two. [joinDevice] does the part in the device's contacts, when [keep]
+     * is one of those.
+     */
+    suspend fun merge(
+        keep: Person,
+        gone: Person,
+        moveReminders: suspend (String, String) -> Unit,
+        joinDevice: suspend () -> Unit,
+    ): Boolean =
+        saving("Couldn’t merge these contacts. Nothing was lost.") {
+            when {
+                keep.lookupUri == null -> {
+                    require(gone.lookupUri == null)
+                    contacts.replace(joined(keep, gone, same), gone)
+                }
+                else -> joinDevice()
+            }
+            // Two device contacts get a new identity, which the app follows on its own.
+            if (gone.lookupUri == null) {
+                move(gone.id, keep.id, moveReminders)
+                if (keep.lookupUri != null) contacts.delete(gone)
+            }
+            reloadPeople()
+        }
+
+    suspend fun move(from: String, to: String, moveReminders: suspend (String, String) -> Unit) {
+        notes.move(from, to)
+        moveReminders(from, to)
+        change { it.moved(from, to) }
+        loadNotes()
+    }
 }

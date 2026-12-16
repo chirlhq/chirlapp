@@ -216,7 +216,11 @@ class MmsGateway(context: Context, private val mmsc: String? = null) {
     /** Returns false when nothing was saved, so the caller must keep the photos and text. */
     suspend fun send(number: String, body: String, photos: List<File>, line: Int?): Boolean =
         withContext(Dispatchers.IO) {
-            if (photos.isEmpty() || !canReply(number) || !isSmsApp(context))
+            val members = groupMembers(number)
+            val to = members ?: listOf(number)
+            if (
+                (photos.isEmpty() && members == null) || !to.all(::canReply) || !isSmsApp(context)
+            )
                 return@withContext false
             val config = line?.let { manager(context, it).carrierConfigValues }
             val limit =
@@ -230,9 +234,12 @@ class MmsGateway(context: Context, private val mmsc: String? = null) {
                     config?.getInt(SmsManager.MMS_CONFIG_MAX_IMAGE_HEIGHT, 0) ?: 0,
                 )
             val text = body.toByteArray()
-            val budget = (limit - text.size - 4096) * 95 / 100 / photos.size
-            require(budget > 8 * 1024) { "No room for photos" }
-            val parts = photos.map { fitPhoto(it, budget, edge) }
+            val (cards, pictures) = photos.partition { it.extension == "vcf" }
+            val cardParts = cards.map { MmsPart("text/x-vcard", "contact.vcf", it.readBytes()) }
+            val room = limit - text.size - cardParts.sumOf { it.data.size } - 4096
+            val budget = room * 95 / 100 / maxOf(1, pictures.size)
+            require(room > 0 && (pictures.isEmpty() || budget > 8 * 1024)) { "No room for photos" }
+            val parts = pictures.map { fitPhoto(it, budget, edge) } + cardParts
             lock.withLock {
                 val row =
                     create(
@@ -248,12 +255,12 @@ class MmsGateway(context: Context, private val mmsc: String? = null) {
                             put(Mms.SEEN, 1)
                             put(
                                 Mms.THREAD_ID,
-                                Telephony.Threads.getOrCreateThreadId(context, number),
+                                Telephony.Threads.getOrCreateThreadId(context, to.toSet()),
                             )
                             if (line != null) put(Mms.SUBSCRIPTION_ID, line)
                         },
                     ) { row ->
-                        address(row, number, ADDRESS_TO)
+                        to.forEach { address(row, it, ADDRESS_TO) }
                         parts.forEachIndexed { index, it -> part(row, index, it) }
                         if (body.isNotBlank())
                             part(row, parts.size, MmsPart("text/plain", "text.txt", text))
@@ -299,9 +306,8 @@ class MmsGateway(context: Context, private val mmsc: String? = null) {
                         null,
                     )!!
                     .use {
-                        // Connect only sends to one person, so never drop a recipient silently.
-                        require(it.count == 1 && it.moveToFirst())
-                        it.getString(0)
+                        require(it.count > 0)
+                        buildList { while (it.moveToNext()) add(it.getString(0)) }
                     }
             val parts =
                 resolver

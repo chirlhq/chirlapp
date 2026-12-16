@@ -335,10 +335,12 @@ private class WspWriter {
 }
 
 /** [now] is in seconds. Text goes last so phones show photos first, then the caption. */
-fun composeMms(transaction: String, to: String, now: Long, parts: List<MmsPart>): ByteArray {
+fun composeMms(transaction: String, to: List<String>, now: Long, parts: List<MmsPart>): ByteArray {
     val names = parts.indices.map { "part$it" }
     val layout =
-        parts.indices.joinToString("", "<smil><body>", "</body></smil>") {
+        // A contact card has no place on a page. It travels as an attachment.
+        parts.indices.filter { parts[it].type != "text/x-vcard" }
+            .joinToString("", "<smil><body>", "</body></smil>") {
             val tag = if (parts[it].type.startsWith("text/")) "text" else "img"
             "<par dur=\"5000ms\"><$tag src=\"${names[it]}\"/></par>"
         }
@@ -353,7 +355,7 @@ fun composeMms(transaction: String, to: String, now: Long, parts: List<MmsPart>)
             field(DATE).long(now)
             // The carrier fills in the sender's number.
             field(FROM).byte(1).byte(0x81)
-            field(TO).text(to + if ('@' in to) "" else "/TYPE=PLMN")
+            to.forEach { field(TO).text(it + if ('@' in it) "" else "/TYPE=PLMN") }
             field(CONTENT_TYPE).lengthed {
                 byte(0x33 or 0x80)
                 byte(0x8A).text("<smil>")

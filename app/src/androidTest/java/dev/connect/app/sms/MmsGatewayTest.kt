@@ -170,6 +170,30 @@ class MmsGatewayTest {
     }
 
     @Test
+    fun wordsToAGroupReachEveryoneInOneConversation() = runBlocking {
+        val group = groupId(listOf(from, "+15555210104"))
+        assertTrue(gateway.send(group, "Dinner at 8?", emptyList(), line()))
+        val message = mine().single()
+        assertEquals("Dinner at 8?", message.caption)
+        assertEquals(2, message.members.size)
+        assertEquals(group, message.number)
+        await("sent") { mine().single().let { !it.pending && !it.failed } }
+    }
+
+    @Test
+    fun aContactCardKeepsItsContents() = runBlocking {
+        val person = dev.connect.app.Person("p", "Asha Menon", "+15555210105")
+        val card = dev.connect.app.cardFile(context, person)
+        assertTrue(gateway.send(from, "", listOf(card), line()))
+        val media = mine().single().media.single()
+        assertEquals("text/x-vcard", media.type)
+        val read = dev.connect.app.readCardFile(context, partUri(media.id))!!.single()
+        assertEquals("Asha Menon", read.name)
+        assertEquals(listOf("+15555210105"), read.phones)
+        await("sent") { mine().single().let { !it.pending && !it.failed } }
+    }
+
+    @Test
     fun photoWithoutALineIsKept() = runBlocking {
         val photo = photo()
         assertTrue(gateway.send(from, "Hi", listOf(photo), null))

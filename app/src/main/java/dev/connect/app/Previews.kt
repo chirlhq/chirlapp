@@ -44,5 +44,5 @@ private fun ActivityPreview() {
 @Preview(showBackground = true, widthDp = 390, heightDp = 720)
 @Composable
 private fun ContactPreview() {
-    ConnectTheme { ContactForm({}, false, null, {}) }
+    ConnectTheme { ContactForm({ _, _ -> }, false, null, {}) }
 }

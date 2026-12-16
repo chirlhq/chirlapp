@@ -55,7 +55,7 @@ class MmsPduTest {
         val sent =
             composeMms(
                 "T9",
-                "+15555210101",
+                listOf("+15555210101"),
                 1_700_000_000,
                 listOf(
                     MmsPart("image/jpeg", null, photo),
@@ -89,7 +89,7 @@ class MmsPduTest {
     @Test
     fun damagedInputNeverHangsOrExhaustsMemory() {
         val good =
-            composeMms("T", "+1555", 1, listOf(MmsPart("text/plain", null, "Hello".toByteArray())))
+            composeMms("T", listOf("+1555"), 1, listOf(MmsPart("text/plain", null, "Hello".toByteArray())))
         good[1] = 0x84.toByte()
         val random = java.util.Random(7)
         for (size in good.indices) runCatching { parseMms(good.copyOf(size)) }

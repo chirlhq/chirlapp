@@ -35,7 +35,12 @@ internal val thumbnails =
     }
 
 @Composable
-internal fun MediaTile(media: Media, shape: Shape, report: (String) -> Unit) {
+internal fun MediaTile(
+    media: Media,
+    shape: Shape,
+    go: (Screen) -> Unit,
+    report: (String) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
@@ -44,6 +49,10 @@ internal fun MediaTile(media: Media, shape: Shape, report: (String) -> Unit) {
         scope.launch {
             if (!openMedia(context, media)) report("No app on this phone can open this file.")
         }
+    }
+    if (media.type.contains("vcard", true)) {
+        CardTile(partUri(media.id), shape, go)
+        return
     }
     if (!media.image) {
         Surface(
@@ -100,6 +109,65 @@ internal fun MediaTile(media: Media, shape: Shape, report: (String) -> Unit) {
     }
 }
 
+/** Names the person, so it is clear who arrived before anything is saved. */
+@Composable
+private fun CardTile(source: android.net.Uri, shape: Shape, go: (Screen) -> Unit) {
+    val context = LocalContext.current
+    val card by
+        produceState<Pair<String, String>?>(null, source) {
+            val cards = readCardFile(context, source).orEmpty()
+            val first = cards.firstOrNull()
+            value =
+                if (first == null) "Contact card" to "Can’t read this card"
+                else if (cards.size > 1) "${cards.size} contacts" to "View contacts"
+                else first.name.ifBlank { "Contact" } to first.phones.firstOrNull().orEmpty()
+        }
+    Surface(
+        { go(Screen(Page.Import, source.toString())) },
+        Modifier.padding(bottom = 4.dp).widthIn(min = 200.dp, max = 300.dp),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Face(null)
+            Column {
+                Text(card?.first ?: "Contact card", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    card?.second.orEmpty(),
+                    maxLines = 1,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickedCard(file: File, remove: () -> Unit) {
+    val name by
+        produceState("Contact", file) {
+            value =
+                withContext(Dispatchers.IO) {
+                    runCatching { dev.connect.app.data.readCards(file.readText()).first().name }
+                        .getOrNull()
+                }
+                    .orEmpty()
+                    .ifBlank { "Contact" }
+        }
+    InputChip(
+        true,
+        remove,
+        { Text(name, maxLines = 1) },
+        leadingIcon = { Icon(Icons.Outlined.Person, null, Modifier.size(18.dp)) },
+        trailingIcon = { Icon(Icons.Outlined.Close, "Remove contact", Modifier.size(18.dp)) },
+    )
+}
+
 @Composable
 internal fun DownloadCard(
     message: Interaction,
@@ -120,7 +188,7 @@ internal fun DownloadCard(
             else Icon(Icons.Outlined.Photo, null)
             Column {
                 Text("Photo message")
-                val size = if (message.size > 0) " · ${(message.size + 1023) / 1024} KB" else ""
+                val size = if (message.size > 0) " / ${(message.size + 1023) / 1024} KB" else ""
                 Text(
                     when (state) {
                         Download.Running -> "Downloading"
@@ -137,6 +205,10 @@ internal fun DownloadCard(
 
 @Composable
 internal fun PickedPhoto(file: File, remove: () -> Unit) {
+    if (file.extension == "vcf") {
+        PickedCard(file, remove)
+        return
+    }
     val bitmap by
         produceState<Bitmap?>(null, file) {
             value =

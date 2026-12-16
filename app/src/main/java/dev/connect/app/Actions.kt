@@ -67,6 +67,8 @@ fun ColumnScope.ListWithAction(
     icon: ImageVector,
     tap: () -> Unit,
     show: Boolean = true,
+    /** A quieter action beside it. */
+    also: @Composable () -> Unit = {},
     list: @Composable (PaddingValues) -> Unit,
 ) {
     val still = LocalReducedMotion.current
@@ -81,7 +83,13 @@ fun ColumnScope.ListWithAction(
             exit =
                 if (still) ExitTransition.None else fadeOut(tween(100)) + scaleOut(tween(100), .8f),
         ) {
-            FloatingAction(text, icon, tap = tap)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                also()
+                FloatingAction(text, icon, tap = tap)
+            }
         }
     }
 }

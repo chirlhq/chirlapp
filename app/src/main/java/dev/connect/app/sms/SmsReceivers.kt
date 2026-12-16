@@ -67,7 +67,9 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             initRegion(context)
             val code = findCode(received.body)
             try {
-                if (OpenChat.address != addressKey(received.number) || !received.saved)
+                val open = OpenChat.address == addressKey(received.number) && received.saved
+                // A muted person can still send a code that is needed now.
+                if (!open && (code != null || !muted(context, received)))
                     showMessage(context, received, code)
             } finally {
                 if (code != null && received.row != null)
@@ -77,6 +79,17 @@ class SmsDeliverReceiver : BroadcastReceiver() {
         }
     }
 }
+
+/** The name of the conversation, which is not the sender when it is a group. */
+private fun conversation(context: Context, message: SmsGateway.Received): String =
+    if (!message.group) message.number
+    else
+        runCatching { recipients(context)[message.thread] }.getOrNull()?.let(::groupId)
+            ?: message.number
+
+private fun muted(context: Context, message: SmsGateway.Received) =
+    addressKey(conversation(context, message)) in
+        dev.connect.app.phone.CallSettings.of(context).muted
 
 /** Saves the notice first, so a failed download can be tried again. */
 class MmsPushReceiver : BroadcastReceiver() {
@@ -92,7 +105,8 @@ internal suspend fun receivePhotoNotice(context: Context, pdu: ByteArray, line: 
     initRegion(context)
     val gateway = MmsGateway(context)
     val row = gateway.receiveNotice(pdu, line) ?: return
-    if (gateway.roaming(line)) gateway.waiting(row)?.let { showMessage(context, it) }
+    if (gateway.roaming(line))
+        gateway.waiting(row)?.let { if (!muted(context, it)) showMessage(context, it) }
     else gateway.download(row)
 }
 
@@ -126,7 +140,8 @@ class SmsStatusReceiver : BroadcastReceiver() {
                     val received =
                         MmsGateway(context).onDownloaded(data ?: return@background, code)
                             ?: return@background
-                    if (received.group || OpenChat.address != addressKey(received.number))
+                    val open = OpenChat.address == addressKey(conversation(context, received))
+                    if (!open && !muted(context, received))
                         showMessage(context, received)
                 }
             Intent.ACTION_BOOT_COMPLETED ->

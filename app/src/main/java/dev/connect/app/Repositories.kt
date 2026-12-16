@@ -25,6 +25,8 @@ data class Person(
     val otherNumbers: List<String> = emptyList(),
     val lookupUri: String? = null,
     val starred: Boolean = false,
+    /** A device photo's address, or the key of one in Chirl's own storage. */
+    val photo: String? = null,
 )
 
 @Serializable
@@ -51,7 +53,8 @@ data class Preferences(
     val trusted: Set<String> = emptySet(),
     /** Conversations by normalized address, or by "thread:" and its number for groups. */
     val pinned: Set<String> = emptySet(),
-    val archived: Set<String> = emptySet(),
+    /** Time of archiving. A newer message brings the conversation back on its own. */
+    val shelved: Map<String, Long> = emptyMap(),
     val muted: Set<String> = emptySet(),
 )
 
@@ -67,6 +70,10 @@ data class Media(val id: Long, val type: String, val name: String?) {
                 type.startsWith("audio/") ||
                 type.contains("vcard", true)
 }
+
+/** Types that Chirl can also send. */
+internal val Media.forwards
+    get() = image || type.contains("vcard", true)
 
 enum class Download {
     Waiting,
@@ -145,11 +152,24 @@ interface ContactsRepository : Feed<Person> {
     /** Whether anyone has this number, also when several people share it. */
     suspend fun known(number: String): Boolean
 
-    suspend fun add(person: Person)
+    /** [photo] is saved under [Person.photo], which must be one of Chirl's own. */
+    suspend fun add(person: Person, photo: ByteArray? = null)
+
+    /** Saves all of them at once, or none. [photos] is by [Person.photo]. */
+    suspend fun addAll(people: List<Person>, photos: Map<String, ByteArray>)
+
+    suspend fun delete(person: Person)
+
+    /** Saves [whole] in place of itself and [gone]. Only for contacts saved in Chirl. */
+    suspend fun replace(whole: Person, gone: Person)
 }
 
 interface NotesRepository : Feed<Note> {
     suspend fun put(note: Note)
+
+    suspend fun move(from: String, to: String)
+
+    suspend fun deleteOf(person: String)
 
     suspend fun delete(id: String)
 }
@@ -190,17 +210,52 @@ private class LocalData(private val context: Context) : ContactsRepository, Sett
     private fun local() =
         store.read("people.v1")?.let { json.decodeFromString<List<Person>>(it) }.orEmpty()
 
-    override suspend fun add(person: Person) =
+    private suspend fun modify(change: (List<Person>) -> List<Person>) =
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                val existing = local()
-                require(existing.none { it.id != person.id && matchNumber(it.phone, person.phone) })
-                store.write(
-                    "people.v1",
-                    json.encodeToString(existing.filterNot { it.id == person.id } + person),
-                )
+                val before = local()
+                val after = change(before)
+                store.write("people.v1", json.encodeToString(after))
+                // A photo is useless without its person. One that is in use is never removed.
+                val used = after.mapNotNull { it.photo }.toSet()
+                before.mapNotNull { it.photo }.filter { it !in used && it.startsWith(OWN_PHOTO) }
+                    .forEach { store.remove("photo." + it) }
             }
         }
+
+    override suspend fun add(person: Person, photo: ByteArray?) {
+        if (photo != null)
+            withContext(Dispatchers.IO) { store.writeBytes("photo." + person.photo, photo) }
+        modify { existing ->
+            require(
+                existing.none { e ->
+                    e.id != person.id &&
+                        e.numbers.any { a -> person.numbers.any { matchNumber(a, it) } }
+                }
+            )
+            existing.filterNot { it.id == person.id } + person
+        }
+    }
+
+    override suspend fun addAll(people: List<Person>, photos: Map<String, ByteArray>) {
+        withContext(Dispatchers.IO) {
+            photos.forEach { (key, bytes) -> store.writeBytes("photo." + key, bytes) }
+        }
+        val ids = people.map { it.id }.toSet()
+        modify { existing -> existing.filterNot { it.id in ids } + people }
+    }
+
+    override suspend fun delete(person: Person) {
+        if (person.lookupUri != null)
+            withContext(Dispatchers.IO) {
+                dev.connect.app.data.DeviceContacts(context).delete(person)
+            }
+        else modify { list -> list.filterNot { it.id == person.id } }
+    }
+
+    override suspend fun replace(whole: Person, gone: Person) = modify { list ->
+        list.filterNot { it.id == gone.id || it.id == whole.id } + whole
+    }
 
     private fun owners(number: String): List<Person> {
         val saved = local().filter { p -> p.numbers.any { matchNumber(it, number) } }
@@ -242,6 +297,14 @@ private class LocalNotes(context: Context) : NotesRepository {
 
     override suspend fun put(note: Note) = modify { notes ->
         notes.filterNot { it.id == note.id } + note
+    }
+
+    override suspend fun move(from: String, to: String) = modify { notes ->
+        notes.map { if (it.personId == from) it.copy(personId = to) else it }
+    }
+
+    override suspend fun deleteOf(person: String) = modify { notes ->
+        notes.filterNot { it.personId == person }
     }
 
     override suspend fun delete(id: String) = modify { notes -> notes.filterNot { it.id == id } }

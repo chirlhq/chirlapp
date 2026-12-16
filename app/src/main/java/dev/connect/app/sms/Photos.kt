@@ -145,7 +145,7 @@ internal fun clearOldFiles(context: Context) {
     val limit = System.currentTimeMillis() - 24 * 3_600_000L
     listOf("mms", "open").forEach { name ->
         folder(context, name).listFiles()?.filter { it.lastModified() < limit }?.forEach {
-            it.delete()
+            it.deleteRecursively()
         }
     }
 }

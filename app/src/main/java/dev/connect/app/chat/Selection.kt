@@ -150,6 +150,7 @@ internal fun RowScope.SelectionAction(
         act,
         Modifier.weight(1f).heightIn(min = 48.dp),
         enabled,
+        contentPadding = PaddingValues(2.dp),
         colors =
             ButtonDefaults.textButtonColors(
                 contentColor = if (danger) colors.error else colors.onSurface
@@ -328,7 +329,7 @@ private fun TrashRow(entry: TrashEntry, state: AppState, erase: () -> Unit, rest
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Avatar(person, group)
+        Face(person, group = group)
         Column(Modifier.weight(1f)) {
             Text(
                 if (group) state.names(entry.members)

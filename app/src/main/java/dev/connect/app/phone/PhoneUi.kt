@@ -30,14 +30,25 @@ import dev.connect.app.*
 import dev.connect.app.art.Art
 import dev.connect.app.art.EmptyState
 
-/** The SIM for calls, kept until it is changed. Hidden with one SIM. */
+/**
+ * The SIM for calls, kept until it is changed. Hidden with one SIM. With [numbers] it is the choice
+ * for that person only.
+ */
 @Composable
-internal fun LinePicker(state: AppState, change: ((Preferences) -> Preferences) -> Unit) {
+internal fun LinePicker(
+    state: AppState,
+    change: ((Preferences) -> Preferences) -> Unit,
+    numbers: List<String> = emptyList(),
+) {
     val context = LocalContext.current
     val lines = remember(state.grants) { accounts(context).map { it.key to lineLabel(context, it) } }
     if (lines.size < 2) return
     var expanded by remember { mutableStateOf(false) }
-    val current = state.prefs?.callLine.orEmpty()
+    val keys = numbers.map(::addressKey)
+    val current =
+        if (keys.isEmpty()) state.prefs?.callLine.orEmpty()
+        else keys.firstNotNullOfOrNull { state.prefs?.callLines?.get(it) }.orEmpty()
+    val automatic = if (keys.isEmpty()) "Android’s choice" else "Same as other calls"
     val options = listOf("" to "Auto SIM") + lines + (ASK to "Ask")
     Box {
         TextButton({ expanded = true }) {
@@ -52,9 +63,15 @@ internal fun LinePicker(state: AppState, change: ((Preferences) -> Preferences) 
         DropdownMenu(expanded, { expanded = false }) {
             options.forEach { (key, label) ->
                 DropdownMenuItem(
-                    { Text(if (key == ASK) "Ask each time" else if (key == "") "Android’s choice" else label) },
+                    { Text(if (key == ASK) "Ask each time" else if (key == "") automatic else label) },
                     {
-                        change { it.copy(callLine = key) }
+                        change {
+                            when {
+                                keys.isEmpty() -> it.copy(callLine = key)
+                                key.isEmpty() -> it.copy(callLines = it.callLines - keys.toSet())
+                                else -> it.copy(callLines = it.callLines + keys.map { k -> k to key })
+                            }
+                        }
                         expanded = false
                     },
                     trailingIcon = { if (key == current) Icon(Icons.Outlined.Check, "Selected") },
@@ -280,7 +297,7 @@ private fun CallRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        dev.connect.app.chat.Avatar(person)
+        Face(person)
         Column(Modifier.weight(1f)) {
             CallMenu(menu, call, blocked, { menu = false }, { blocking = true }, model, go, calls)
             Text(

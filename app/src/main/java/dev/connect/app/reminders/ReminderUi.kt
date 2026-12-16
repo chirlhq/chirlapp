@@ -33,6 +33,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.connect.app.*
 import dev.connect.app.art.Art
+import dev.connect.app.chat.scheduled
 import dev.connect.app.art.EmptyState
 import java.time.Instant
 import java.time.LocalDate
@@ -55,30 +56,17 @@ fun birthdayReminder(state: AppState, person: Person) =
 fun editReminder(reminder: Reminder) =
     Screen(Page.Reminder, reminder.personId.ifEmpty { reminder.number }, "edit:" + reminder.id)
 
-private fun clock(context: Context, epoch: Long): String =
-    DateFormat.getTimeFormat(context).format(Date(epoch))
+fun dueLabel(context: Context, reminder: Reminder): String =
+    momentLabel(context, reminder.dueAt) + if (reminder.yearly != null) " / Every year" else ""
 
-private fun dayLabel(date: LocalDate): String =
-    when (date) {
-        LocalDate.now().minusDays(1) -> "Yesterday"
-        LocalDate.now() -> "Today"
-        LocalDate.now().plusDays(1) -> "Tomorrow"
-        else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
-    }
-
-fun dueLabel(context: Context, reminder: Reminder): String {
-    val date = Instant.ofEpochMilli(reminder.dueAt).atZone(ZoneId.systemDefault()).toLocalDate()
-    return listOfNotNull(
-            dayLabel(date),
-            clock(context, reminder.dueAt),
-            "Every year".takeIf { reminder.yearly != null },
-        )
-        .joinToString(" / ")
-}
-
-/** Shows the most important thing that could stop a reminder arriving on time. */
+/** Shows the most important thing that could stop a reminder or text going out on time. */
 @Composable
-private fun ReliabilityNotice(state: AppState, go: (Screen) -> Unit) {
+internal fun ReliabilityNotice(
+    state: AppState,
+    go: (Screen) -> Unit,
+    quiet: String = "Reminders will only appear in this list.",
+    late: String = "Reminders may arrive late",
+) {
     val context = LocalContext.current
     var exact by remember { mutableStateOf(context.canScheduleExactly()) }
     LifecycleResumeEffect(Unit) {
@@ -90,14 +78,14 @@ private fun ReliabilityNotice(state: AppState, go: (Screen) -> Unit) {
             MenuRow(
                 Icons.Outlined.NotificationsOff,
                 "Notifications are off",
-                "Reminders will only appear in this list.",
+                quiet,
             ) {
                 go(Screen(Page.Setup))
             }
         !exact && Build.VERSION.SDK_INT >= 31 ->
             MenuRow(
                 Icons.Outlined.Schedule,
-                "Reminders may arrive late",
+                late,
                 "Allow alarms & reminders for exact timing.",
             ) {
                 launchExternal(
@@ -137,6 +125,21 @@ fun RemindersScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) 
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item { ReliabilityNotice(state, go) }
+                val texts = state.scheduled
+                if (texts.isNotEmpty())
+                    item {
+                        Group {
+                            MenuRow(
+                                Icons.Outlined.Schedule,
+                                "Scheduled texts",
+                                if (texts.any { it.hold != dev.connect.app.sms.Hold.None })
+                                    "One of them needs you"
+                                else if (texts.size == 1) "1 text" else "${texts.size} texts",
+                            ) {
+                                go(Screen(Page.Scheduled))
+                            }
+                        }
+                    }
                 when (state.reminders) {
                     Content.Loading -> item { CircularProgressIndicator() }
                     Content.Retry ->
@@ -204,9 +207,9 @@ private fun ReminderRow(
         Box(Modifier.weight(1f)) {
             if (person != null)
                 PersonLine(
-                    person.copy(name = reminder.text),
+                    person,
                     dueLabel(context, reminder),
-                    initials = initials(person.name),
+                    title = reminder.text,
                     click = edit,
                 )
             else MenuRow(Icons.Outlined.Notifications, reminder.text, dueLabel(context, reminder), edit)
@@ -307,49 +310,35 @@ fun ReminderEditor(
                 kind == ReminderKind.Call -> "Call $name back"
                 else -> "Call $name"
             }
-    val initialTime = rememberSaveable {
-        val default = LocalDate.now().plusDays(1).atTime(MORNING)
-        val start =
-            when {
-                existing != null ->
-                    Instant.ofEpochMilli(existing.dueAt).atZone(zone).toLocalDateTime()
-                kind == ReminderKind.Birthday && birthday != null ->
-                    YearlyRule(birthday.monthValue, birthday.dayOfMonth, 9 * 60)
-                        .after(LocalDateTime.now())
-                else -> default
-            }
-        start.toString()
+    val start = rememberSaveable {
+        when {
+            existing != null ->
+                Instant.ofEpochMilli(existing.dueAt).atZone(zone).toLocalDateTime()
+            kind == ReminderKind.Birthday && birthday != null ->
+                YearlyRule(birthday.monthValue, birthday.dayOfMonth, 9 * 60)
+                    .after(LocalDateTime.now())
+            else -> tomorrow()
+        }
     }
-    val start = LocalDateTime.parse(initialTime)
     val initialYearly = existing?.yearly != null || existing == null && kind == ReminderKind.Birthday
     val initialExact = existing?.takeIf { it.wall == null }?.dueAt ?: 0L
 
     val id = rememberSaveable { existing?.id ?: UUID.randomUUID().toString() }
     var text by rememberSaveable { mutableStateOf(initialText) }
-    var day by rememberSaveable { mutableLongStateOf(start.toLocalDate().toEpochDay()) }
-    var minute by rememberSaveable { mutableIntStateOf(start.hour * 60 + start.minute) }
-    var exactAt by rememberSaveable { mutableLongStateOf(initialExact) }
-    var preset by rememberSaveable {
-        mutableStateOf(if (existing == null && kind != ReminderKind.Birthday) "Tomorrow" else "")
+    val chosen = rememberWhen {
+        val fresh = existing == null && kind != ReminderKind.Birthday
+        When(start, initialExact, if (fresh) "Tomorrow" else "")
     }
     var yearly by rememberSaveable { mutableStateOf(initialYearly) }
     var textError by rememberSaveable { mutableStateOf(false) }
-    var timeError by rememberSaveable { mutableStateOf(false) }
     var dialog by rememberSaveable { mutableStateOf("") }
     var submitted by remember { mutableStateOf(false) }
-
-    val date = LocalDate.ofEpochDay(day)
-    val chosen = date.atTime(LocalTime.of(minute / 60, minute % 60))
     val dirty =
-        text != initialText || chosen != start || yearly != initialYearly || exactAt != initialExact
+        text != initialText ||
+            chosen.time != start ||
+            yearly != initialYearly ||
+            chosen.exact != initialExact
 
-    fun choose(time: LocalDateTime, label: String = "", instant: Long = 0) {
-        day = time.toLocalDate().toEpochDay()
-        minute = time.hour * 60 + time.minute
-        exactAt = instant
-        preset = label
-        timeError = false
-    }
     fun submit(change: suspend RemindersRepository.() -> Unit) {
         if (submitted) return
         submitted = true
@@ -383,64 +372,6 @@ fun ReminderEditor(
                     }
                 },
             )
-        "Date" -> {
-            val picker =
-                rememberDatePickerState(
-                    initialSelectedDateMillis = date.atStartOfDay().epoch(ZoneOffset.UTC),
-                    selectableDates =
-                        object : SelectableDates {
-                            override fun isSelectableDate(utcTimeMillis: Long) =
-                                utcTimeMillis >=
-                                    LocalDate.now().atStartOfDay().epoch(ZoneOffset.UTC)
-                        },
-                )
-            DatePickerDialog(
-                onDismissRequest = { dialog = "" },
-                confirmButton = {
-                    TextButton({
-                        picker.selectedDateMillis?.let {
-                            val picked =
-                                Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
-                            choose(picked.atTime(chosen.toLocalTime()))
-                        }
-                        dialog = ""
-                    }) {
-                        Text("Set date")
-                    }
-                },
-                dismissButton = { TextButton({ dialog = "" }) { Text("Cancel") } },
-            ) {
-                DatePicker(picker)
-            }
-        }
-        "Time" -> {
-            val picker =
-                rememberTimePickerState(
-                    minute / 60,
-                    minute % 60,
-                    DateFormat.is24HourFormat(context),
-                )
-            AlertDialog(
-                onDismissRequest = { dialog = "" },
-                text = {
-                    Column(
-                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        TimePicker(picker)
-                    }
-                },
-                confirmButton = {
-                    TextButton({
-                        choose(date.atTime(picker.hour, picker.minute))
-                        dialog = ""
-                    }) {
-                        Text("Set time")
-                    }
-                },
-                dismissButton = { TextButton({ dialog = "" }) { Text("Cancel") } },
-            )
-        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -450,7 +381,7 @@ fun ReminderEditor(
         ) {
             if (person != null) PersonLine(person, kind.label)
             else if (number.isNotEmpty())
-                PersonLine(Person("", number, number, hue = 3), kind.label, initials = "?")
+                PersonLine(Person("", number, number, hue = 3), kind.label)
             OutlinedTextField(
                 text,
                 {
@@ -465,40 +396,7 @@ fun ReminderEditor(
                 supportingText = if (textError) ({ Text("Enter a reminder") }) else null,
                 shape = RoundedCornerShape(16.dp),
             )
-            Text("Remind me at", style = MaterialTheme.typography.titleSmall)
-            Row(
-                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val evening = LocalDate.now().atTime(EVENING)
-                Preset("In 1 hour", Icons.Outlined.Schedule, preset, Modifier.weight(1f)) {
-                    val at = System.currentTimeMillis() + HOUR
-                    choose(Instant.ofEpochMilli(at).atZone(zone).toLocalDateTime(), it, at)
-                }
-                Preset(
-                    "Evening",
-                    Icons.Outlined.WbTwilight,
-                    preset,
-                    Modifier.weight(1f),
-                    clock(context, evening.epoch(zone)),
-                    LocalDateTime.now() < evening,
-                ) {
-                    choose(evening, it)
-                }
-                Preset("Tomorrow", Icons.Outlined.WbSunny, preset, Modifier.weight(1f)) {
-                    choose(LocalDate.now().plusDays(1).atTime(MORNING), it)
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PickerField("Date", dayLabel(date), timeError, Modifier.weight(1f)) {
-                    dialog = "Date"
-                }
-                PickerField("Time", clock(context, chosen.epoch(zone)), timeError, Modifier.weight(1f)) {
-                    dialog = "Time"
-                }
-            }
-            if (timeError)
-                Text("Choose a time in the future", color = MaterialTheme.colorScheme.error)
+            WhenPicker(chosen, "Remind me at")
             if (kind == ReminderKind.Birthday) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -527,29 +425,32 @@ fun ReminderEditor(
                 }
             SpringButton(
                 {
-                    val dueAt = if (exactAt > 0) exactAt else chosen.epoch(zone)
                     textError = text.isBlank()
-                    timeError = dueAt <= System.currentTimeMillis()
-                    if (!textError && !timeError)
+                    if (chosen.ready() && !textError)
                         submit {
                             put(
                                 Reminder(
                                     id = id,
                                     text = text.trim(),
-                                    dueAt = dueAt,
+                                    dueAt = chosen.epoch,
                                     personId = existing?.personId ?: person?.id.orEmpty(),
                                     number = number,
                                     kind = kind,
                                     sourceId =
                                         existing?.sourceId ?: source.substringAfter(':', ""),
-                                    wall = if (exactAt > 0) null else chosen.toString(),
+                                    wall = if (chosen.exact > 0) null else chosen.time.toString(),
                                     yearly =
                                         when {
                                             !yearly -> null
                                             // A snoozed birthday keeps its original date.
-                                            existing?.yearly != null && chosen == start ->
+                                            existing?.yearly != null && chosen.time == start ->
                                                 existing.yearly
-                                            else -> yearlyRule(date, minute, birthday)
+                                            else ->
+                                                yearlyRule(
+                                                    chosen.time.toLocalDate(),
+                                                    chosen.time.hour * 60 + chosen.time.minute,
+                                                    birthday,
+                                                )
                                         },
                                 )
                             )
@@ -562,75 +463,6 @@ fun ReminderEditor(
                 Spacer(Modifier.width(8.dp))
                 Text("Save reminder")
             }
-        }
-    }
-}
-
-@Composable
-private fun Preset(
-    label: String,
-    icon: ImageVector,
-    current: String,
-    modifier: Modifier,
-    text: String = label,
-    enabled: Boolean = true,
-    choose: (String) -> Unit,
-) {
-    val active = current == label
-    val touches = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = { choose(label) },
-        interactionSource = touches,
-        modifier =
-            modifier.fillMaxHeight().squish(touches).semantics {
-                role = Role.RadioButton
-                selected = active
-            },
-        enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
-        color = if (active) colors.primary else colors.surfaceContainer,
-        contentColor =
-            when {
-                active -> colors.onPrimary
-                enabled -> colors.onSurface
-                else -> colors.onSurface.copy(alpha = .38f)
-            },
-    ) {
-        Column(
-            Modifier.padding(horizontal = 6.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-        ) {
-            Icon(icon, null)
-            Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
-        }
-    }
-}
-
-@Composable
-private fun PickerField(
-    label: String,
-    value: String,
-    error: Boolean,
-    modifier: Modifier,
-    open: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    OutlinedCard(
-        onClick = open,
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        border =
-            androidx.compose.foundation.BorderStroke(1.dp, if (error) colors.error else colors.outline),
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Text(
-                label,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (error) colors.error else colors.onSurfaceVariant,
-            )
-            Text(value, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

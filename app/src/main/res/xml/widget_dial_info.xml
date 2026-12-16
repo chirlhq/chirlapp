@@ -1,0 +1,12 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_dial_description"
+    android:initialLayout="@layout/widget_dial"
+    android:previewLayout="@layout/widget_dial"
+    android:minWidth="250dp"
+    android:minHeight="48dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="1"
+    android:resizeMode="vertical"
+    android:maxResizeHeight="110dp"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

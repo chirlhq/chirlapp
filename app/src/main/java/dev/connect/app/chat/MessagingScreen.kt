@@ -99,31 +99,8 @@ fun MessagingScreen(
             Page.Messages -> Inbox(state, go, model, covering, ::trash)
             Page.Trash -> TrashList(state, model, ::show)
             Page.Codes -> CodesList(state, go, ::trash)
-            Page.NewMessage -> {
-                var query by remember { mutableStateOf(number) }
-                ConnectField(query, { query = it }, "Name or number", Modifier.fillMaxWidth())
-                val address = query.trim()
-                LazyColumn {
-                    if (
-                        address.matches(Regex("[+]?[0-9 ()-]+")) &&
-                            address.count(Char::isDigit) >= 3
-                    )
-                        item {
-                            MenuRow(Icons.Outlined.ChatBubbleOutline, "Write message", address) {
-                                go(Screen(Page.Chat, address))
-                            }
-                        }
-                    state.contacts.forEach { p ->
-                        items(
-                            p.numbers.filter {
-                                p.name.contains(address, true) || it.contains(address)
-                            }
-                        ) { n ->
-                            MenuRow(Icons.Outlined.Person, p.name, n) { go(Screen(Page.Chat, n)) }
-                        }
-                    }
-                }
-            }
+            Page.Archived -> Inbox(state, go, model, covering, ::trash, archive = true)
+            Page.NewMessage -> NewMessage(number, state, model, go)
             Page.Chat ->
                 if (state.grants[Access.Sms] == Grant.Ready) 
                     Thread(number, state, go, model, back, ::trash)
@@ -150,26 +127,10 @@ private fun ColumnScope.Handoff(
     val body = state.drafts?.find { it.number == number }?.body.orEmpty()
     var photo by remember(number) { mutableStateOf<Uri?>(null) }
     var failed by remember { mutableStateOf(false) }
-    var video by remember { mutableStateOf(false) }
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
             if (it != null) photo = it
         }
-    if (video)
-        AlertDialog(
-            onDismissRequest = { video = false },
-            title = { Text("Open WhatsApp?") },
-            text = { Text("Start the video call from the WhatsApp conversation.") },
-            confirmButton = {
-                TextButton({
-                    video = false
-                    videoHandoff(context, number)
-                }) {
-                    Text("Continue")
-                }
-            },
-            dismissButton = { TextButton({ video = false }) { Text("Cancel") } },
-        )
     Row(verticalAlignment = Alignment.CenterVertically) {
         SpringIconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         TextButton(
@@ -191,7 +152,7 @@ private fun ColumnScope.Handoff(
         SpringIconButton({ placeVoiceCall(context, number) }) {
             Icon(Icons.Outlined.Call, "Call")
         }
-        SpringIconButton({ video = true }) { Icon(Icons.Outlined.Videocam, "Video call") }
+        VideoButton(person, number)
     }
     Spacer(Modifier.weight(1f))
     Text(

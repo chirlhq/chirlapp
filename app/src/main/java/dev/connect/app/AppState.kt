@@ -27,6 +27,7 @@ data class AppState(
     val feed: List<Pair<LocalDate, List<Interaction>>> = emptyList(),
     /** Conversations with the newest first. Built by [withActivity]. */
     val conversations: List<Conversation> = emptyList(),
+    val planned: Content<List<dev.connect.app.sms.Planned>> = Content.Loading,
     /** Null until loaded, or when it cannot be read. */
     val trash: List<TrashEntry>? = null,
     /** Steps done and in total while messages move to Trash. */

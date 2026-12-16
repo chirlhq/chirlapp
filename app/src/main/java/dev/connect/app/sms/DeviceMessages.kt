@@ -17,7 +17,8 @@ internal class DeviceMessages(private val context: Context) : MessageGateway {
     private val mms = MmsGateway(context)
 
     override suspend fun send(number: String, body: String, photos: List<File>, line: Int) =
-        if (photos.isEmpty()) sms.send(number, body, line) else mms.send(number, body, photos, line)
+        if (photos.isEmpty() && groupMembers(number) == null) sms.send(number, body, line)
+        else mms.send(number, body, photos, line)
 
     override suspend fun retry(event: Interaction, line: Int) =
         if (event.photo) mms.retry(event.row, line) else sms.retry(event.row, line)

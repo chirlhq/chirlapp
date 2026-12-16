@@ -43,14 +43,33 @@ class ProfileTest {
 
                 override suspend fun put(note: Note) { notes += note }
 
+                override suspend fun move(from: String, to: String) {
+                    notes.replaceAll { if (it.personId == from) it.copy(personId = to) else it }
+                }
+
+                override suspend fun deleteOf(person: String) {
+                    notes.removeAll { it.personId == person }
+                }
+
                 override suspend fun delete(id: String) { notes.removeAll { it.id == id } }
             },
             object : ContactsRepository {
                 override suspend fun known(number: String) = false
 
-            override suspend fun find(number: String) = null
+                override suspend fun find(number: String) = null
 
-                override suspend fun add(person: Person) { added += person }
+                override suspend fun add(person: Person, photo: ByteArray?) { added += person }
+
+                override suspend fun addAll(people: List<Person>, photos: Map<String, ByteArray>) {
+                    added += people
+                }
+
+                override suspend fun delete(person: Person) { added.removeAll { it.id == person.id } }
+
+                override suspend fun replace(whole: Person, gone: Person) {
+                    added.removeAll { it.id == whole.id || it.id == gone.id }
+                    added += whole
+                }
 
                 override suspend fun load() = added.toList().content()
             },
@@ -80,7 +99,7 @@ class ProfileTest {
     fun aNumberIsSavedOnce() = runTest {
         assertTrue(profile.add(Person("a", "Asha", "1")))
         assertFalse(profile.add(Person("b", "Bela", "1")))
-        assertEquals("That number is already saved.", state.value.error)
+        assertEquals("Asha already has this number.", state.value.error)
         assertFalse(state.value.saving)
         assertTrue(profile.add(Person("a", "Asha Rao", "1")))
     }
@@ -91,6 +110,45 @@ class ProfileTest {
         assertEquals(1, (state.value.notes as Content.Ready).value.size)
         assertTrue(profile.saveNote(Note("n", "a", ""), delete = true))
         assertEquals(Content.Empty, state.value.notes)
+    }
+
+    @Test
+    fun deletingAPersonAlsoDeletesTheirPrivateNotes() = runTest {
+        profile.open()
+        profile.add(Person("a", "Asha", "1"))
+        profile.add(Person("b", "Bela", "2"))
+        profile.saveNote(Note("n", "a", "One"), delete = false)
+        profile.saveNote(Note("m", "b", "Two"), delete = false)
+        assertTrue(profile.remove(Person("a", "Asha", "1")))
+        assertEquals(listOf("m"), (state.value.notes as Content.Ready).value.map { it.id })
+        assertEquals(listOf("b"), added.map { it.id })
+    }
+
+    @Test
+    fun mergingKeepsNotesNumbersAndReminders() = runTest {
+        profile.open()
+        val keep = Person("a", "Asha", "1")
+        val gone = Person("b", "Asha Rao", "2")
+        profile.add(keep)
+        profile.add(gone)
+        profile.saveNote(Note("n", "b", "One"), delete = false)
+        val moves = mutableListOf<Pair<String, String>>()
+        assertTrue(profile.merge(keep, gone, { a, b -> moves += a to b }) { error("not a device contact") })
+        assertEquals(listOf("2"), added.single().otherNumbers)
+        assertEquals("a", (state.value.notes as Content.Ready).value.single().personId)
+        assertEquals(listOf("b" to "a"), moves)
+    }
+
+    @Test
+    fun aFailedMergeLosesNothing() = runTest {
+        profile.open()
+        val local = Person("b", "Asha", "2")
+        profile.add(local)
+        profile.saveNote(Note("n", "b", "One"), delete = false)
+        val device = Person("a", "Asha", "1", lookupUri = "x")
+        assertFalse(profile.merge(device, local, { _, _ -> }) { error("read-only") })
+        assertEquals("b", added.single().id)
+        assertEquals("b", (state.value.notes as Content.Ready).value.single().personId)
     }
 
     private val events = List(3) { Interaction("sms-$it", "", "Hi", "") }

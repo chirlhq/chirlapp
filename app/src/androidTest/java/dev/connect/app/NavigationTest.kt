@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 
@@ -55,21 +56,21 @@ class NavigationTest {
     @Test
     fun openingAPageLeavesThePreviousScreenStill() {
         enter()
-        val before = tab("Contacts").fetchSemanticsNode().boundsInRoot
+        val before = tab("Messages").fetchSemanticsNode().boundsInRoot
         ui.mainClock.autoAdvance = false
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.mainClock.advanceTimeBy(96)
         ui.onNodeWithText("Appearance").assertExists()
         org.junit.Assert.assertEquals(
             before,
-            tab("Contacts").fetchSemanticsNode().boundsInRoot,
+            tab("Messages").fetchSemanticsNode().boundsInRoot,
         )
         ui.mainClock.autoAdvance = true
         ui.waitForIdle()
-        ui.onNode(hasText("Contacts") and hasClickAction()).assertDoesNotExist()
+        ui.onNode(hasText("Messages") and hasClickAction()).assertDoesNotExist()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Appearance").assertDoesNotExist()
-        tab("Contacts").assertIsDisplayed()
+        tab("Messages").assertIsDisplayed()
     }
 
     @Test
@@ -89,6 +90,18 @@ class NavigationTest {
 
     @Test
     fun contactFormRestoresAndPersistsLocalContact() {
+        val contacts = deviceRepositories(ui.activity).contacts
+        fun people() = runBlocking { (contacts.load() as? Content.Ready)?.value.orEmpty() }
+        val before = people().map { it.id }.toSet()
+        try {
+            saveAContact()
+        } finally {
+            val added = people().filter { it.id !in before && it.lookupUri == null }
+            runBlocking { added.forEach { contacts.delete(it) } }
+        }
+    }
+
+    private fun saveAContact() {
         enter()
         ui.onNode(hasText("Contacts") and hasClickAction()).performClick()
         ui.onNodeWithText("Add contact").performClick()

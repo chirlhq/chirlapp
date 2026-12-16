@@ -122,6 +122,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                         Page.NewMessage,
                                         Page.Trash,
                                         Page.Codes,
+                                        Page.Archived,
                                         Page.Chat ->
                                             dev.connect.app.chat.MessagingScreen(
                                                 route,
@@ -146,6 +147,25 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                                 state,
                                                 model::change,
                                             )
+                                        Page.Scheduled ->
+                                            dev.connect.app.chat.ScheduledList(state, go)
+                                        Page.Schedule ->
+                                            dev.connect.app.chat.ScheduleScreen(
+                                                route,
+                                                state,
+                                                model,
+                                                go,
+                                            ) {
+                                                if (nav.currentBackStackEntry == entry)
+                                                    nav.popBackStack()
+                                            }
+                                        Page.Channels -> ChannelsScreen(state)
+                                        Page.ContactTools -> ContactToolsScreen(state, model, go)
+                                        Page.Import ->
+                                            ImportScreen(route.id.orEmpty(), state, model) {
+                                                nav.popBackStack()
+                                                go(it)
+                                            }
                                         Page.Protection ->
                                             dev.connect.app.phone.ProtectionScreen(
                                                 state,
@@ -189,8 +209,8 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                                         if (route.page == Page.NewNumber)
                                                             route.id.orEmpty()
                                                         else "",
-                                                    onSave = { person ->
-                                                        model.add(person) {
+                                                    onSave = { person, photo ->
+                                                        model.add(person, photo) {
                                                             if (
                                                                 nav.currentBackStackEntry == entry
                                                             ) {
