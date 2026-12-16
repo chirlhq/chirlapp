@@ -97,12 +97,13 @@ fun CallsScreen(
     val still = LocalReducedMotion.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Roomy keys, but the list they filter keeps about a third.
-        val key = ((maxHeight * .67f - 208.dp) / 4).coerceIn(46.dp, 68.dp)
+        val key = ((maxHeight * .67f - 187.dp) / 4).coerceIn(44.dp, 60.dp)
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                 ListWithAction("Keypad", Icons.Outlined.Dialpad, { open = true }, show = !open) {
                     room ->
-                    if (open && typed.number.isNotEmpty()) Matches(state, typed)
+                    if (open && typed.number.isNotEmpty())
+                        Matches(state, typed) { go(Screen(Page.NewNumber, it)) }
                     else
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
                             item {
@@ -138,7 +139,7 @@ fun CallsScreen(
                     if (still) ExitTransition.None
                     else shrinkVertically(tween(180), Alignment.Top) + fadeOut(tween(140)),
             ) {
-                DialPanel(state, typed, key, go, ::close)
+                DialPanel(state, typed, key, ::close)
             }
         }
     }

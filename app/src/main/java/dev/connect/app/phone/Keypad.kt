@@ -46,17 +46,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.connect.app.*
 import dev.connect.app.chat.Avatar
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
@@ -110,7 +107,7 @@ internal fun rememberDialled(): Dialled {
 
 /** People and recent numbers for what is typed. */
 @Composable
-internal fun Matches(state: AppState, typed: Dialled) {
+internal fun Matches(state: AppState, typed: Dialled, save: (String) -> Unit) {
     val context = LocalContext.current
     val number = typed.number
     // Searching takes longer than one frame with many contacts, so the keys never wait for it.
@@ -139,66 +136,100 @@ internal fun Matches(state: AppState, typed: Dialled) {
                 placeVoiceCall(context, match.number)
             }
         }
-        if (shown == number && found.isEmpty())
-            item {
-                Text(
-                    "No matching people",
-                    Modifier.padding(vertical = 16.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        // A full number that is nobody's yet can be saved, also when it is in the call history.
+        if (
+            shown == number &&
+                (found.isEmpty() || (number.length > 6 && found.all { it.person == null }))
+        )
+            item { MenuRow(Icons.Outlined.PersonAdd, "Save number", number) { save(number) } }
     }
 }
 
 /**
- * The keypad. It slides up inside Calls, under the list that it filters. From top to bottom: the
- * number, whose it is, quiet keys, and one clear Call button.
+ * The keypad. It slides up inside Calls, under the list that it filters. It uses the same flat
+ * background, soft tiles and pills as the rest of Connect.
  */
 @Composable
-internal fun DialPanel(
-    state: AppState,
-    typed: Dialled,
-    key: Dp,
-    go: (Screen) -> Unit,
-    close: () -> Unit,
-) {
+internal fun DialPanel(state: AppState, typed: Dialled, key: Dp, close: () -> Unit) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val number = typed.number
-    val sheet = colors.raised
     var pulled by remember { mutableFloatStateOf(0f) }
     val far = with(LocalDensity.current) { 56.dp.toPx() }
-    Surface(
-        // The same colour continues under the system bar below.
+    Column(
         Modifier.fillMaxWidth()
-            .drawBehind {
-                drawRect(sheet, Offset(0f, size.height), Size(size.width, 120.dp.toPx()))
-            }
+            .background(colors.background)
             .draggable(
                 rememberDraggableState { pulled += it },
                 Orientation.Vertical,
                 onDragStarted = { pulled = 0f },
                 onDragStopped = { speed -> if (pulled > far && speed >= 0f) close() },
-            ),
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        color = sheet,
-        shadowElevation = 12.dp,
+            )
     ) {
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = .6f))
         Column(
-            Modifier.padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(Modifier.height(16.dp), Alignment.BottomCenter) {
-                Box(Modifier.size(36.dp, 4.dp).background(colors.outlineVariant, CircleShape))
+            NumberField(state, typed, close)
+            DialKeys(key, colors.surfaceContainer) { typed.type(it.toString()) }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LinePicker()
+                val last =
+                    (state.calls as? Content.Ready)?.value?.firstOrNull {
+                        it.label.startsWith("Outgoing") && it.number.isNotBlank()
+                    }
+                SpringButton(
+                    {
+                        // As on other phones, the first tap brings back the last number.
+                        if (number.isNotEmpty()) placeVoiceCall(context, number)
+                        else last?.let { typed.fill(it.number) }
+                    },
+                    Modifier.weight(1f).heightIn(min = 54.dp),
+                    enabled = number.isNotEmpty() || last != null,
+                ) {
+                    Icon(Icons.Outlined.Phone, null, Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (number.isEmpty() && last != null) "Redial" else "Call",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
             }
+        }
+    }
+}
+
+/** The number, and whose it is. Its height is fixed, so the keys stay still. */
+@Composable
+private fun NumberField(state: AppState, typed: Dialled, close: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val number = typed.number
+    val person =
+        remember(number, state.people) {
+            if (number.count(Char::isDigit) <= 6) null
+            else state.contacts.find { p -> p.numbers.any { matchNumber(it, number) } }
+        }
+    Row(
+        Modifier.fillMaxWidth()
+            .height(64.dp)
+            .background(colors.surfaceContainer, RoundedCornerShape(28.dp))
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SpringIconButton(close) {
+            Icon(Icons.Outlined.KeyboardArrowDown, "Hide keypad", tint = colors.onSurfaceVariant)
+        }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             // Keeps the cursor and paste, without opening the keyboard over the keys.
             InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) {
                 BasicTextField(
                     typed.field,
                     typed::edit,
-                    Modifier.fillMaxWidth().height(56.dp).semantics {
-                        contentDescription = "Phone number"
-                    },
+                    Modifier.fillMaxWidth().semantics { contentDescription = "Phone number" },
                     singleLine = true,
                     textStyle =
                         TextStyleFor(number.length)
@@ -209,8 +240,7 @@ internal fun DialPanel(
                             if (number.isEmpty())
                                 Text(
                                     "Name or number",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Normal,
+                                    style = MaterialTheme.typography.bodyLarge,
                                     color = colors.onSurfaceVariant,
                                 )
                             text()
@@ -218,94 +248,42 @@ internal fun DialPanel(
                     },
                 )
             }
-            Owner(state, number) { go(Screen(Page.NewNumber, number)) }
-            DialKeys(key) { typed.type(it.toString()) }
-            Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f), Alignment.Center) { LinePicker() }
-                Box(Modifier.weight(1f), Alignment.Center) {
-                    val last =
-                        (state.calls as? Content.Ready)?.value?.firstOrNull {
-                            it.label.startsWith("Outgoing") && it.number.isNotBlank()
-                        }
-                    SpringFilledIconButton(
-                        {
-                            // As on other phones, the first tap brings back the last number.
-                            if (number.isNotEmpty()) placeVoiceCall(context, number)
-                            else last?.let { typed.fill(it.number) }
-                        },
-                        Modifier.size(72.dp),
-                        enabled = number.isNotEmpty() || last != null,
-                    ) {
-                        Icon(
-                            Icons.Filled.Call,
-                            if (number.isEmpty() && last != null) "Redial" else "Call",
-                            Modifier.size(30.dp),
-                        )
-                    }
-                }
-                Box(Modifier.weight(1f), Alignment.Center) {
-                    val empty = number.isEmpty()
-                    Box(
-                        Modifier.size(56.dp)
-                            .clip(CircleShape)
-                            .combinedClickable(
-                                onLongClickLabel = if (empty) null else "Clear number",
-                                onLongClick = if (empty) null else typed::clear,
-                                onClick = if (empty) close else typed::erase,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            if (empty) Icons.Outlined.KeyboardArrowDown
-                            else Icons.AutoMirrored.Outlined.Backspace,
-                            if (empty) "Hide keypad" else "Delete digit",
-                            Modifier.size(26.dp),
-                            tint = colors.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+            if (person != null)
+                Text(
+                    person.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
         }
-    }
-}
-
-/** Says whose number this is, or offers to save it. Its height is fixed, so the keys stay still. */
-@Composable
-private fun Owner(state: AppState, number: String, save: () -> Unit) {
-    val full = number.count(Char::isDigit) > 6
-    val person =
-        remember(number, state.people) {
-            if (!full) null
-            else state.contacts.find { p -> p.numbers.any { matchNumber(it, number) } }
+        Box(Modifier.size(48.dp)) {
+            if (number.isNotEmpty())
+                Box(
+                    Modifier.fillMaxSize()
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            onLongClickLabel = "Clear number",
+                            onLongClick = typed::clear,
+                            onClick = typed::erase,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.Backspace,
+                        "Delete digit",
+                        Modifier.size(22.dp),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
         }
-    Box(Modifier.height(40.dp), Alignment.TopCenter) {
-        if (person != null)
-            Text(
-                person.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        else if (full)
-            Text(
-                "Add to contacts",
-                Modifier.clip(CircleShape)
-                    .clickable(onClick = save)
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
     }
 }
 
 @Composable
 private fun TextStyleFor(length: Int) =
-    MaterialTheme.typography.headlineLarge.copy(
-        fontSize = if (length <= 11) 40.sp else if (length <= 14) 34.sp else if (length <= 18) 26.sp else 20.sp,
+    MaterialTheme.typography.headlineSmall.copy(
+        fontSize = if (length <= 14) 28.sp else if (length <= 18) 22.sp else 17.sp,
         fontWeight = FontWeight.Normal,
     )
 
@@ -349,30 +327,34 @@ private fun SuggestionRow(match: Suggestion, pick: () -> Unit, call: () -> Unit)
 
 /** Used for dialling and during a call. Holding 0 types +. */
 @Composable
-internal fun DialKeys(height: Dp, press: (Char) -> Unit) {
-    Column {
+internal fun DialKeys(height: Dp, tile: Color, press: (Char) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("123", "456", "789", "*0#").forEach { row ->
-            Row(Modifier.fillMaxWidth()) { row.forEach { DialKey(it, height, press) } }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { DialKey(it, height, tile, press) }
+            }
         }
     }
 }
 
-/** A plain key. The circle only shows while it is pressed, so the digits stand out. */
 @Composable
-private fun RowScope.DialKey(key: Char, height: Dp, press: (Char) -> Unit) {
+private fun RowScope.DialKey(key: Char, height: Dp, tile: Color, press: (Char) -> Unit) {
     val haptics = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
     val touches = remember { MutableInteractionSource() }
     val down by touches.collectIsPressedAsState()
-    val shade by
-        animateFloatAsState(if (down) 1f else 0f, tween(if (down) 0 else 260), label = "key")
+    val color by
+        animateColorAsState(
+            if (down) colors.secondaryContainer else tile,
+            tween(if (down) 0 else 260),
+            label = "key",
+        )
     Column(
         Modifier.weight(1f)
             .height(height)
-            .drawBehind {
-                drawCircle(colors.primary.copy(alpha = .16f * shade), size.height / 2)
-            }
-            .squish(touches, .92f)
+            .squish(touches, .94f)
+            .clip(RoundedCornerShape(24.dp))
+            .drawBehind { drawRect(color) }
             .combinedClickable(
                 touches,
                 null,
@@ -393,20 +375,21 @@ private fun RowScope.DialKey(key: Char, height: Dp, press: (Char) -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        val digit = key.isDigit()
         Text(
             key.toString(),
-            fontSize = if (digit) 32.sp else 28.sp,
-            lineHeight = 36.sp,
-            color = if (digit) colors.onSurface else colors.onSurfaceVariant,
+            fontSize = 24.sp,
+            lineHeight = 28.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurface,
         )
-        // Rows line up because every digit keeps the space for letters.
-        if (digit && height >= 56.dp)
+        val letters = keyLetters(key)
+        if (letters.isNotEmpty() && height >= 52.dp)
             Text(
-                keyLetters(key),
-                fontSize = 11.sp,
-                lineHeight = 13.sp,
-                letterSpacing = 1.5.sp,
+                letters,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                letterSpacing = 1.2.sp,
+                fontWeight = FontWeight.Medium,
                 color = colors.onSurfaceVariant,
             )
     }
