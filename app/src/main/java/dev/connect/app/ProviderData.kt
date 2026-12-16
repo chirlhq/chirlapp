@@ -1,0 +1,203 @@
+package dev.connect.app
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.provider.CallLog.Calls
+import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.Telephony.Sms
+import android.telephony.PhoneNumberUtils
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// Use complete international numbers where the network provides a country.
+// Service addresses and short codes remain distinct from telephone numbers.
+private var country = Locale.getDefault().country
+
+fun initRegion(context: Context) {
+    val network =
+        context.getSystemService(TelephonyManager::class.java)?.networkCountryIso.orEmpty()
+    if (network.isNotBlank()) country = network.uppercase(Locale.ROOT)
+}
+
+fun addressKey(raw: String): String {
+    val value = raw.trim()
+    if (value.any { it.isLetter() } || value.contains('#') || value.contains('*')) return value
+    val normalized = PhoneNumberUtils.normalizeNumber(value)
+    if (normalized.length < 7 || country.isBlank()) return normalized
+    return PhoneNumberUtils.formatNumberToE164(normalized, country) ?: normalized
+}
+
+fun matchNumber(a: String, b: String): Boolean {
+    val key = addressKey(a)
+    return key.isNotEmpty() && key == addressKey(b)
+}
+
+fun loadDevicePeople(context: Context): List<Person> {
+    val result = linkedMapOf<String, Person>()
+    val columns =
+        arrayOf(
+            Phone.CONTACT_ID,
+            Phone.LOOKUP_KEY,
+            Phone.DISPLAY_NAME,
+            Phone.NUMBER,
+            Phone.STARRED,
+            Phone.IS_SUPER_PRIMARY,
+        )
+    val cursor =
+        context.contentResolver.query(Phone.CONTENT_URI, columns, null, null, null)
+            ?: error("Contacts unavailable")
+    cursor.use {
+        while (it.moveToNext()) {
+            val number = it.getString(3)?.trim()?.takeIf(String::isNotBlank) ?: continue
+            val lookup = it.getString(1) ?: continue
+            val id = "device-" + java.util.UUID.nameUUIDFromBytes(lookup.toByteArray())
+            val prev = result[id]
+            if (prev == null) {
+                val uri = ContactsContract.Contacts.getLookupUri(it.getLong(0), lookup)
+                result[id] =
+                    Person(
+                        id,
+                        it.getString(2) ?: number,
+                        number,
+                        hue = id.hashCode().mod(5),
+                        lookupUri = uri.toString(),
+                        starred = it.getInt(4) == 1,
+                    )
+            } else if (prev.numbers.none { n -> matchNumber(n, number) }) {
+                result[id] =
+                    if (it.getInt(5) == 1) prev.copy(phone = number, otherNumbers = prev.numbers)
+                    else prev.copy(otherNumbers = prev.otherNumbers + number)
+            }
+        }
+    }
+    return result.values.toList()
+}
+
+val Person.numbers
+    get() = listOf(phone) + otherNumbers
+val AppState.contacts
+    get() = (people as? Content.Ready)?.value.orEmpty()
+
+/**
+ * Sorts and groups the whole history. Call this off the main thread, because screens are rebuilt
+ * from [AppState.events] and [AppState.feed] each time the user goes back.
+ */
+fun AppState.withActivity(): AppState {
+    val events =
+        ((calls as? Content.Ready)?.value.orEmpty() + (messages as? Content.Ready)?.value.orEmpty())
+            .sortedByDescending { it.timestamp }
+    val zone = ZoneId.systemDefault()
+    val feed =
+        events
+            .distinctBy { it.personId.ifEmpty { it.number.ifEmpty { it.id } } }
+            .groupBy { Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate() }
+            .toList()
+    return copy(events = events, feed = feed)
+}
+
+fun Person.preferred(prefs: Preferences?) =
+    prefs?.preferred?.get(id)?.takeIf { it in numbers } ?: phone
+
+fun Person.favorite(prefs: Preferences?) = prefs?.favourites?.get(id) ?: starred
+
+fun Person.matches(q: String) =
+    name.contains(q, true) ||
+        numbers.any {
+            it.contains(q, true) ||
+                (q.any(Char::isDigit) &&
+                    q.none(Char::isLetter) &&
+                    it.filter(Char::isDigit).contains(q.filter(Char::isDigit)))
+        }
+
+fun bindPeople(
+    events: Content<List<Interaction>>,
+    people: List<Person>,
+): Content<List<Interaction>> {
+    if (events !is Content.Ready) return events
+    val byAddress =
+        people
+            .flatMap { person -> person.numbers.map { addressKey(it) to person.id } }
+            .groupBy({ it.first }, { it.second })
+    return events.value
+        .map { e ->
+            val address = addressKey(e.number)
+            e.copy(
+                personId = byAddress[address]?.distinct()?.singleOrNull().orEmpty(),
+                address = address,
+            )
+        }
+        .content()
+}
+
+fun localTime(epoch: Long, pattern: String = "HH:mm"): String =
+    Instant.ofEpochMilli(epoch)
+        .atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern(pattern))
+
+suspend fun history(context: Context, access: Access): Content<List<Interaction>> =
+    withContext(Dispatchers.IO) {
+        if (context.grants()[access] != Grant.Ready) return@withContext Content.Denied(access)
+        val calls = access == Access.Phone
+        val columns =
+            if (calls)
+                arrayOf(
+                    Calls._ID,
+                    Calls.NUMBER,
+                    Calls.DATE,
+                    Calls.TYPE,
+                    Calls.DURATION,
+                    Calls.NUMBER_PRESENTATION,
+                )
+            else arrayOf(Sms._ID, Sms.ADDRESS, Sms.DATE, Sms.TYPE, Sms.BODY, Sms.READ)
+        val uri = if (calls) Calls.CONTENT_URI else Sms.CONTENT_URI
+        val list = mutableListOf<Interaction>()
+        val cursor =
+            context.contentResolver.query(uri, columns, null, null, "date DESC, _id DESC")
+                ?: return@withContext Content.Retry
+        cursor.use {
+            while (it.moveToNext()) {
+                val type = it.getInt(3)
+                val date = it.getLong(2)
+                val number =
+                    if (calls && it.getInt(5) != Calls.PRESENTATION_ALLOWED) ""
+                    else it.getString(1).orEmpty()
+                val label =
+                    if (calls)
+                        when (type) {
+                            Calls.INCOMING_TYPE -> "Incoming call"
+                            Calls.MISSED_TYPE -> "Missed call"
+                            Calls.REJECTED_TYPE -> "Declined call"
+                            Calls.BLOCKED_TYPE -> "Blocked call"
+                            Calls.OUTGOING_TYPE -> "Outgoing call"
+                            else -> "Call"
+                        }
+                    else it.getString(4).orEmpty()
+                val duration = if (calls) it.getLong(4) else 0
+                list +=
+                    Interaction(
+                        (if (calls) "call-" else "sms-") + it.getLong(0),
+                        "",
+                        label + (if (duration > 0) " / ${duration/60}m ${duration%60}s" else ""),
+                        localTime(date),
+                        number,
+                        date,
+                        incoming = type == 1,
+                        missed = calls && type == Calls.MISSED_TYPE,
+                        unread = !calls && it.getInt(5) == 0,
+                        failed = !calls && type == Sms.MESSAGE_TYPE_FAILED,
+                        pending =
+                            !calls &&
+                                type in listOf(Sms.MESSAGE_TYPE_OUTBOX, Sms.MESSAGE_TYPE_QUEUED),
+                    )
+            }
+        }
+        list.content()
+    }

@@ -1,0 +1,51 @@
+package dev.connect.app
+
+import kotlinx.serialization.Serializable
+
+@androidx.annotation.Keep
+@Serializable
+enum class Page(val title: String) {
+    Activity("Connect"),
+    Calls("Calls"),
+    Messages("Messages"),
+    Contacts("Contacts"),
+    Settings("Settings"),
+    Setup("Setup"),
+    Notifications("Notifications"),
+    Privacy("Privacy"),
+    Appearance("Appearance"),
+    AddContact("Add contact"),
+    Search("Search"),
+    Pip("Pip"),
+    Reminders("Reminders"),
+    Reminder("Reminder"),
+    Timeline("Timeline"),
+    Unknown("Timeline"),
+    NewNumber("Add contact"),
+    EditContact("Edit contact"),
+    Details("Details"),
+    Chat("Conversation"),
+    NewMessage("New message"),
+    Note("Private note"),
+    Dial("Keypad"),
+    Protection("Spam & blocking"),
+}
+
+val tabs = listOf(Page.Activity, Page.Calls, Page.Messages, Page.Contacts)
+
+@Serializable data class Screen(val page: Page, val id: String? = null, val item: String? = null)
+
+fun linkTarget(path: String): Screen? =
+    when (path) {
+        "/activity" -> Screen(Page.Activity)
+        "/calls" -> Screen(Page.Calls)
+        "/messages" -> Screen(Page.Messages)
+        "/contacts" -> Screen(Page.Contacts)
+        "/contacts/new" -> Screen(Page.AddContact)
+        "/settings" -> Screen(Page.Settings)
+        "/setup" -> Screen(Page.Setup)
+        "/notifications" -> Screen(Page.Notifications)
+        "/reminders" -> Screen(Page.Reminders)
+        "/privacy" -> Screen(Page.Privacy)
+        else -> null
+    }
