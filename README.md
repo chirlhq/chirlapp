@@ -93,7 +93,7 @@ The drawings are made in `design/hairline`, one `.js` file each. Open a `hairlin
 | H03 | Off until turned on. Summaries quote the main sentences, plans and questions from a chat or recording (`smart/Gist.kt`). This is fixed rules, not a language model. Recordings need Android 13 and a speech recogniser on the phone; Chirl never uses one on the internet. Nothing is sent or saved without a tap. |
 
 - Debug builds contain a pretend carrier for an emulator: `adb shell am broadcast -n dev.connect.app/.fake.FakeCarrierControl -a setup`, then `ring --es number 5555210102`, `video`, `record`, `speech`, `end` or `remove`. Numbers ending in 9 refuse video.
-- Checked on 17 December 2026 on an Android 15 emulator, by hand and with 38 device tests: the features above, dark theme, 160% text, 200% text on a 320 dp wide screen, a first run with all access refused, access removed later, restoring into an empty app, and reminders after a restart and a time zone change.
+- Checked on 17 December 2026 on an Android 15 emulator, by hand and with 38 device tests: the features above, dark theme, 160% text, 200% text on a 320 dp wide screen, a first run with all access refused, access removed later, restoring into an empty app, reminders after a restart and a time zone change, and spoken names on the controls of 16 screens.
 - **Not checked, and needed before 1.0.0:** real calls and carriers, carrier video, real photo messages, two real SIMs, Bluetooth and headsets, the ear sensor, recording on a phone that allows it, real speech recognition, TalkBack by ear, and Android 10.
 
 ## Navigation and access checks

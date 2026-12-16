@@ -11,6 +11,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -136,16 +138,20 @@ fun ContactForm(
                         picked?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
                     }
                 Box(
-                    Modifier.clip(CircleShape).clickable(onClickLabel = "Choose a photo") {
-                        picker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    }
+                    Modifier.clip(CircleShape)
+                        .clickable(onClickLabel = "Choose a photo", role = Role.Button) {
+                            picker.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                )
+                            )
+                        }
+                        .semantics { contentDescription = "Contact photo" }
                 ) {
                     if (image != null)
                         Image(
                             image,
-                            "Contact photo",
+                            null,
                             Modifier.size(84.dp),
                             contentScale = ContentScale.Crop,
                         )
@@ -181,7 +187,7 @@ fun ContactForm(
                 avatarPalette.forEachIndexed { i, color ->
                     Box(
                         Modifier.size(48.dp)
-                            .clickable { hue = i }
+                            .selectable(hue == i, role = Role.RadioButton) { hue = i }
                             .semantics { contentDescription = "Avatar color ${i + 1}" },
                         contentAlignment = Alignment.Center,
                     ) {
