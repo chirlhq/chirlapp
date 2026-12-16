@@ -15,6 +15,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashGuard.install(this)
         enableEdgeToEdge()
         if (savedInstanceState == null) accept(intent)
         else
@@ -23,6 +24,16 @@ class MainActivity : ComponentActivity() {
                     Screen(Page.valueOf(it), savedInstanceState.getString("pendingAddress"))
             }
         setContent { ConnectApp(model, incoming.collectAsState().value) { incoming.value = null } }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        CrashGuard.watching = true
+    }
+
+    override fun onStop() {
+        CrashGuard.watching = false
+        super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

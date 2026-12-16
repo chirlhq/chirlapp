@@ -45,6 +45,8 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.connect.app.*
+import dev.connect.app.art.Art
+import dev.connect.app.art.EmptyState
 import dev.connect.app.sms.TRASH_DAYS
 import dev.connect.app.sms.TrashEntry
 
@@ -295,14 +297,14 @@ internal fun ColumnScope.TrashList(
     LazyColumn(Modifier.weight(1f)) {
         item {
             Text(
-                "Deleted messages stay here for $TRASH_DAYS days. Uninstalling Connect also deletes them.",
+                "Deleted messages stay here for $TRASH_DAYS days. Uninstalling Chirl also deletes them.",
                 Modifier.padding(vertical = 8.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (entries == null) item { Panel("Couldn’t read Trash.") }
-        else if (entries.isEmpty()) item { Panel("Trash is empty.") }
+        if (entries == null) item { EmptyState(Art.Unplugged, "Couldn’t read Trash") }
+        else if (entries.isEmpty()) item { EmptyState(Art.Bin, "Trash is empty") }
         else
             items(entries, key = { it.id }) { entry ->
                 TrashRow(entry, state, { erasing = listOf(entry) }) {

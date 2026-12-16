@@ -95,7 +95,7 @@ internal class TrashBin(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                "Couldn’t restore. Connect must be your SMS app."
+                "Couldn’t restore. Chirl must be your SMS app."
             } finally {
                 state.update { it.copy(restoring = false) }
             }

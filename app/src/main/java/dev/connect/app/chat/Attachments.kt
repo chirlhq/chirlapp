@@ -61,7 +61,7 @@ internal fun MediaTile(media: Media, shape: Shape, report: (String) -> Unit) {
                     Text(label)
                     Text(
                         if (media.opens) media.name.orEmpty().ifBlank { "Tap to open" }
-                        else "Connect can’t open this type of file.",
+                        else "Chirl can’t open this type of file.",
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

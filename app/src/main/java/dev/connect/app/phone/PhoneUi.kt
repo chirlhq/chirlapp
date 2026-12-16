@@ -27,6 +27,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyListScope
 import dev.connect.app.*
+import dev.connect.app.art.Art
+import dev.connect.app.art.EmptyState
 
 @Composable
 fun LinePicker() {
@@ -102,8 +104,7 @@ fun CallsScreen(
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                 ListWithAction("Keypad", Icons.Outlined.Dialpad, { open = true }, show = !open) {
                     room ->
-                    if (open && typed.number.isNotEmpty())
-                        Matches(state, typed) { go(Screen(Page.NewNumber, it)) }
+                    if (open && typed.number.isNotEmpty()) Matches(state, typed) { go(Screen(Page.NewNumber, it)) }
                     else
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
                             item {
@@ -149,7 +150,7 @@ private fun LazyListScope.history(state: AppState, go: (Screen) -> Unit, missedO
     when (val calls = state.calls) {
         is Content.Ready -> {
             val groups = callGroups(calls.value.filter { !missedOnly || it.missed })
-            if (groups.isEmpty()) item { Panel("No missed calls") }
+            if (groups.isEmpty()) item { EmptyState(Art.Cradle, "No missed calls") }
             groups.groupBy { callDay(it.first().timestamp) }.forEach { (day, list) ->
                 item {
                     Text(
@@ -163,14 +164,24 @@ private fun LazyListScope.history(state: AppState, go: (Screen) -> Unit, missedO
             }
         }
         Content.Loading -> item { CircularProgressIndicator() }
-        Content.Empty -> item { Panel("No recent calls") }
-        Content.Retry -> item { Text("Couldn’t read call history. Check phone access in Setup.") }
+        Content.Empty -> item { EmptyState(Art.Cradle, "No recent calls") }
+        Content.Retry ->
+            item {
+                EmptyState(
+                    Art.Unplugged,
+                    "Couldn’t read call history",
+                    "Check phone access in Setup.",
+                )
+            }
         is Content.Denied ->
             item {
-                Panel(
-                    "Choose Connect as your phone app to see call history here. You can still use the keypad."
-                )
-                TextButton({ go(Screen(Page.Setup)) }) { Text("Review phone access") }
+                EmptyState(
+                    Art.Cradle,
+                    "Call history is off",
+                    "Choose Chirl as your phone app to see call history here. You can still use the keypad.",
+                ) {
+                    TextButton({ go(Screen(Page.Setup)) }) { Text("Review phone access") }
+                }
             }
     }
 }

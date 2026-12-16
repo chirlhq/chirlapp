@@ -204,7 +204,7 @@ fun ContactForm(
                         }
                 }
             Text(
-                "Saved privately in Connect on this device",
+                "Saved privately in Chirl on this device",
                 Modifier.padding(top = 14.dp, bottom = 18.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,

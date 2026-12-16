@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.connect.app.art.Art
+import dev.connect.app.art.EmptyState
 import dev.connect.app.reminders.dueLabel
 import dev.connect.app.reminders.pendingReminders
 
@@ -43,10 +45,7 @@ fun CenterMessage(message: String?, retry: () -> Unit) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         if (message == null) CircularProgressIndicator()
         else
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(message)
-                SpringButton(retry) { Text("Retry") }
-            }
+            EmptyState(Art.Unplugged, message) { SpringButton(retry) { Text("Retry") } }
     }
 }
 
@@ -119,7 +118,7 @@ internal fun PageColumn(content: @Composable ColumnScope.() -> Unit) {
 fun Setup(state: AppState, request: (Access) -> Unit, finish: () -> Unit) {
     PageColumn {
         Panel(
-            "Use Connect without an account. Choose what to allow now, or continue and set it up later."
+            "Use Chirl without an account. Choose what to allow now, or continue and set it up later."
         )
         Group {
             Access.entries.forEach { item ->
@@ -214,7 +213,7 @@ fun ContentScreen(
         Page.Privacy ->
             PageColumn {
                 Panel(
-                    "Connect saves your local contacts and preferences encrypted on this device. No account, contact uploads or ads."
+                    "Chirl saves your local contacts and preferences encrypted on this device. No account, contact uploads or ads."
                 )
                 Group {
                     MenuRow(
@@ -225,7 +224,7 @@ fun ContentScreen(
                     MenuRow(
                         Icons.Outlined.PeopleOutline,
                         "Device contacts",
-                        "Read only while access is allowed. Device contacts are not copied into Connect storage.",
+                        "Read only while access is allowed. Device contacts are not copied into Chirl storage.",
                     ) {
                         open(Page.Setup)
                     }
@@ -259,8 +258,11 @@ fun ContentScreen(
                     }
                 }
                 if (state.reminders == Content.Retry)
-                    SpringButton(retry) { Text("Retry loading reminders") }
-                else if (alerts.isEmpty() && due.isEmpty()) Panel("You’re all caught up.")
+                    EmptyState(Art.Unplugged, "Couldn’t load reminders") {
+                        SpringButton(retry) { Text("Retry") }
+                    }
+                else if (alerts.isEmpty() && due.isEmpty())
+                    EmptyState(Art.Bell, "You’re all caught up")
             }
         else -> Unit
     }

@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.connect.app.*
+import dev.connect.app.art.Art
+import dev.connect.app.art.EmptyState
 import dev.connect.app.phone.placeVoiceCall
 import dev.connect.app.sms.*
 import java.time.Instant
@@ -110,8 +112,8 @@ internal fun ColumnScope.Inbox(
             item {
                 MenuRow(
                     Icons.Outlined.ChatBubbleOutline,
-                    "Text from Connect",
-                    "Make Connect your SMS app to see conversations here.",
+                    "Turn on SMS access",
+                    "Chirl needs it to show, send and receive your texts.",
                 ) {
                     go(Screen(Page.Setup))
                 }
@@ -132,7 +134,7 @@ internal fun ColumnScope.Inbox(
             when (state.messages) {
                 Content.Loading -> item { CircularProgressIndicator(Modifier.padding(16.dp)) }
                 Content.Retry ->
-                    item { Text("Couldn’t read your messages.", Modifier.padding(16.dp)) }
+                    item { EmptyState(Art.Unplugged, "Couldn’t read your messages") }
                 else -> {
                     if (!selecting)
                         item {
@@ -142,7 +144,8 @@ internal fun ColumnScope.Inbox(
                                     TextButton(picked::start) { Text("Select") }
                             }
                         }
-                    if (state.conversations.isEmpty()) item { Panel("No messages yet.") }
+                    if (state.conversations.isEmpty())
+                        item { EmptyState(Art.Trays, "No messages yet") }
                     items(
                         state.conversations,
                         key = { "thread-" + it.address },
@@ -164,23 +167,22 @@ internal fun ColumnScope.Inbox(
             }
         else {
             item {
-                Text(
-                    "Your message history stays in your SMS app. Connect keeps text drafts on this device.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 16.dp),
-                )
-            }
-            item {
-                TextButton({
-                    launchExternal(
-                        context,
-                        Intent.makeMainSelectorActivity(
-                            Intent.ACTION_MAIN,
-                            Intent.CATEGORY_APP_MESSAGING,
-                        ),
-                    )
-                }) {
-                    Text("Open SMS app")
+                EmptyState(
+                    Art.Trays,
+                    "Messages are in your SMS app",
+                    "Your message history stays there. Chirl keeps text drafts on this device.",
+                ) {
+                    TextButton({
+                        launchExternal(
+                            context,
+                            Intent.makeMainSelectorActivity(
+                                Intent.ACTION_MAIN,
+                                Intent.CATEGORY_APP_MESSAGING,
+                            ),
+                        )
+                    }) {
+                        Text("Open SMS app")
+                    }
                 }
             }
         }
@@ -526,7 +528,7 @@ internal fun ColumnScope.Thread(
     }
     if (!replies) {
         Text(
-            if (group) "Connect can’t reply to groups yet." else "This sender can’t receive replies.",
+            if (group) "Chirl can’t reply to groups yet." else "This sender can’t receive replies.",
             Modifier.padding(16.dp),
             color = colors.onSurfaceVariant,
         )

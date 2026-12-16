@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.connect.app.*
+import dev.connect.app.art.Art
+import dev.connect.app.art.EmptyState
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -138,8 +140,14 @@ fun RemindersScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) 
                 when (state.reminders) {
                     Content.Loading -> item { CircularProgressIndicator() }
                     Content.Retry ->
-                        item { SpringButton(model::refresh) { Text("Retry loading reminders") } }
-                    else -> if (state.pendingReminders.isEmpty()) item { Panel("No reminders yet.") }
+                        item {
+                            EmptyState(Art.Unplugged, "Couldn’t load reminders") {
+                                SpringButton(model::refresh) { Text("Retry") }
+                            }
+                        }
+                    else ->
+                        if (state.pendingReminders.isEmpty())
+                            item { EmptyState(Art.Bell, "No reminders yet") }
                 }
                 val now = System.currentTimeMillis()
                 val (due, upcoming) = state.pendingReminders.partition { it.dueAt <= now }

@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 @androidx.annotation.Keep
 @Serializable
 enum class Page(val title: String) {
-    Activity("Connect"),
+    Activity("Chirl"),
     Calls("Calls"),
     Messages("Messages"),
     Contacts("Contacts"),

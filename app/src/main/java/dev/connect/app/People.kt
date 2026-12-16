@@ -26,6 +26,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.connect.app.art.Art
+import dev.connect.app.art.EmptyState
 import dev.connect.app.phone.placeVoiceCall
 import dev.connect.app.reminders.birthdayReminder
 import dev.connect.app.reminders.editReminder
@@ -116,13 +118,18 @@ fun People(state: AppState, search: Boolean, go: (Screen) -> Unit, retry: () -> 
                 }
             when (state.people) {
                 Content.Loading -> item { CircularProgressIndicator() }
-                Content.Retry -> item { SpringButton(retry) { Text("Retry loading contacts") } }
+                Content.Retry ->
+                    item {
+                        EmptyState(Art.Unplugged, "Couldn’t load contacts") {
+                            SpringButton(retry) { Text("Retry") }
+                        }
+                    }
                 else ->
                     if (matches.isEmpty() && results.isEmpty())
                         item {
-                            Text(
+                            EmptyState(
+                                Art.CardFile,
                                 if (query.isBlank()) "No contacts yet" else "No matches",
-                                Modifier.padding(16.dp),
                             )
                         }
             }
@@ -203,15 +210,33 @@ fun ActivityFeed(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         LazyColumn(Modifier.weight(1f)) {
+            // Says why texts are missing, which would otherwise look like an empty or lost history.
+            if (state.grants[Access.Sms] == Grant.Ask)
+                item {
+                    MenuRow(
+                        Icons.Outlined.ChatBubbleOutline,
+                        "Turn on SMS access",
+                        "Your texts aren’t shown here until you do.",
+                    ) {
+                        go(Screen(Page.Setup))
+                    }
+                }
             when {
                 state.calls == Content.Loading || state.messages == Content.Loading ->
                     item { CircularProgressIndicator() }
                 state.calls == Content.Retry || state.messages == Content.Retry ->
-                    item { SpringButton(retry) { Text("Retry loading activity") } }
+                    item {
+                        EmptyState(Art.Unplugged, "Couldn’t load activity") {
+                            SpringButton(retry) { Text("Retry") }
+                        }
+                    }
                 state.feed.isEmpty() ->
                     item {
-                        SectionTitle("Recent activity")
-                        Panel("Your recent calls and texts will appear here when available.")
+                        EmptyState(
+                            Art.Cradle,
+                            "No recent activity",
+                            "Your recent calls and texts will appear here when available.",
+                        )
                         MenuRow(Icons.Outlined.Phone, "Call someone", "Open keypad") {
                             go(Screen(Page.Dial))
                         }
@@ -304,7 +329,7 @@ fun PersonScreen(
         else state.contacts.find { it.id == route.id }
     if (person == null) {
         if (state.people == Content.Loading) CircularProgressIndicator()
-        else Text("Contact unavailable", Modifier.padding(16.dp))
+        else EmptyState(Art.CardFile, "Contact unavailable")
         return
     }
     val number = person.preferred(state.prefs)
@@ -571,9 +596,10 @@ fun PersonScreen(
             }
             if (shown.isEmpty())
                 item {
-                    SectionTitle(
+                    EmptyState(
+                        if (filter == "Calls") Art.Cradle else Art.Trays,
                         if (filter == "All") "No activity yet"
-                        else "No " + filter.lowercase() + " yet"
+                        else "No " + filter.lowercase() + " yet",
                     )
                 }
             if (state.notes == Content.Retry) item { Text("Private notes couldn’t be opened.") }

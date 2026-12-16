@@ -21,6 +21,10 @@ Debug builds are unoptimised and drop frames when a screen first opens. `./gradl
 
 Spring settings live in `Motion.kt`. Lower the first `spring` value for more bounce, and raise the second for more speed. Reduce motion turns them off.
 
+### Change an illustration
+
+The drawings are made in `design/hairline`, one `.js` file each. Open a `hairline-*.html` page to see one move. After an edit, run `look.sh` (it needs the hairline-create skill, Node and Chrome), then `node design/hairline/export.mjs`, which rewrites `art/ArtPaths.kt`. The launcher icon is separate: edit `ic_launcher_foreground.xml` and `ic_launcher_monochrome.xml` by hand. Screens show them with `EmptyState` in `art/EmptyState.kt`.
+
 ## Milestone status
 
 | Task | Implementation |

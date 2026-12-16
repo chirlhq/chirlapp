@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Connect</string>
+    <string name="app_name">Chirl</string>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowBackground">#F7F8F6</item>

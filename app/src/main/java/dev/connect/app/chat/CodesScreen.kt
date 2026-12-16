@@ -15,6 +15,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.connect.app.*
+import dev.connect.app.art.Art
+import dev.connect.app.art.EmptyState
 import dev.connect.app.sms.CODE_LIFE
 import dev.connect.app.sms.copyCode
 import kotlinx.coroutines.delay
@@ -82,7 +84,7 @@ internal fun ColumnScope.CodesList(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (all.isEmpty()) item { Panel("No codes.") }
+        if (all.isEmpty()) item { EmptyState(Art.Trays, "No codes") }
         items(recent, key = { it.id }) { CodeRow(it, state, go) }
         if (earlier.isNotEmpty()) {
             item {

@@ -20,8 +20,8 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
 enum class Access(val title: String, val why: String, val role: String? = null) {
-    Phone("Phone", "Use Connect to answer calls and see call history.", RoleManager.ROLE_DIALER),
-    Sms("SMS", "Use Connect to send and receive text messages.", RoleManager.ROLE_SMS),
+    Phone("Phone", "Use Chirl to answer calls and see call history.", RoleManager.ROLE_DIALER),
+    Sms("SMS", "Use Chirl to send and receive text messages.", RoleManager.ROLE_SMS),
     Contacts("Contacts", "Find people already saved on this device."),
     Notifications("Notifications", "Show alerts for calls, messages and reminders."),
 }
@@ -54,13 +54,33 @@ fun Access.permission(): String? =
         else -> null
     }
 
-fun Context.linePermissions(): List<String> =
-    listOf(
-            Manifest.permission.CALL_PHONE,
-            Manifest.permission.READ_PHONE_STATE,
-            Manifest.permission.READ_CALL_LOG,
-        )
-        .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+/**
+ * Being the default app normally brings these along, but each can still be switched off in Android
+ * settings. Connect then stays the default app and can't read or receive anything.
+ */
+private fun Access.rolePermissions(): List<String> =
+    when (this) {
+        Access.Phone ->
+            listOf(
+                Manifest.permission.CALL_PHONE,
+                Manifest.permission.READ_PHONE_STATE,
+                Manifest.permission.READ_CALL_LOG,
+            )
+        Access.Sms ->
+            listOf(
+                Manifest.permission.READ_SMS,
+                Manifest.permission.SEND_SMS,
+                Manifest.permission.RECEIVE_SMS,
+                Manifest.permission.RECEIVE_MMS,
+                Manifest.permission.RECEIVE_WAP_PUSH,
+            )
+        else -> emptyList()
+    }
+
+fun Context.missingPermissions(access: Access): List<String> =
+    access.rolePermissions().filter {
+        checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+    }
 
 fun Context.grants(handlers: Handlers = Handlers()): Map<Access, Grant> {
     val roles = getSystemService(RoleManager::class.java)
@@ -70,9 +90,7 @@ fun Context.grants(handlers: Handlers = Handlers()): Map<Access, Grant> {
         when {
             item.role != null ->
                 if (
-                    item == Access.Phone &&
-                        roles.isRoleHeld(RoleManager.ROLE_DIALER) &&
-                        linePermissions().isNotEmpty()
+                    roles?.isRoleHeld(item.role) == true && missingPermissions(item).isNotEmpty()
                 )
                     Grant.Ask
                 else
@@ -102,10 +120,11 @@ fun accessRequester(refresh: () -> Unit): (Access) -> Unit {
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             result ->
             val asked = Access.entries.filter { it.permission() in result.keys }
-            if (
-                result.keys.any { it in context.linePermissions() } && result.values.contains(false)
-            )
-                denied = denied + Access.Phone
+            denied =
+                denied +
+                    Access.entries.filter { item ->
+                        context.missingPermissions(item).any { it in result.keys }
+                    }
             denied = (denied - asked.toSet()) + asked.filter { result[it.permission()] == false }
             refresh()
         }
@@ -127,11 +146,9 @@ fun accessRequester(refresh: () -> Unit): (Access) -> Unit {
                         ("package:" + context.packageName).toUri(),
                     )
                 )
-            item == Access.Phone &&
-                context
-                    .getSystemService(RoleManager::class.java)
-                    .isRoleHeld(RoleManager.ROLE_DIALER) ->
-                permission.launch(context.linePermissions().toTypedArray())
+            role != null &&
+                context.getSystemService(RoleManager::class.java).isRoleHeld(role) ->
+                permission.launch(context.missingPermissions(item).toTypedArray())
             role != null ->
                 external.launch(
                     context.getSystemService(RoleManager::class.java).createRequestRoleIntent(role)
