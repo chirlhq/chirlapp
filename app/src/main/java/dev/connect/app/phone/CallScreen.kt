@@ -256,8 +256,8 @@ private fun OtherCall(other: Call) {
             Text(
                 other.title() +
                     when (other.state) {
-                        Call.STATE_HOLDING -> " · On hold"
-                        Call.STATE_ACTIVE -> " · Active"
+                        Call.STATE_HOLDING -> " / On hold"
+                        Call.STATE_ACTIVE -> " / Active"
                         else -> ""
                     },
                 Modifier.weight(1f),

@@ -346,7 +346,7 @@ private fun TrashRow(entry: TrashEntry, state: AppState, erase: () -> Unit, rest
             )
             Text(
                 (if (entry.count == 1) "1 message" else "${entry.count} messages") +
-                    if (days == 1) " · 1 day left" else " · $days days left",
+                    if (days == 1) " / 1 day left" else " / $days days left",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

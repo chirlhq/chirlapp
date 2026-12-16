@@ -88,7 +88,7 @@ fun OngoingCall() {
     SpringTonalButton({ openCall(context) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Icon(Icons.Outlined.Phone, null)
         Spacer(Modifier.width(8.dp))
-        Text("Return to call · " + call.title(), maxLines = 1)
+        Text("Return to call / " + call.title(), maxLines = 1)
     }
 }
 
@@ -325,7 +325,7 @@ private fun CallRow(
                 )
                 Text(
                     kind.removeSuffix(" call") + call.label.substringAfter(" /", "").let {
-                        if (it.isBlank()) "" else " ·" + it.replace(" 0m ", " ")
+                        if (it.isBlank()) "" else " /" + it.replace(" 0m ", " ")
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = tint,

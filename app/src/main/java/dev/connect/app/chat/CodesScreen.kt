@@ -84,7 +84,7 @@ internal fun ColumnScope.CodesList(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (all.isEmpty()) item { EmptyState(Art.Trays, "No codes") }
+        if (all.isEmpty()) item { EmptyState(Art.Wheels, "No codes") }
         items(recent, key = { it.id }) { CodeRow(it, state, go) }
         if (earlier.isNotEmpty()) {
             item {
