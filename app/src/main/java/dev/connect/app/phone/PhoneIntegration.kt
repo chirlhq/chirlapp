@@ -13,12 +13,19 @@ import android.telephony.TelephonyManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
 import dev.connect.app.*
 import dev.connect.app.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val ALERT = 721
 private const val CHANNEL = "voice_calls"
+private const val ONGOING = "ongoing_call"
 private var lastDial = -2000L
 
 fun accounts(context: Context): List<PhoneAccountHandle> {
@@ -39,8 +46,9 @@ fun placeVoiceCall(context: Context, number: String, account: PhoneAccountHandle
     val manager = context.getSystemService(TelecomManager::class.java)
     val uri = Uri.fromParts("tel", value, null)
     if (value.isBlank() || SystemClock.elapsedRealtime() - lastDial < 1200) return
-    if (CallRegistry.current != null) {
-        context.startActivity(Intent(context, CallActivity::class.java))
+    // Adding a second call is fine once the first one is connected.
+    if (CallRegistry.current.let { it != null && it.state != Call.STATE_ACTIVE && it.state != Call.STATE_HOLDING }) {
+        openCall(context)
         return
     }
     lastDial = SystemClock.elapsedRealtime()
@@ -114,6 +122,7 @@ class ConnectInCallService : InCallService() {
     override fun onCallAudioStateChanged(audioState: CallAudioState) {
         super.onCallAudioStateChanged(audioState)
         CallRegistry.audio = audioState
+        CallRegistry.sense()
     }
 
     override fun onBringToForeground(showDialpad: Boolean) {
@@ -133,6 +142,36 @@ fun openCall(context: Context) {
     )
 }
 
+fun openChat(context: Context, number: String) =
+    context.startActivity(
+        Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null))
+            .setClass(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    )
+
+fun openKeypad(context: Context) =
+    context.startActivity(
+        Intent(Intent.ACTION_DIAL)
+            .setClass(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    )
+
+/** Turns the screen off while the phone is at the ear, so a cheek cannot press anything. */
+private class EarSensor(context: Context) {
+    private val power = context.getSystemService(PowerManager::class.java)
+    private val lock =
+        if (power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK))
+            power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "connect:call")
+        else null
+
+    fun use(on: Boolean) {
+        if (lock == null || lock.isHeld == on) return
+        if (on) lock.acquire(4 * 3_600_000L)
+        // Waits until the phone leaves the ear before the screen comes back.
+        else lock.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+    }
+}
+
 object CallRegistry {
     private val attached = linkedMapOf<Call, Call.Callback>()
     var line by mutableStateOf<PhoneAccountHandle?>(null)
@@ -141,6 +180,59 @@ object CallRegistry {
         get() = bound.get()
         set(value) { bound = java.lang.ref.WeakReference(value) }
     var audio by mutableStateOf<CallAudioState?>(null)
+    /** Saved contacts for the calls in progress. */
+    val people = mutableStateMapOf<Call, dev.connect.app.Person>()
+    private val lookups = HashMap<Call, String>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var ear: EarSensor? = null
+
+    /** The call screen is open and has the same buttons, so its alert stays quiet. */
+    var showing = false
+        set(value) {
+            if (field == value) return
+            field = value
+            publish()
+        }
+
+    private fun identify(call: Call) {
+        val context = service?.applicationContext ?: return
+        val number = call.number()
+        if (number.isBlank() || lookups[call] == number) return
+        lookups[call] = number
+        people.remove(call)
+        scope.launch {
+            val found =
+                try {
+                    withContext(Dispatchers.IO) {
+                        initRegion(context)
+                        (deviceRepositories(context).contacts.load() as? Content.Ready)
+                            ?.value
+                            .orEmpty()
+                            .filter { p -> p.numbers.any { matchNumber(it, number) } }
+                            .singleOrNull()
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // The number is still shown.
+                    null
+                }
+            if (found != null && call in attached && lookups[call] == number) {
+                people[call] = found
+                publish()
+            }
+        }
+    }
+
+    fun sense() {
+        val context = service ?: return
+        val state = current?.state
+        val talking =
+            state == Call.STATE_ACTIVE || state == Call.STATE_DIALING || state == Call.STATE_CONNECTING
+        val route = audio?.route ?: context.callAudioState?.route
+        val sensor = ear ?: EarSensor(context.applicationContext).also { ear = it }
+        sensor.use(talking && route == CallAudioState.ROUTE_EARPIECE)
+    }
     var revision by mutableIntStateOf(0)
 
     private fun available(): List<Call> {
@@ -174,29 +266,37 @@ object CallRegistry {
                 }
 
                 override fun onDetailsChanged(call: Call, details: Call.Details) {
+                    identify(call)
                     publish()
                 }
             }
         attached[call] = callback
         call.registerCallback(callback)
+        identify(call)
         publish()
     }
 
     fun detach(call: Call) {
         attached.remove(call)?.let { call.unregisterCallback(it) }
+        people.remove(call)
+        lookups.remove(call)
         publish()
     }
 
     fun release() {
         attached.forEach { (call, cb) -> call.unregisterCallback(cb) }
         attached.clear()
+        people.clear()
+        lookups.clear()
         publish()
+        ear?.use(false)
         service = null
         audio = null
     }
 
     private fun publish() {
         revision++
+        sense()
         val ctx = service ?: return
         val manager = ctx.getSystemService(NotificationManager::class.java)
         val call = current
@@ -209,6 +309,10 @@ object CallRegistry {
             NotificationChannel(CHANNEL, "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
                 setSound(null, null)
             }
+        )
+        // Once answered, the alert stays in the panel without covering the call screen.
+        manager.createNotificationChannel(
+            NotificationChannel(ONGOING, "Call in progress", NotificationManager.IMPORTANCE_LOW)
         )
         val open =
             PendingIntent.getActivity(
@@ -226,9 +330,9 @@ object CallRegistry {
                 PendingIntent.FLAG_IMMUTABLE,
             )
         }
-        val caption = call.caption()
+        val caption = call.title()
         val note =
-            Notification.Builder(ctx, CHANNEL)
+            Notification.Builder(ctx, if (ringing && !showing) CHANNEL else ONGOING)
                 .setSmallIcon(android.R.drawable.sym_action_call)
                 .setContentTitle(if (ringing) "Incoming call" else "Call in progress")
                 .setContentText(caption)
@@ -266,6 +370,9 @@ fun Call.caption(): String =
     if (number().isBlank()) "Private caller"
     else details.callerDisplayName?.toString()?.takeIf { it.isNotBlank() } ?: number()
 
+/** The saved name if there is one. */
+fun Call.title(): String = CallRegistry.people[this]?.name ?: caption()
+
 class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val call = CallRegistry.current ?: return
@@ -283,14 +390,36 @@ class CallActionReceiver : BroadcastReceiver() {
 }
 
 class CallActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        CallRegistry.showing = true
+    }
+
+    override fun onStop() {
+        CallRegistry.showing = false
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContent {
-            ConnectTheme {
+            // Shown at once with the defaults. Saved choices follow a moment later.
+            val prefs by
+                produceState(Preferences()) {
+                    try {
+                        value = deviceRepositories(applicationContext).settings.preferences()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Locked storage must not stop a call.
+                    }
+                }
+            ConnectTheme(prefs.theme, prefs.reducedMotion) {
                 val call = CallRegistry.current
                 val revision = CallRegistry.revision
                 if (call == null) LaunchedEffect(Unit) { finish() }
-                else VoiceScreen(call, revision) { finish() }
+                else VoiceScreen(call, revision, prefs.pip) { finish() }
             }
         }
     }

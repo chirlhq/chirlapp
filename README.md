@@ -37,6 +37,8 @@ Spring settings live in `Motion.kt`. Lower the first `spring` value for more bou
 - Contacts and timelines support favourites, preferred numbers, local editing, device contact editor handoff, history filters and encrypted private notes. Local entries stay in Connect unless explicitly copied. Provider merges and number changes need further testing.
 - Activity includes recent contacts and missed-call follow-up. The notification centre can dismiss missed-call entries independently of the source history. Pip poses remain incomplete.
 - Calls use the current dialer by default. Opting into the Android dialer role enables Telecom integration and call history with the appropriate grants. Exercise incoming calls and notification controls on an emulator. Multi-SIM, Bluetooth and locked-screen behaviour need hardware testing.
+- The keypad finds people while you type, by the letters on the keys, by initials or by any part of a number (`phone/KeypadSearch.kt`). Holding 0 types +, holding delete clears the number, and Call with nothing typed brings back the last number called.
+- The call screen shows the saved name, silences ringing, sends a reply when declining, and switches between two calls. While the phone is at the ear a proximity lock turns the screen off. The emulator only has a speaker, so this needs a real phone.
 - Until Connect is the SMS app, Messages saves encrypted text drafts and the system SMS app sends them. Video opens WhatsApp for the user to initiate the call.
 
 ## Texts and photo messages
