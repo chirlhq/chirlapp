@@ -1,5 +1,6 @@
 package app.chirl.recording
 
+import app.chirl.BuildConfig
 import app.chirl.phone.CallRegistry
 import android.Manifest
 import android.content.Context
@@ -53,9 +54,10 @@ object CallRecorder {
     internal var trial: Int? = null
 
     fun supported(context: Context) =
-        trial != null ||
-            context.checkSelfPermission(Manifest.permission.CAPTURE_AUDIO_OUTPUT) ==
-                PackageManager.PERMISSION_GRANTED
+        BuildConfig.CALL_RECORDING &&
+            (trial != null ||
+                context.checkSelfPermission(Manifest.permission.CAPTURE_AUDIO_OUTPUT) ==
+                    PackageManager.PERMISSION_GRANTED)
 
     /** Call this only after the person confirmed that everyone agreed. */
     fun start(context: Context, call: Call) {

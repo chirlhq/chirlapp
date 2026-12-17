@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -11,22 +13,48 @@ android {
         applicationId = "app.chirl"
         minSdk = 29
         targetSdk = 37
-        versionCode = 30
-        versionName = "0.9.15"
+        versionCode = 31
+        versionName = "0.9.16"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Call recording works only for apps built into the phone. Play builds never offer it.
+        buildConfigField("boolean", "CALL_RECORDING", "true")
+    }
+    // The upload key lives outside the project, in ~/.chirl, and is never committed.
+    // Another place can be named with the CHIRL_SIGNING environment variable.
+    val signing =
+        file(System.getenv("CHIRL_SIGNING") ?: "${System.getProperty("user.home")}/.chirl/keystore.properties")
+    signingConfigs {
+        if (signing.exists()) {
+            val key = Properties().apply { signing.inputStream().use { load(it) } }
+            create("upload") {
+                storeFile = file(key.getProperty("storeFile"))
+                storePassword = key.getProperty("storePassword")
+                keyAlias = key.getProperty("keyAlias")
+                keyPassword = key.getProperty("keyPassword")
+            }
+        }
     }
     buildTypes {
+        // What goes to Google Play: optimised, signed with the upload key, no call recording.
+        getByName("release") {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            buildConfigField("boolean", "CALL_RECORDING", "false")
+            signingConfig = signingConfigs.findByName("upload")
+        }
         // Optimised like a release but signed with the debug key, so it installs over a debug
         // build and keeps its data. Use this to judge speed and motion. Not for distribution.
         create("preview") {
             initWith(getByName("release"))
-            isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            buildConfigField("boolean", "CALL_RECORDING", "true")
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -4,7 +4,7 @@
 
 Chirl is an Android phone, messages and contacts app that keeps one history per person: calls, texts, notes and reminders side by side.
 
-It is in development (version 0.9.15) and not yet in the Play Store.
+It is in development (version 0.9.16) and not yet in the Play Store.
 
 ## What it does
 
@@ -16,6 +16,8 @@ It is in development (version 0.9.15) and not yet in the Play Store.
 ## Privacy
 
 Chirl has no Internet permission. Everything stays on the phone: no account, no contact uploads, no ads, no tracking.
+
+The full policy is in [PRIVACY.md](PRIVACY.md).
 
 ## License
 
@@ -37,6 +39,10 @@ adb shell am start -n app.chirl/.MainActivity
 ```
 
 The connected suite requires a disposable emulator or test device on Android 10 or newer. It creates a synthetic local contact. Use a clean emulator for first-run checks.
+
+### Release
+
+`./gradlew bundleRelease` makes the Google Play bundle, signed with the upload key in `~/.chirl`. Every publishing step is in [PLAY.md](PLAY.md).
 
 ### Judge speed and motion with the preview build
 
