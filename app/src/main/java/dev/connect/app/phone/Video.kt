@@ -75,12 +75,19 @@ internal class VideoLink(val call: Call, val video: InCallService.VideoCall) {
 
     // The network names its picture size after a camera is chosen, and the preview follows that.
     private var settling = true
-    private var sent: Surface? = null
-    private var given: Pair<Int, Int>? = null
+    private var arrived = false
+    private var tries = 0
     private var changed = 0L
     private val later = Handler(Looper.getMainLooper())
     private val settle = Runnable { settled() }
     private val turned = Runnable { turning = false }
+
+    /** No picture came, so the camera is open but idle. Start again from an empty preview. */
+    private val nudge = Runnable {
+        if (using == null || arrived || preview == null || tries++ >= 2) return@Runnable
+        video.setPreviewSurface(null)
+        give()
+    }
 
     private val callback =
         object : InCallService.VideoCall.Callback() {
@@ -143,39 +150,41 @@ internal class VideoLink(val call: Call, val video: InCallService.VideoCall) {
     private fun settled() {
         later.removeCallbacks(settle)
         settling = false
-        val before = given
+        give()
+    }
+
+    /** Each camera starts only after it gets the preview, even if the one before had the same. */
+    private fun give() {
         size()
-        // Giving the same picture again would start the camera a second time.
         val now = preview ?: return
-        if (sent !== now.second || before != given) {
-            sent = now.second
-            video.setPreviewSurface(now.second)
-        }
+        video.setPreviewSurface(now.second)
+        later.removeCallbacks(nudge)
+        if (using != null && !arrived) later.postDelayed(nudge, 1_500)
     }
 
     /** Android sets the size of the view again when the view changes, so this follows each change. */
     fun size() {
         val (w, h) = previewSize(using?.sizes.orEmpty(), camera ?: (640 to 480))
         preview?.first?.setDefaultBufferSize(w, h)
-        given = w to h
     }
 
     fun show(texture: SurfaceTexture?, surface: Surface?) {
         preview = if (texture == null || surface == null) null else texture to surface
         if (preview != null) {
-            if (!settling) settled()
-        } else if (sent != null) {
-            sent = null
+            if (!settling) give()
+        } else {
+            later.removeCallbacks(nudge)
             video.setPreviewSurface(null)
         }
     }
 
     /** A picture arrived. The last ones of the old camera can still come after the change. */
     fun drawn() {
-        if (turning && !settling && SystemClock.uptimeMillis() - changed > 350) {
-            later.removeCallbacks(turned)
-            turning = false
-        }
+        if (arrived || settling || SystemClock.uptimeMillis() - changed < 350) return
+        arrived = true
+        later.removeCallbacks(nudge)
+        later.removeCallbacks(turned)
+        turning = false
     }
 
     private fun grows(profile: VideoProfile) =
@@ -215,8 +224,11 @@ internal class VideoLink(val call: Call, val video: InCallService.VideoCall) {
         if (lens?.id == using?.id) return
         using = lens
         settling = true
+        arrived = false
+        tries = 0
         changed = SystemClock.uptimeMillis()
         later.removeCallbacks(settle)
+        later.removeCallbacks(nudge)
         if (lens != null) size()
         video.setCamera(lens?.id)
         if (lens == null) return
@@ -229,7 +241,7 @@ internal class VideoLink(val call: Call, val video: InCallService.VideoCall) {
         if (turning || using == null || lenses.none { it.front != front }) return
         front = !front
         turning = true
-        later.postDelayed(turned, 2_500)
+        later.postDelayed(turned, 4_000)
         useCamera(lenses, true)
     }
 }
@@ -418,7 +430,8 @@ internal fun VideoScreen(
             val theirs by animateFloatAsState(lift(link.peer), label = "Their picture")
             val mine by animateFloatAsState(if (large) lift(own ?: (3 to 4), turn) else 0f, label = "Our picture")
             val seen by
-                animateFloatAsState(if (link.turning) 0f else 1f, tween(if (link.turning) 90 else 220), label = "Camera")
+                animateFloatAsState(// Not quite gone, because Android stops reporting pictures of a view that is.
+                    if (link.turning) .02f else 1f, tween(if (link.turning) 90 else 220), label = "Camera")
             if (call.receives)
                 Picture(link.peer, Modifier.fillMaxSize().graphicsLayer { if (lying) translationX = theirs else translationY = theirs }) { _, it ->
                     link.video.setDisplaySurface(it)
