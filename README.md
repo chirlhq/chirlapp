@@ -6,6 +6,15 @@ Chirl is an Android phone, messages and contacts app that keeps one history per 
 
 It is in development (version 0.9.16) and not yet in the Play Store.
 
+<p align="center">
+<img src="design/store/01-activity.jpg" width="200" alt="Home: today's calls and texts, with a card to call back a missed call">
+<img src="design/store/02-timeline.jpg" width="200" alt="Priya Nair's timeline: a reminder, a private note and texts together">
+<img src="design/store/04-incoming.jpg" width="200" alt="Incoming call from Akash Mehta, with the last conversation shown above Answer">
+<img src="design/store/07-dark.jpg" width="200" alt="The timeline in dark mode">
+</p>
+
+<p align="center"><sub>Every name, number and message in these pictures is made up.</sub></p>
+
 ## What it does
 
 - Replaces the phone and SMS apps: calls, video calls, texts and photo messages.

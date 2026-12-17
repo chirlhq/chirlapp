@@ -157,13 +157,12 @@ Who: you, then dev.
 
 ## what still needs making
 
-| Item | Who | Spec |
+| Item | Who | Status |
 | --- | --- | --- |
 | App icon | done | `design/logo/chirl-icon-512.png`, 512×512 |
-| Feature graphic | dev | 1024×500 PNG or JPEG |
-| Phone screenshots | dev | 2 to 8, made-up data only |
-| Short description | dev | 80 characters at most |
-| Full description | dev | 4,000 characters at most |
+| Feature graphic | done | `design/store/feature-graphic.jpg`, 1024×500 |
+| Phone screenshots | done | 7 in `design/store/`, 1080×1920, made-up data |
+| Short and full description | done | in [STORE.md](STORE.md) |
 | Permission video | dev | see step 6 |
 | Support email | you | shown on the store page |
 
