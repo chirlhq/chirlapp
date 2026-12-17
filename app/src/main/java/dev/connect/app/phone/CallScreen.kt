@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -176,22 +177,8 @@ fun VoiceScreen(call: Call, revision: Int, minimize: () -> Unit) {
                             }
                     }
                 }
-                when {
-                    ringing -> Silence()
-                    link != null && remember(revision, call) { call.canAddVideo() } ->
-                        SpringIconButton(
-                            {
-                                camera {
-                                    if (it) link.start()
-                                    else link.notice = "Allow the camera to turn on video"
-                                }
-                            },
-                            enabled = status == Call.STATE_ACTIVE && !link.asking,
-                        ) {
-                            Icon(Icons.Outlined.Videocam, "Turn on video")
-                        }
-                }
-                SpringIconButton(minimize) { Icon(Icons.Outlined.KeyboardArrowDown, "Minimize") }
+                if (ringing) Silence()
+                TopButton(Icons.Outlined.KeyboardArrowDown, "Minimize", tap = minimize)
             }
             CallRegistry.other?.let { OtherCall(it) }
             if (link != null && !ringing) VideoRequest(link)
@@ -243,27 +230,44 @@ fun VoiceScreen(call: Call, revision: Int, minimize: () -> Unit) {
                 val tone = LocalCallTone.current!!
                 if (live)
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                        Arrangement.SpaceBetween,
-                        Alignment.Bottom,
+                        Modifier.fillMaxWidth().padding(start = 6.dp),
+                        Arrangement.spacedBy(12.dp),
+                        Alignment.CenterVertically,
                     ) {
-                        Capped {
-                            Text(
-                                title,
-                                fontSize = if (low) 30.sp else 42.sp,
-                                lineHeight = if (low) 34.sp else 46.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
+                        Column(Modifier.weight(1f)) {
+                            Capped {
+                                Text(
+                                    title,
+                                    fontSize = if (low) 30.sp else 44.sp,
+                                    lineHeight = if (low) 34.sp else 48.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                                if (line != null)
+                                    Text(
+                                        "On $line",
+                                        color = tone.soft,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                            }
                         }
-                        Capped {
-                            Text(
-                                line?.let { "on $it" }.orEmpty(),
-                                Modifier.padding(bottom = 6.dp),
-                                color = tone.soft,
-                                maxLines = 1,
-                            )
-                        }
+                        if (link != null && remember(revision, call) { call.canAddVideo() })
+                            WideAction(
+                                Icons.Outlined.Videocam,
+                                "Video",
+                                tone.button,
+                                tone.text,
+                                Modifier.semantics { contentDescription = "Turn on video" },
+                                58.dp,
+                                small = true,
+                                enabled = status == Call.STATE_ACTIVE && !link.asking,
+                            ) {
+                                camera {
+                                    if (it) link.start()
+                                    else link.notice = "Allow the camera to turn on video"
+                                }
+                            }
                     }
                 else
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -398,27 +402,39 @@ private fun CallCard(mine: Boolean, waiting: Boolean, content: @Composable Colum
     }
 }
 
+/** A filled circle, because a bare icon is lost in the corner of a tall screen. */
+@Composable
+private fun TopButton(icon: ImageVector, label: String, enabled: Boolean = true, tap: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val touches = remember { MutableInteractionSource() }
+    FilledIconButton(
+        tap,
+        Modifier.size(52.dp).squish(touches, .85f),
+        enabled,
+        colors = IconButtonDefaults.filledIconButtonColors(colors.raised, colors.onSurface),
+        interactionSource = touches,
+    ) {
+        Icon(icon, label, Modifier.size(28.dp))
+    }
+}
+
 // Android also allows this for the default phone app, which lint does not know.
 @android.annotation.SuppressLint("MissingPermission")
 @Composable
 private fun Silence() {
     val context = LocalContext.current
     var silent by remember { mutableStateOf(false) }
-    SpringIconButton(
-        {
-            try {
-                context.getSystemService(TelecomManager::class.java).silenceRinger()
-                silent = true
-            } catch (_: SecurityException) {
-                // Connect is no longer the phone app, so Android does not allow this.
-            }
-        },
-        enabled = !silent,
+    TopButton(
+        if (silent) Icons.Outlined.NotificationsOff else Icons.Outlined.Notifications,
+        if (silent) "Ringing silenced" else "Silence ringing",
+        !silent,
     ) {
-        Icon(
-            if (silent) Icons.Outlined.NotificationsOff else Icons.Outlined.Notifications,
-            if (silent) "Ringing silenced" else "Silence ringing",
-        )
+        try {
+            context.getSystemService(TelecomManager::class.java).silenceRinger()
+            silent = true
+        } catch (_: SecurityException) {
+            // Chirl is no longer the phone app, so Android does not allow this.
+        }
     }
 }
 
@@ -547,13 +563,14 @@ private fun WideAction(
     modifier: Modifier,
     height: Dp,
     small: Boolean = false,
+    enabled: Boolean = true,
     tap: () -> Unit,
 ) {
     val touches = remember { MutableInteractionSource() }
-    Surface(tap, modifier.squish(touches, .96f, HapticFeedbackType.VirtualKey), shape = CircleShape,
-        color = color, contentColor = content, interactionSource = touches) {
+    Surface(tap, modifier.squish(touches, .96f, HapticFeedbackType.VirtualKey), enabled, shape = CircleShape,
+        color = color, contentColor = if (enabled) content else content.copy(alpha = .5f), interactionSource = touches) {
         Row(
-            Modifier.heightIn(min = height).padding(horizontal = 12.dp),
+            Modifier.heightIn(min = height).padding(horizontal = if (small) 16.dp else 12.dp),
             Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             Alignment.CenterVertically,
         ) {

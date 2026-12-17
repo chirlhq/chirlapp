@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.CallMissed
@@ -22,15 +23,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import dev.connect.app.*
 import dev.connect.app.smart.findCode
@@ -59,8 +67,16 @@ internal sealed interface Moment {
 internal data class Story(val moments: List<Moment> = emptyList(), val spoke: Long = 0)
 
 /** Oldest first, with the newest note last, because it is what you wanted to remember. */
-internal fun story(events: List<Moment>, note: Moment.Memo?, spoke: Long, most: Int = 6) =
-    Story(folded(events.sortedByDescending { it.at }).take(most).reversed() + listOfNotNull(note), spoke)
+internal fun story(events: List<Moment>, note: Moment.Memo?, spoke: Long, most: Int = 3) =
+    Story(latest(folded(events.sortedByDescending { it.at }), most).reversed() + listOfNotNull(note), spoke)
+
+/** The newest few. Many short calls must not push out the last thing that was written. */
+private fun latest(newest: List<Moment>, most: Int): List<Moment> {
+    val shown = newest.take(most)
+    if (shown.any { it is Moment.Text }) return shown
+    val text = newest.firstOrNull { it is Moment.Text } ?: return shown
+    return shown.dropLast(1) + text
+}
 
 /** Several missed calls in a row become one line, with the time of the newest. */
 private fun folded(newest: List<Moment>): List<Moment> {
@@ -224,78 +240,112 @@ internal fun rememberUnlocked(): Boolean {
 @Composable
 internal fun StoryList(story: Story, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    val lines =
-        remember(story) {
-            val zone = ZoneId.systemDefault()
-            fun date(m: Moment) = Instant.ofEpochMilli(m.at).atZone(zone).toLocalDate()
-            buildList<Pair<LocalDate?, Moment>> {
-                story.moments.forEachIndexed { i, m ->
-                    val before = story.moments.getOrNull(i - 1)
-                    val fresh = m !is Moment.Memo && (before == null || date(before) != date(m))
-                    add((if (fresh) date(m) else null) to m)
-                }
-            }
-        }
+    val words = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 24.sp)
+    @Composable
+    fun When(at: Long, modifier: Modifier = Modifier) =
+        Text(
+            day(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()) + ", " + localTime(at),
+            modifier,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     // The newest line stays next to the call, and older ones scroll away above it.
+    val list = rememberLazyListState()
     LazyColumn(
-        modifier,
-        reverseLayout = true,
-        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
-        contentPadding = PaddingValues(vertical = 12.dp),
-    ) {
-        items(lines.reversed()) { (date, moment) ->
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (date != null)
-                    Text(
-                        day(date),
-                        Modifier.padding(top = 4.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
+        modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                // Lines that continue above fade out, so none looks cut in half.
+                if (list.canScrollForward)
+                    drawRect(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to Color.Black,
+                            endY = minOf(56.dp.toPx(), size.height / 3),
+                        ),
+                        blendMode = BlendMode.DstIn,
                     )
-                when (moment) {
-                    is Moment.Text ->
+            },
+        state = list,
+        reverseLayout = true,
+        verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 18.dp),
+    ) {
+        items(story.moments.reversed()) { moment ->
+            when (moment) {
+                is Moment.Text ->
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        Arrangement.spacedBy(6.dp),
+                        if (moment.mine) Alignment.End else Alignment.Start,
+                    ) {
                         Text(
                             moment.body,
-                            Modifier.align(if (moment.mine) Alignment.End else Alignment.Start)
-                                .widthIn(max = 280.dp)
+                            Modifier.widthIn(max = 300.dp)
                                 .background(
                                     if (moment.mine) colors.secondaryContainer else colors.raised,
-                                    if (moment.mine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
-                                    else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp),
+                                    if (moment.mine) RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp)
+                                    else RoundedCornerShape(24.dp, 24.dp, 24.dp, 6.dp),
                                 )
-                                .padding(horizontal = 16.dp, vertical = 11.dp),
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
                             color = if (moment.mine) colors.onSecondaryContainer else colors.onSurface,
-                            maxLines = 4,
+                            style = words,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    is Moment.Talk ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        When(moment.at, Modifier.padding(horizontal = 6.dp))
+                    }
+                is Moment.Talk ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        Arrangement.spacedBy(14.dp),
+                        Alignment.CenterVertically,
+                    ) {
+                        val tint = if (moment.missed) colors.error else colors.primary
+                        Box(
+                            Modifier.size(48.dp)
+                                .background(tint.copy(alpha = .12f), RoundedCornerShape(18.dp)),
+                            Alignment.Center,
                         ) {
-                            val tint = if (moment.missed) colors.error else colors.onSurfaceVariant
                             Icon(
                                 if (moment.missed) Icons.AutoMirrored.Outlined.CallMissed
                                 else Icons.Outlined.Phone,
                                 null,
-                                Modifier.size(20.dp),
+                                Modifier.size(24.dp),
                                 tint,
                             )
-                            Text(moment.words, color = if (moment.missed) colors.error else colors.onSurface)
                         }
-                    is Moment.Memo -> {
-                        val light = colors.background.luminance() > .5f
-                        val ink = if (light) Color(0xFF3B2E05) else Color(0xFFFFE9A8)
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(if (light) Color(0xFFFFF0C2) else Color(0xFF3F3614))
-                                .padding(horizontal = 16.dp, vertical = 13.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(Icons.Outlined.Edit, "Your note", Modifier.size(20.dp), ink)
-                            Text(moment.body, color = ink, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                moment.words,
+                                color = if (moment.missed) colors.error else colors.onSurface,
+                                style = words,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            When(moment.at)
                         }
+                    }
+                is Moment.Memo -> {
+                    val light = colors.background.luminance() > .5f
+                    val ink = if (light) Color(0xFF3B2E05) else Color(0xFFFFE9A8)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(if (light) Color(0xFFFFF0C2) else Color(0xFF3F3614))
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Icon(Icons.Outlined.Edit, "Your note", Modifier.size(24.dp), ink)
+                        Text(
+                            moment.body,
+                            color = ink,
+                            style = words,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -317,7 +367,7 @@ internal fun CallNote(person: Person, saved: () -> Unit) {
         contentColor = colors.onSurfaceVariant,
     ) {
         Row(
-            Modifier.heightIn(min = 54.dp).padding(horizontal = 20.dp),
+            Modifier.heightIn(min = 60.dp).padding(horizontal = 20.dp),
             Arrangement.spacedBy(12.dp),
             Alignment.CenterVertically,
         ) {

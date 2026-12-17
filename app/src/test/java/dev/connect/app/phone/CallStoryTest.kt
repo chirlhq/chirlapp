@@ -19,7 +19,13 @@ class CallStoryTest {
 
     @Test
     fun onlyTheLatestAreKept() =
-        assertEquals((5L..10L).map(::text), story((1L..10L).map(::text), null, 0).moments)
+        assertEquals((8L..10L).map(::text), story((1L..10L).map(::text), null, 0).moments)
+
+    @Test
+    fun theLastTextStaysWhenManyCallsFollowedIt() {
+        val calls = (5L..9L).map { Moment.Talk("You talked for a minute", false, it) }
+        assertEquals(listOf(text(2), calls[3], calls[4]), story(calls + text(1) + text(2), null, 0).moments)
+    }
 
     @Test
     fun missedCallsInARowAreOneLine() {
