@@ -1,8 +1,31 @@
-# Chirl for Android
+<p align="center"><img src="design/logo/chirl-icon-512.png" width="112" alt="Chirl icon"></p>
 
-Open this directory as the Android Studio project. It contains a single Kotlin/Compose application. The app is called Chirl. Its package is `app.chirl`. Version 0.9.15; 1.0.0 is kept for the full release. See [the product spec](../spec.md) and [screen references](../screenshots/index.html).
+# Chirl
 
-## Run
+Chirl is an Android phone, messages and contacts app that keeps one history per person: calls, texts, notes and reminders side by side.
+
+It is in development (version 0.9.15) and not yet in the Play Store.
+
+## What it does
+
+- Replaces the phone and SMS apps: calls, video calls, texts and photo messages.
+- One timeline per person, with private notes and reminders.
+- Finance texts, one-time codes and spam kept apart from conversations.
+- Encrypted backup to a file you choose.
+
+## Privacy
+
+Chirl has no Internet permission. Everything stays on the phone: no account, no contact uploads, no ads, no tracking.
+
+## License
+
+[GPL-3.0](LICENSE). You may use, change and share Chirl, and changes you share must stay under the same license.
+
+## Development
+
+This folder is the Android Studio project: one Kotlin/Compose app, package `app.chirl`. Version 1.0.0 is kept for the full release.
+
+### Run
 
 Use JDK 21 and the Android 37.0 SDK with build tools 36.0.0. The app supports Android 10 (API 29) and newer. Compose stays on BOM 2026.09.00 because later releases need SDK 37.1. Set ANDROID_HOME or use Android Studio's local.properties. The Gradle wrapper is included.
 
@@ -25,7 +48,7 @@ Spring settings live in `Motion.kt`. Lower the first `spring` value for more bou
 
 The drawings are made in `design/hairline`, one `.js` file each. Open a `hairline-*.html` page to see one move. After an edit, run `look.sh` (it needs the hairline-create skill, Node and Chrome), then `node design/hairline/export.mjs`, which rewrites `art/ArtPaths.kt`. The launcher icon is separate: edit `ic_launcher_foreground.xml` and `ic_launcher_monochrome.xml` by hand. Screens show them with `EmptyState` in `art/EmptyState.kt`.
 
-## Milestone status
+### Milestone status
 
 | Task | Implementation |
 |---|---|
@@ -36,7 +59,7 @@ The drawings are made in `design/hairline`, one `.js` file each. Open a `hairlin
 | A05 | Authenticated AES-GCM encrypted app files under noBackupFilesDir, non-exportable Android Keystore keys, no Internet permission. No cloud sync or analytics. |
 | A06 | Outlined forms, validation, avatar, keyboard actions, discard confirmation, pinned action tray, SIM selector and reusable actions. |
 
-## M1 preview scope
+### M1 preview scope
 
 - Contacts: favourites, several numbers with a main one, photos, ringtone and SIM per person, block, mute, share, import and export of .vcf files, duplicate finder and merge. Phone contacts are edited in the phone’s own editor. Local entries stay in Chirl.
 - Activity shows at most one suggestion: a missed call, then an unanswered text, then a bill due soon. A dial attempt nobody answered does not clear it. The notification centre lists calls and updates, and dismissing one never touches the call or text.
@@ -45,7 +68,7 @@ The drawings are made in `design/hairline`, one `.js` file each. Open a `hairlin
 - The call screen shows the saved name, silences ringing, sends a reply when declining, and switches between two calls. While the phone is at the ear a proximity lock turns the screen off. The emulator only has a speaker, so this needs a real phone.
 - Until Chirl is the SMS app, Messages saves encrypted text drafts and the system SMS app sends them. Video opens WhatsApp for the user to initiate the call.
 
-## Texts and photo messages
+### Texts and photo messages
 
 | Task | Implementation |
 |---|---|
@@ -66,7 +89,7 @@ The drawings are made in `design/hairline`, one `.js` file each. Open a `hairlin
 - `MmsGatewayTest` needs `python3 tools/fake_mmsc.py` running on the computer, and MMS enabled on the emulator: `adb root`, then `adb shell cmd phone cc set-value enabledMMS true`. Also set `mmsc` of the active row in the emulator's `carriers` table to `http://10.0.2.2:8099/mmsc`, or receipts go to the real carrier address. Undo with `cmd phone cc clear-values` and `adb unroot`.
 - Checked on 16 December 2026 on an Android 15 emulator: all 30 device tests pass, with a stand-in carrier server for photos. The optimised build was also used by hand to send emoji and a photo. Later the same day, 9 more tests for Trash passed, including a stop at each step of deleting and restoring. The photo transfer tests were not repeated after that change. 10,000 texts load in about 125 ms. Two SIMs, real carriers, Android handing a real photo notice to Chirl, declining a call with a text and Android 10 have not been checked.
 
-## M2 progress
+### M2 progress
 
 | Task | Implementation |
 |---|---|
@@ -79,7 +102,7 @@ The drawings are made in `design/hairline`, one `.js` file each. Open a `hairlin
 - Checked on 16 December 2026 with a OnePlus CPH2707 on Android 16: all 5 reminder device tests pass, including delivery by a real system alarm. Restart, time zone change, denied alarm access, long idle periods, the lock screen itself and Android 10 still need a device check.
 - `connectedDebugAndroidTest` uninstalls Chirl and erases its data when it finishes. On a phone in use, install both APKs with `adb install -r` and run the reminder class with `adb shell am instrument`.
 
-## Video, finance, backup and recording
+### Video, finance, backup and recording
 
 | Task | Implementation |
 |---|---|
@@ -96,7 +119,7 @@ The drawings are made in `design/hairline`, one `.js` file each. Open a `hairlin
 - Checked on 17 December 2026 on an Android 15 emulator, by hand and with 38 device tests: the features above, dark theme, 160% text, 200% text on a 320 dp wide screen, a first run with all access refused, access removed later, restoring into an empty app, reminders after a restart and a time zone change, and spoken names on the controls of 16 screens.
 - **Not checked, and needed before 1.0.0:** real calls and carriers, carrier video, real photo messages, two real SIMs, Bluetooth and headsets, the ear sensor, recording on a phone that allows it, real speech recognition, TalkBack by ear, and Android 10.
 
-## Navigation and access checks
+### Navigation and access checks
 
 - Open `chirl://open/` followed by activity, calls, messages, contacts, contacts/new, settings, setup, notifications, reminders or privacy. Links navigate only. Unknown paths are ignored.
 - Deny access and continue. Verify that all four tabs work and Contacts allows an offline save. Enable device contacts from Settings → Default apps & access, then revoke it in Android Settings. Provider rows should disappear and local entries should remain.
@@ -105,6 +128,6 @@ The drawings are made in `design/hairline`, one `.js` file each. Open a `hairlin
 
 No call, SMS or notification samples are inserted into live data. The sample activity feed is a Compose preview. The role prompts and system UI in the reference images are illustrative.
 
-## Structure
+### Structure
 
 `ConnectModel` only connects screens to the parts in `model/`: `History` (people, calls, messages), `Outbox` (sending), `Drafts`, `TrashBin`, `Profile` (settings, notes, contacts) and `ProviderChanges` (what changed on the phone). `AppGraph` holds the parts that must outlive a screen. The first five have plain JVM tests with fakes.
