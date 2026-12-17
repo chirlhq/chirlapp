@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="36 36 144 144">
+  <!-- Chirl app icon: the visible centre of the adaptive icon (res/drawable/ic_launcher_foreground.xml). -->
+  <rect x="36" y="36" width="144" height="144" fill="#006B4D"/>
+  <g transform="translate(60 63) translate(48 46) rotate(-4) translate(-48 -46)">
+    <path fill="#FFFEF8" fill-rule="evenodd" d="M14,65C10,58,8,51,9,43 10,21,27,6,49,6 68,6,82,16,86,32 87,34,94,36,97,38 99,39,99,41,97,42 94,44,87,46,86,48 82,70,64,84,44,83 38,83,33,82,29,81 26,80,16,85,10,86 7,87,6,85,7,82 9,76,15,67,14,65Z M60.5,30a5.5,5.5 0,1 0,11 0a5.5,5.5 0,1 0,-11 0Z M21,54C28,58,39,55,47,47 54,40,62,43,61,51 60,63,42,73,28,66 24,64,21,59,21,54Z"/>
+  </g>
+</svg>
