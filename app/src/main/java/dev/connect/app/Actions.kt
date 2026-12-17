@@ -92,7 +92,7 @@ fun ColumnScope.ListWithAction(
     side: Dp = 0.dp,
     /** A quieter action beside it. */
     also: @Composable () -> Unit = {},
-    list: @Composable (PaddingValues) -> Unit,
+    list: @Composable BoxScope.(PaddingValues) -> Unit,
 ) {
     val still = LocalReducedMotion.current
     Box(Modifier.weight(1f).fillMaxWidth()) {

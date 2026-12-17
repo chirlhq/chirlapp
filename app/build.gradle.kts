@@ -11,8 +11,8 @@ android {
         applicationId = "dev.connect.app"
         minSdk = 29
         targetSdk = 37
-        versionCode = 19
-        versionName = "0.9.4"
+        versionCode = 20
+        versionName = "0.9.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {

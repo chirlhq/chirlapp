@@ -374,7 +374,10 @@ internal fun VideoScreen(
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         Notice(link)
-                        Row(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             val audio = CallRegistry.audio ?: service?.callAudioState
                             val muted = audio?.isMuted == true
                             Control(
@@ -405,14 +408,7 @@ internal fun VideoScreen(
                                 link.voiceOnly()
                             }
                         }
-                        RoundAction(
-                            Icons.Outlined.CallEnd,
-                            "End call",
-                            colors.error,
-                            colors.onError,
-                        ) {
-                            call.disconnect()
-                        }
+                        EndCall(call)
                     }
                 }
             }

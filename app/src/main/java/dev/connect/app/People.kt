@@ -118,8 +118,19 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
             Icons.Outlined.PersonAdd,
             { go(Screen(Page.AddContact)) },
         ) { room ->
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
-            if (state.grants[Access.Contacts] != Grant.Ready)
+        val list = rememberLazyListState()
+        // Worth its space only when the list is longer than a few screens.
+        val strip = query.isBlank() && groups.size > 4 && matches.size > 20
+        val notice = state.grants[Access.Contacts] != Grant.Ready
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            list,
+            PaddingValues(
+                end = if (strip) 12.dp else 0.dp,
+                bottom = room.calculateBottomPadding(),
+            ),
+        ) {
+            if (notice)
                 item {
                     TextButton({ go(Screen(Page.Setup)) }) {
                         Icon(Icons.Outlined.PeopleOutline, null)
@@ -164,6 +175,19 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
                 }
             }
         }
+        if (strip)
+            LetterStrip(
+                groups.map { it.first },
+                remember(groups, notice) {
+                    groups.runningFold(if (notice) 1 else 0) { at, group ->
+                        at + 1 + group.second.size
+                    }
+                },
+                list,
+                Modifier.align(Alignment.TopEnd)
+                    .offset(x = 16.dp)
+                    .padding(top = 8.dp, bottom = room.calculateBottomPadding()),
+            )
         }
     }
 }

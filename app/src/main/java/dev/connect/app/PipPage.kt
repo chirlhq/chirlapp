@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -58,30 +59,40 @@ fun PipFace(modifier: Modifier = Modifier, pose: Pose = Pose.Idle) {
         drawCircle(Color(0xff69ad68), .085f * w, at(.41f, .15f + droop))
         drawCircle(ink, w * .398f, at(.5f, .59f))
         drawCircle(Color(0xffffd968), w * .36f, at(.5f, .59f))
-        listOf(.36f, .64f).forEach { x ->
-            fun lid(start: Float) =
-                drawArc(
-                    ink,
-                    start,
-                    180f,
-                    false,
-                    at(x - .055f, .49f),
-                    Size(.11f * w, .09f * w),
-                    style = Stroke(w * .03f, cap = StrokeCap.Round),
-                )
-            when (pose) {
-                Pose.Idle -> drawCircle(ink, .043f * w, at(x, .54f))
-                Pose.Attentive -> {
-                    drawCircle(ink, .055f * w, at(x, .53f))
-                    drawCircle(Color.White, .018f * w, at(x + .02f, .51f))
-                }
-                Pose.Quiet ->
-                    drawLine(ink, at(x - .05f, .54f), at(x + .05f, .54f), w * .03f, StrokeCap.Round)
-                Pose.Sleeping -> lid(0f)
-                Pose.Done -> lid(180f)
-            }
-        }
+        listOf(.36f, .64f).forEach { pipEye(pose, at(it, .54f), w) }
         drawCircle(Color(0xffdd7a26), .065f * w, at(.5f, .67f))
+    }
+}
+
+/** One eye of Pip, for a drawing [w] wide. */
+internal fun DrawScope.pipEye(pose: Pose, at: Offset, w: Float) {
+    val ink = Color(0xff193c30)
+    fun lid(start: Float) =
+        drawArc(
+            ink,
+            start,
+            180f,
+            false,
+            at - Offset(.055f * w, .05f * w),
+            Size(.11f * w, .09f * w),
+            style = Stroke(w * .03f, cap = StrokeCap.Round),
+        )
+    when (pose) {
+        Pose.Idle -> drawCircle(ink, .043f * w, at)
+        Pose.Attentive -> {
+            drawCircle(ink, .055f * w, at - Offset(0f, .01f * w))
+            drawCircle(Color.White, .018f * w, at + Offset(.02f * w, -.03f * w))
+        }
+        Pose.Quiet ->
+            drawLine(
+                ink,
+                at - Offset(.05f * w, 0f),
+                at + Offset(.05f * w, 0f),
+                w * .03f,
+                StrokeCap.Round,
+            )
+        Pose.Sleeping -> lid(0f)
+        Pose.Done -> lid(180f)
     }
 }
 

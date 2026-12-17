@@ -26,9 +26,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.connect.app.recording.CallRecorder
@@ -121,43 +125,65 @@ fun VoiceScreen(call: Call, revision: Int, showPip: Boolean, minimize: () -> Uni
                 }
             }
         }
-    // On a short screen the open keypad needs the space of the less urgent parts.
-    val tight =
-        keys && !ringing && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 720
-    Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+    val wide = screen.screenHeightDp < 480
+    // The open keypad needs the space of the less urgent parts, unless the screen is very tall.
+    val tight = keys && !ringing && screen.screenHeightDp < 860
+    // Very little height for the text size. The name then shares the top line with the timer.
+    val low = !wide && screen.screenHeightDp / androidx.compose.ui.platform.LocalDensity.current.fontScale < 520
+    val bare = keys && !ringing && low
+    val live = status == Call.STATE_ACTIVE || status == Call.STATE_HOLDING
+    val camera = rememberCamera()
+    val who: @Composable (Modifier) -> Unit = { modifier ->
         Column(
-            Modifier.fillMaxSize()
-                .background(
-                    Brush.verticalGradient(listOf(colors.primaryContainer, colors.background))
-                )
-                .safeDrawingPadding()
-                .padding(horizontal = 20.dp),
+            modifier.padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 SpringIconButton(minimize) { Icon(Icons.Outlined.KeyboardArrowDown, "Minimize") }
-                Text(
-                    listOfNotNull(title, line).joinToString(" / "),
-                    Modifier.weight(1f).semantics {
-                        // The timer would otherwise be read out every second.
-                        if (status != Call.STATE_ACTIVE) liveRegion = LiveRegionMode.Polite
-                    },
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.primary,
-                )
-                if (ringing) Silence() else Spacer(Modifier.width(48.dp))
+                Box(Modifier.weight(1f)) {
+                    Capped {
+                        Text(
+                            listOfNotNull(title, if (bare) name else line).joinToString(" / "),
+                            Modifier.fillMaxWidth().semantics {
+                                // The timer would otherwise be read out every second.
+                                if (status != Call.STATE_ACTIVE) liveRegion = LiveRegionMode.Polite
+                            },
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.primary,
+                        )
+                    }
+                }
+                when {
+                    ringing -> Silence()
+                    link != null && remember(revision, call) { call.canAddVideo() } ->
+                        SpringIconButton(
+                            {
+                                camera {
+                                    if (it) link.start()
+                                    else link.notice = "Allow the camera to turn on video"
+                                }
+                            },
+                            enabled = status == Call.STATE_ACTIVE && !link.asking,
+                        ) {
+                            Icon(Icons.Outlined.Videocam, "Turn on video")
+                        }
+                    else -> Spacer(Modifier.width(48.dp))
+                }
             }
             CallRegistry.other?.let { OtherCall(it) }
             if (link != null && !ringing) VideoRequest(link)
-            Spacer(Modifier.height(if (tight) 0.dp else 20.dp))
-            Text(
+            Spacer(Modifier.height(if (tight || wide || low) 0.dp else 20.dp))
+            if (!bare) Text(
                 name,
                 style = MaterialTheme.typography.displaySmall,
                 fontSize = if (name.length > 16) 28.sp else 36.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
-                maxLines = if (tight) 1 else 2,
+                maxLines = if (tight || wide || low) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!tight && name != call.number() && call.number().isNotBlank())
@@ -168,9 +194,16 @@ fun VoiceScreen(call: Call, revision: Int, showPip: Boolean, minimize: () -> Uni
                     color = colors.onSurfaceVariant,
                 )
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-                val size = minOf(maxHeight * .62f, 190.dp)
-                val key = ((maxHeight - 76.dp) / 4).coerceIn(40.dp, 58.dp)
+                val most = minOf(maxHeight * .58f, if (live) 116.dp else 140.dp)
+                val key = ((maxHeight - 76.dp) / 4).coerceIn(36.dp, 58.dp)
                 val still = LocalReducedMotion.current
+                // Settles to a smaller picture once people are talking.
+                val size by
+                    animateDpAsState(
+                        most,
+                        if (still) snap() else spring(.85f, 220f),
+                        label = "picture",
+                    )
                 AnimatedContent(
                     keys && !ringing,
                     transitionSpec = {
@@ -182,30 +215,108 @@ fun VoiceScreen(call: Call, revision: Int, showPip: Boolean, minimize: () -> Uni
                     contentAlignment = Alignment.Center,
                     label = "call centre",
                 ) { open ->
-                    if (open) InCallKeys(call, key)
-                    else
+                    if (open)
+                        Box(Modifier.verticalScroll(rememberScrollState())) { InCallKeys(call, key) }
+                    // Smaller than this it would be a dot, and the name already says who it is.
+                    else if (most > 48.dp)
                         Box(Modifier.fillMaxSize(), Alignment.Center) {
-                            CallerCircle(
+                            Caller(
                                 person,
                                 size,
-                                waiting = status != Call.STATE_ACTIVE && status != Call.STATE_HOLDING,
-                                showPip,
+                                waiting = !live,
+                                pose =
+                                    when {
+                                        ringing -> Pose.Attentive
+                                        status == Call.STATE_HOLDING -> Pose.Sleeping
+                                        CallRegistry.audio?.isMuted == true -> Pose.Quiet
+                                        else -> Pose.Idle
+                                    }.takeIf { showPip },
                             )
                         }
                 }
             }
-            if (ringing) Incoming(call) { replies = true }
-            else {
-                link?.let { Notice(it) }
-                RecordingBar(call)
-                if (consent && status == Call.STATE_ACTIVE) {
-                    Consent({ consent = false }) { CallRecorder.start(context, call) }
-                    RoundAction(Icons.Outlined.CallEnd, "End call", colors.error, colors.onError) {
-                        call.disconnect()
-                    }
-                } else Live(call, status, keys, tight, { keys = !keys }, service) { consent = true }
+        }
+    }
+    val controls: @Composable () -> Unit = {
+        if (ringing) Incoming(call) { replies = true }
+        else {
+            link?.let { Notice(it) }
+            RecordingBar(call)
+            if (consent && status == Call.STATE_ACTIVE) {
+                Consent({ consent = false }) { CallRecorder.start(context, call) }
+                EndCall(call)
+            } else Live(call, status, keys, tight, { keys = !keys }, service) { consent = true }
+        }
+    }
+    Surface(
+        Modifier.fillMaxSize(),
+        color = lerp(colors.background, colors.primaryContainer, .7f),
+        contentColor = colors.onBackground,
+    ) {
+        val edges = WindowInsets.safeDrawing
+        if (wide)
+            Row {
+                who(
+                    Modifier.weight(1f)
+                        .fillMaxHeight()
+                        .windowInsetsPadding(
+                            edges.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
+                        )
+                )
+                CallPanel(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    RoundedCornerShape(topStart = 32.dp, bottomStart = 32.dp),
+                    edges.only(WindowInsetsSides.Vertical + WindowInsetsSides.End),
+                    low,
+                    controls,
+                )
             }
-            Spacer(Modifier.height(20.dp))
+        else
+            Column {
+                who(
+                    Modifier.weight(1f)
+                        .windowInsetsPadding(
+                            edges.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                        )
+                )
+                CallPanel(
+                    Modifier.fillMaxWidth(),
+                    RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+                    edges.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                    low,
+                    controls,
+                )
+            }
+    }
+}
+
+/** Everything that can be pressed during a call, apart from the person above it. */
+@Composable
+internal fun CallPanel(
+    modifier: Modifier,
+    shape: Shape,
+    insets: WindowInsets,
+    low: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier,
+        shape = shape,
+        color =
+            if (colors.background.luminance() > .5f) colors.surfaceContainerLowest
+            else colors.background,
+        contentColor = colors.onBackground,
+    ) {
+        Column(
+            Modifier.windowInsetsPadding(insets)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(top = if (low) 16.dp else 24.dp, bottom = if (low) 12.dp else 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (low) 12.dp else 20.dp, Alignment.CenterVertically),
+        ) {
+            content()
         }
     }
 }
@@ -273,40 +384,53 @@ private fun OtherCall(other: Call) {
     }
 }
 
-/** Slow rings while waiting for an answer. They stop once people are talking. */
+/** Pebble rings spread slowly while waiting for an answer. They stop once people are talking. */
 @Composable
-private fun CallerCircle(
-    person: Person?,
-    size: androidx.compose.ui.unit.Dp,
-    waiting: Boolean,
-    showPip: Boolean,
-) {
-    val ring = MaterialTheme.colorScheme.primary
+private fun Caller(person: Person?, size: Dp, waiting: Boolean, pose: Pose?) {
+    val colors = MaterialTheme.colorScheme
     Box(contentAlignment = Alignment.Center) {
-        if (waiting && !LocalReducedMotion.current) {
-            val pulse by
-                rememberInfiniteTransition(label = "waiting")
-                    .animateFloat(
-                        0f,
-                        1f,
-                        infiniteRepeatable(tween(3_200, easing = LinearEasing)),
-                        label = "rings",
-                    )
-            Canvas(Modifier.size(size * 1.55f)) {
-                for (offset in listOf(0f, .5f)) {
-                    val at = (pulse + offset) % 1f
-                    drawCircle(
-                        ring,
-                        size.toPx() / 2 * (1f + .5f * at),
-                        alpha = .28f * (1f - at) * minOf(1f, at * 6),
-                        style = Stroke(2.dp.toPx()),
-                    )
+        if (waiting) {
+            val pulse =
+                if (LocalReducedMotion.current) remember { mutableFloatStateOf(.35f) }
+                else
+                    rememberInfiniteTransition(label = "waiting")
+                        .animateFloat(
+                            0f,
+                            1f,
+                            infiniteRepeatable(tween(4_000, easing = LinearEasing)),
+                            label = "rings",
+                        )
+            Canvas(Modifier.size(size)) {
+                val ring = Pebble.path(this.size)
+                for ((offset, turn) in listOf(0f to 40f, .5f to -40f)) {
+                    val at = (pulse.value + offset) % 1f
+                    val grown = 1.06f + .5f * at
+                    rotate(turn * at) {
+                        scale(grown) {
+                            drawPath(
+                                ring,
+                                colors.primary,
+                                alpha = .4f * (1f - at) * minOf(1f, at * 6),
+                                style = Stroke(1.5.dp.toPx() / grown),
+                            )
+                        }
+                    }
                 }
             }
         }
         Box(Modifier.size(size)) {
-            Face(person, size)
-            if (showPip) PipFace(Modifier.align(Alignment.BottomEnd).size(size * .34f))
+            Box(
+                Modifier.fillMaxSize().background(colors.raised, Pebble).padding(size * .045f)
+            ) {
+                Face(person, size * .91f, shape = Pebble)
+            }
+            if (pose != null)
+                PipOnCall(
+                    pose,
+                    Modifier.align(Alignment.BottomEnd)
+                        .offset(size * .2f, size * .12f)
+                        .size(size * .5f, size * .56f),
+                )
         }
     }
 }
@@ -336,30 +460,52 @@ private fun Incoming(call: Call, reply: () -> Unit) {
     val camera = rememberCamera()
     val colors = MaterialTheme.colorScheme
     if (call.details.can(Call.Details.CAPABILITY_RESPOND_VIA_TEXT))
-        Surface(
-            reply,
-            Modifier.padding(bottom = 20.dp),
-            shape = CircleShape,
-            color = colors.raised,
+        WideAction(
+            Icons.Outlined.ChatBubbleOutline,
+            "Reply with text",
+            colors.primaryContainer,
+            colors.onPrimaryContainer,
+            Modifier.fillMaxWidth(),
+            52.dp,
+            tap = reply,
+        )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        val big = Modifier.weight(1f)
+        WideAction(
+            Icons.Outlined.CallEnd,
+            "Decline",
+            colors.error,
+            colors.onError,
+            big,
+            80.dp,
+            stacked = true,
         ) {
-            Row(
-                Modifier.padding(horizontal = 16.dp).heightIn(min = 40.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(20.dp))
-                Text("Reply with text", style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        RoundAction(Icons.Outlined.CallEnd, "Decline", colors.error, colors.onError) {
             if (call.state == Call.STATE_RINGING) call.reject(false, null)
         }
-        if (call.video) {
-            RoundAction(Icons.Outlined.Phone, "Voice only", colors.raised, colors.onSurface) {
+        if (call.video)
+            WideAction(
+                Icons.Outlined.Phone,
+                "Voice only",
+                colors.primaryContainer,
+                colors.onPrimaryContainer,
+                big,
+                80.dp,
+                stacked = true,
+            ) {
                 if (call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
             }
-            RoundAction(Icons.Outlined.Videocam, "Answer", colors.primary, colors.onPrimary) {
+        WideAction(
+            if (call.video) Icons.Outlined.Videocam else Icons.Outlined.Phone,
+            "Answer",
+            colors.primary,
+            colors.onPrimary,
+            big,
+            80.dp,
+            stacked = true,
+        ) {
+            if (!call.video) {
+                if (call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
+            } else
                 // Without the camera they can still be seen, and only our picture is missing.
                 camera { allowed ->
                     if (call.state == Call.STATE_RINGING)
@@ -367,35 +513,64 @@ private fun Incoming(call: Call, reply: () -> Unit) {
                             if (allowed) call.details.videoState else VideoProfile.STATE_RX_ENABLED
                         )
                 }
-            }
-        } else
-            RoundAction(Icons.Outlined.Phone, "Answer", colors.primary, colors.onPrimary) {
-                if (call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
-            }
+        }
     }
 }
 
 @Composable
-internal fun RoundAction(
+internal fun EndCall(call: Call) {
+    val colors = MaterialTheme.colorScheme
+    WideAction(
+        Icons.Outlined.CallEnd,
+        "End call",
+        colors.error,
+        colors.onError,
+        Modifier.fillMaxWidth(),
+        64.dp,
+    ) {
+        call.disconnect()
+    }
+}
+
+/** A button wide enough to hit without looking. */
+@Composable
+private fun WideAction(
     icon: ImageVector,
     label: String,
     color: Color,
     content: Color,
+    modifier: Modifier,
+    height: Dp,
+    stacked: Boolean = false,
     tap: () -> Unit,
 ) {
     val touches = remember { MutableInteractionSource() }
-    Column(
-        Modifier.clickable(touches, null, role = Role.Button, onClick = tap),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    Surface(
+        tap,
+        modifier.squish(touches, .96f),
+        shape = RoundedCornerShape(if (stacked) 32.dp else 28.dp),
+        color = color,
+        contentColor = content,
+        interactionSource = touches,
     ) {
-        Box(
-            Modifier.size(64.dp).squish(touches, .88f).background(color, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, null, Modifier.size(26.dp), tint = content)
-        }
-        Text(label, style = MaterialTheme.typography.labelMedium)
+        if (stacked)
+            Column(
+                Modifier.heightIn(min = height).padding(vertical = 8.dp),
+                Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                Alignment.CenterHorizontally,
+            ) {
+                Icon(icon, null, Modifier.size(28.dp))
+                Capped { Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
+            }
+        else
+            Row(
+                Modifier.heightIn(min = height).padding(horizontal = 16.dp),
+                Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                Alignment.CenterVertically,
+            ) {
+                Icon(icon, null, Modifier.size(24.dp))
+                Text(label, maxLines = 1, style = MaterialTheme.typography.titleMedium)
+            }
     }
 }
 
@@ -420,7 +595,6 @@ private fun RecordingBar(call: Call) {
             }
         }
         Row(
-            Modifier.padding(bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -440,7 +614,7 @@ private fun RecordingBar(call: Call) {
     }
     Text(
         notice,
-        Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         style = MaterialTheme.typography.bodyMedium,
     )
 }
@@ -457,7 +631,6 @@ private fun Live(
 ) {
     CallRegistry.revision
     val context = LocalContext.current
-    val camera = rememberCamera()
     val colors = MaterialTheme.colorScheme
     if (status == Call.STATE_SELECT_PHONE_ACCOUNT)
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -476,48 +649,54 @@ private fun Live(
         val audio = CallRegistry.audio ?: service?.callAudioState
         val muted = audio?.isMuted == true
         val held = status == Call.STATE_HOLDING
-        Row(Modifier.fillMaxWidth()) {
-            Control("Mute", if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, muted) {
-                service?.setMuted(!muted)
-            }
-            Control("Keypad", Icons.Outlined.Dialpad, keys, tap = toggleKeys)
-            AudioControl(service)
-        }
-        if (tight) Spacer(Modifier.height(16.dp))
-        else Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 24.dp)) {
-            Control(
-                "Hold",
-                Icons.Outlined.Pause,
-                held,
-                enabled = call.details.can(Call.Details.CAPABILITY_HOLD),
-            ) {
-                if (held) call.unhold() else call.hold()
-            }
-            Control(
-                "Message",
-                Icons.Outlined.ChatBubbleOutline,
-                false,
-                toggles = false,
-                enabled = call.number().isNotBlank(),
-            ) {
-                openChat(context, call.number())
-            }
-            // A phone line holds two calls, so joining them takes the place of adding one.
-            if (CallRegistry.canMerge)
-                Control("Merge", Icons.AutoMirrored.Outlined.CallMerge, false, toggles = false) {
-                    CallRegistry.merge()
+        val cells = buildList<@Composable RowScope.() -> Unit> {
+            add {
+                Control("Mute", if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, muted) {
+                    service?.setMuted(!muted)
                 }
-            else
+            }
+            add { Control("Keypad", Icons.Outlined.Dialpad, keys, tap = toggleKeys) }
+            add { AudioControl(service) }
+            if (tight) return@buildList
+            add {
                 Control(
-                    "Add call",
-                    Icons.Outlined.AddIcCall,
+                    "Hold",
+                    Icons.Outlined.Pause,
+                    held,
+                    enabled = call.details.can(Call.Details.CAPABILITY_HOLD),
+                ) {
+                    if (held) call.unhold() else call.hold()
+                }
+            }
+            add {
+                Control(
+                    "Message",
+                    Icons.Outlined.ChatBubbleOutline,
                     false,
                     toggles = false,
-                    enabled = CallRegistry.other == null,
+                    enabled = call.number().isNotBlank(),
                 ) {
-                    openKeypad(context)
+                    openChat(context, call.number())
                 }
-            if (CallRecorder.supported(context)) {
+            }
+            add {
+                // A phone line holds two calls, so joining them takes the place of adding one.
+                if (CallRegistry.canMerge)
+                    Control("Merge", Icons.AutoMirrored.Outlined.CallMerge, false, toggles = false) {
+                        CallRegistry.merge()
+                    }
+                else
+                    Control(
+                        "Add call",
+                        Icons.Outlined.AddIcCall,
+                        false,
+                        toggles = false,
+                        enabled = CallRegistry.other == null,
+                    ) {
+                        openKeypad(context)
+                    }
+            }
+            if (CallRecorder.supported(context)) add {
                 val on = CallRecorder.session?.call === call
                 Control(
                     if (on) "Stop" else "Record",
@@ -528,22 +707,19 @@ private fun Live(
                     if (on) CallRecorder.stop(context) else record()
                 }
             }
-            val link = CallRegistry.videos[call]
-            if (link != null && call.canAddVideo())
-                Control(
-                    "Video",
-                    Icons.Outlined.Videocam,
-                    false,
-                    toggles = false,
-                    enabled = status == Call.STATE_ACTIVE && !link.asking,
-                ) {
-                    camera { if (it) link.start() else link.notice = "Allow the camera to turn on video" }
+        }
+        // Equal columns, so the rows line up whatever this phone supports.
+        val columns = if (cells.size > 6) 4 else 3
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            cells.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { it() }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
+            }
         }
     }
-    RoundAction(Icons.Outlined.CallEnd, "End call", colors.error, colors.onError) {
-        call.disconnect()
-    }
+    EndCall(call)
 }
 
 @Composable
@@ -560,7 +736,7 @@ internal fun RowScope.Control(
     val still = LocalReducedMotion.current
     val back by
         animateColorAsState(
-            if (on) colors.primary else colors.raised,
+            if (on) colors.primary else colors.primaryContainer,
             if (still) snap() else tween(220),
             label = title,
         )
@@ -575,11 +751,14 @@ internal fun RowScope.Control(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
-            Modifier.size(64.dp, 48.dp).squish(touches, .88f).background(back, RoundedCornerShape(20.dp)),
+            Modifier.fillMaxWidth()
+                .height(60.dp)
+                .squish(touches, .94f)
+                .background(back, RoundedCornerShape(24.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            val tint = if (on) colors.onPrimary else colors.onSurface
-            Icon(icon, null, tint = if (enabled) tint else tint.copy(alpha = .35f))
+            val tint = if (on) colors.onPrimary else colors.onPrimaryContainer
+            Icon(icon, null, Modifier.size(26.dp), tint = if (enabled) tint else tint.copy(alpha = .35f))
         }
         dev.connect.app.Capped {
             Text(
