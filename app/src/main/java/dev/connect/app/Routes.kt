@@ -16,7 +16,7 @@ enum class Page(val title: String) {
     Appearance("Appearance"),
     AddContact("Add contact"),
     Search("Search"),
-    Pip("Pip"),
+    Suggestions("Suggestions"),
     Reminders("Reminders"),
     Reminder("Reminder"),
     Timeline("Timeline"),

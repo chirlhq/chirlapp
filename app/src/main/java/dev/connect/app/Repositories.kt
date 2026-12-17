@@ -38,7 +38,8 @@ data class Preferences(
     /** Touch feedback. Android can also turn it off for every app. */
     val haptics: Boolean = true,
     val swipes: Boolean = true,
-    val pip: Boolean = true,
+    /** Saved as "pip", its name in older versions and backups. */
+    @kotlinx.serialization.SerialName("pip") val suggestions: Boolean = true,
     /** Summaries made on this device. Off until the person turns them on. */
     val summaries: Boolean = false,
     val favourites: Map<String, Boolean> = emptyMap(),
@@ -289,16 +290,18 @@ private class LocalData(private val context: Context) : ContactsRepository, Sett
         }
 }
 
+/** One for the app, because a note can also be saved from the call screen. */
+private val notesLock = Mutex()
+
 private class LocalNotes(context: Context) : NotesRepository {
     private val store = PrivateStore(context)
-    private val lock = Mutex()
 
     private fun read() =
         store.read("notes.v1")?.let { Json.decodeFromString<List<Note>>(it) }.orEmpty()
 
     private suspend fun modify(change: (List<Note>) -> List<Note>) =
         withContext(Dispatchers.IO) {
-            lock.withLock { store.write("notes.v1", Json.encodeToString(change(read()))) }
+            notesLock.withLock { store.write("notes.v1", Json.encodeToString(change(read()))) }
         }
 
     override suspend fun load() = withContext(Dispatchers.IO) { read().content() }

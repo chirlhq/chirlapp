@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.connect.app.art.Art
@@ -172,7 +173,13 @@ fun ContentScreen(
                     MenuRow(Icons.Outlined.Palette, "Appearance", "Theme, motion, touch and swipes") {
                         open(Page.Appearance)
                     }
-                    MenuRow(Icons.Outlined.Spa, "Pip", "Assistant and visibility") { open(Page.Pip) }
+                    MenuRow(
+                        androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ic_bird),
+                        "Suggestions",
+                        "What Chirl can help with",
+                    ) {
+                        open(Page.Suggestions)
+                    }
                     MenuRow(Icons.Outlined.Smartphone, "Default apps & access", "") {
                         open(Page.Setup)
                     }
@@ -233,7 +240,7 @@ fun ContentScreen(
                 }
                 state.error?.let { Text(it) }
             }
-        Page.Pip -> PipScreen(state, go, change)
+        Page.Suggestions -> SuggestionScreen(state, go, change)
         Page.Privacy ->
             PageColumn {
                 Group {

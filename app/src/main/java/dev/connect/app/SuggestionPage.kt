@@ -1,8 +1,5 @@
 package dev.connect.app
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -13,13 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,67 +25,6 @@ import dev.connect.app.smart.bills
 import dev.connect.app.smart.show
 import java.time.LocalDate
 import java.util.UUID
-
-/** Pip never takes touches or screen reader focus. Everything it shows is also in words nearby. */
-enum class Pose { Idle, Attentive, Quiet, Sleeping, Done }
-
-@Composable
-fun PipFace(modifier: Modifier = Modifier, pose: Pose = Pose.Idle) {
-    val still = LocalReducedMotion.current
-    val hop = remember { Animatable(0f) }
-    // One small hop when something changed, then still again.
-    LaunchedEffect(pose) {
-        if (!still && pose in setOf(Pose.Attentive, Pose.Done)) {
-            hop.snapTo(1f)
-            hop.animateTo(0f, spring(.45f, 380f))
-        }
-    }
-    Canvas(modifier.graphicsLayer { translationY = -hop.value * size.height * .08f }) {
-        val w = size.minDimension
-        val ink = Color(0xff193c30)
-        fun at(x: Float, y: Float) = Offset(x * w, y * w)
-        val droop = if (pose == Pose.Sleeping) .03f else 0f
-        drawLine(ink, at(.5f, .33f), at(.5f, .13f + droop), w * .05f)
-        drawCircle(Color(0xff69ad68), .105f * w, at(.61f, .12f + droop))
-        drawCircle(Color(0xff69ad68), .085f * w, at(.41f, .15f + droop))
-        drawCircle(ink, w * .398f, at(.5f, .59f))
-        drawCircle(Color(0xffffd968), w * .36f, at(.5f, .59f))
-        listOf(.36f, .64f).forEach { pipEye(pose, at(it, .54f), w) }
-        drawCircle(Color(0xffdd7a26), .065f * w, at(.5f, .67f))
-    }
-}
-
-/** One eye of Pip, for a drawing [w] wide. */
-internal fun DrawScope.pipEye(pose: Pose, at: Offset, w: Float) {
-    val ink = Color(0xff193c30)
-    fun lid(start: Float) =
-        drawArc(
-            ink,
-            start,
-            180f,
-            false,
-            at - Offset(.055f * w, .05f * w),
-            Size(.11f * w, .09f * w),
-            style = Stroke(w * .03f, cap = StrokeCap.Round),
-        )
-    when (pose) {
-        Pose.Idle -> drawCircle(ink, .043f * w, at)
-        Pose.Attentive -> {
-            drawCircle(ink, .055f * w, at - Offset(0f, .01f * w))
-            drawCircle(Color.White, .018f * w, at + Offset(.02f * w, -.03f * w))
-        }
-        Pose.Quiet ->
-            drawLine(
-                ink,
-                at - Offset(.05f * w, 0f),
-                at + Offset(.05f * w, 0f),
-                w * .03f,
-                StrokeCap.Round,
-            )
-        Pose.Sleeping -> lid(0f)
-        Pose.Done -> lid(180f)
-    }
-}
 
 /** The one thing worth doing next. */
 internal sealed interface Nudge {
@@ -150,7 +80,7 @@ internal fun nudge(state: AppState, now: Long): Nudge? {
 }
 
 @Composable
-internal fun PipCard(
+internal fun SuggestionCard(
     state: AppState,
     go: (Screen) -> Unit,
     change: ((Preferences) -> Preferences) -> Unit,
@@ -179,8 +109,8 @@ internal fun PipCard(
             return@Surface
         }
         if (next == null) {
-            Surface({ go(Screen(Page.Pip)) }, color = Color.Transparent) {
-                CardHead(Pose.Sleeping, "Nothing to follow up", "Ask Pip for something else") {
+            Surface({ go(Screen(Page.Suggestions)) }, color = Color.Transparent) {
+                CardHead(Pose.Sleeping, "Nothing to follow up", "See what else Chirl can do") {
                     Icon(Icons.Outlined.ChevronRight, null)
                 }
             }
@@ -304,7 +234,7 @@ private fun CardHead(
         Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PipFace(Modifier.size(52.dp), pose)
+        Bird(Modifier.size(52.dp), pose)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, maxLines = if (cramped()) 4 else 2, style = MaterialTheme.typography.titleMedium)
             Text(
@@ -319,7 +249,7 @@ private fun CardHead(
 }
 
 @Composable
-internal fun PipScreen(
+internal fun SuggestionScreen(
     state: AppState,
     go: (Screen) -> Unit,
     change: ((Preferences) -> Preferences) -> Unit,
@@ -353,9 +283,9 @@ internal fun PipScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                PipFace(Modifier.size(72.dp), if (prefs.pip) Pose.Attentive else Pose.Quiet)
+                Bird(Modifier.size(72.dp), if (prefs.suggestions) Pose.Attentive else Pose.Quiet)
                 Column {
-                    Text("Hi, I’m Pip!", style = MaterialTheme.typography.titleLarge)
+                    Text("Hi, I’m Chirl!", style = MaterialTheme.typography.titleLarge)
                     Text(
                         "I can help you catch up. You choose what gets sent.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -400,10 +330,10 @@ internal fun PipScreen(
             }
         }
         SpringTonalButton(
-            { change { it.copy(pip = !it.pip) } },
+            { change { it.copy(suggestions = !it.suggestions) } },
             Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
-            Text(if (prefs.pip) "Hide Pip on Activity" else "Show Pip on Activity")
+            Text(if (prefs.suggestions) "Hide suggestions on Activity" else "Show suggestions on Activity")
         }
         Group {
             SwitchRow(
@@ -415,7 +345,7 @@ internal fun PipScreen(
                 change { it.copy(summaries = on) }
             }
         }
-        if (!prefs.pip)
+        if (!prefs.suggestions)
             Text(
                 "Missed calls, messages and bills stay in Notifications.",
                 style = MaterialTheme.typography.bodySmall,

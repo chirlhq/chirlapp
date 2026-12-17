@@ -263,7 +263,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                                             }
                                                         }
                                                     },
-                                                    showPip = prefs.pip,
+                                                    showBird = prefs.suggestions,
                                                     saving = state.saving,
                                                     saveError = state.error,
                                                     onBack = { nav.popBackStack() },

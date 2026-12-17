@@ -178,7 +178,7 @@ class BackupTest {
         val other = Preferences(
             theme = "Dark",
             reducedMotion = true,
-            pip = false,
+            suggestions = false,
             filterSpam = true,
             silenceUnknown = true,
             silencePrivate = true,

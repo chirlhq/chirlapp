@@ -64,7 +64,7 @@ fun ContactForm(
     saving: Boolean,
     saveError: String?,
     onBack: () -> Unit,
-    showPip: Boolean = true,
+    showBird: Boolean = true,
     initial: Person? = null,
     prefill: String = "",
 ) {
@@ -157,8 +157,8 @@ fun ContactForm(
                         )
                     else Face(Person("", name, "", hue = hue, photo = photo), 84.dp)
                 }
-                if (showPip)
-                    PipFace(Modifier.align(Alignment.BottomEnd).offset(x = 18.dp).size(38.dp))
+                if (showBird)
+                    Bird(Modifier.align(Alignment.BottomEnd).offset(x = 18.dp).size(38.dp))
             }
             Row {
                 TextButton({

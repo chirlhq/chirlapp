@@ -213,7 +213,7 @@ fun Interaction.destination() =
 private fun day(time: Long): String =
     day(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate())
 
-private fun day(date: LocalDate): String {
+internal fun day(date: LocalDate): String {
     return when (date) {
         LocalDate.now() -> "Today"
         LocalDate.now().plusDays(1) -> "Tomorrow"
@@ -246,8 +246,8 @@ fun ActivityFeed(
         // With large text the card would cover the history, so it scrolls with it.
         val inside = cramped()
         LazyColumn(Modifier.weight(1f)) {
-            if (inside && state.prefs?.pip == true)
-                item { PipCard(state, go, change, reminders) }
+            if (inside && state.prefs?.suggestions == true)
+                item { SuggestionCard(state, go, change, reminders) }
             // Says why texts are missing, which would otherwise look like an empty or lost history.
             if (state.grants[Access.Sms] == Grant.Ask)
                 item {
@@ -303,7 +303,7 @@ fun ActivityFeed(
                     }
             }
         }
-        if (!inside && state.prefs?.pip == true) PipCard(state, go, change, reminders)
+        if (!inside && state.prefs?.suggestions == true) SuggestionCard(state, go, change, reminders)
     }
 }
 

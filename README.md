@@ -1,6 +1,6 @@
 # Chirl for Android
 
-Open this directory as the Android Studio project. It contains a single Kotlin/Compose application. The app is called Chirl. Its package is still `dev.connect.app`. Version 0.9.9; 1.0.0 is kept for the full release. See [the product spec](../spec.md) and [screen references](../screenshots/index.html).
+Open this directory as the Android Studio project. It contains a single Kotlin/Compose application. The app is called Chirl. Its package is still `dev.connect.app`. Version 0.9.10; 1.0.0 is kept for the full release. See [the product spec](../spec.md) and [screen references](../screenshots/index.html).
 
 ## Run
 
@@ -39,7 +39,7 @@ The drawings are made in `design/hairline`, one `.js` file each. Open a `hairlin
 ## M1 preview scope
 
 - Contacts: favourites, several numbers with a main one, photos, ringtone and SIM per person, block, mute, share, import and export of .vcf files, duplicate finder and merge. Phone contacts are edited in the phone’s own editor. Local entries stay in Chirl.
-- Activity shows at most one Pip suggestion: a missed call, then an unanswered text, then a bill due soon. A dial attempt nobody answered does not clear it. The notification centre lists calls and updates, and dismissing one never touches the call or text.
+- Activity shows at most one suggestion: a missed call, then an unanswered text, then a bill due soon. A dial attempt nobody answered does not clear it. The notification centre lists calls and updates, and dismissing one never touches the call or text.
 - Calls use the current dialer by default. Opting into the Android dialer role enables Telecom integration and call history with the appropriate grants. Exercise incoming calls and notification controls on an emulator. Multi-SIM, Bluetooth and locked-screen behaviour need hardware testing.
 - The keypad finds people while you type, by the letters on the keys, by initials or by any part of a number (`phone/KeypadSearch.kt`). Holding 0 types +, holding delete clears the number, and Call with nothing typed brings back the last number called.
 - The call screen shows the saved name, silences ringing, sends a reply when declining, and switches between two calls. While the phone is at the ear a proximity lock turns the screen off. The emulator only has a speaker, so this needs a real phone.
@@ -70,7 +70,7 @@ The drawings are made in `design/hairline`, one `.js` file each. Open a `hairlin
 
 | Task | Implementation |
 |---|---|
-| F01 | Reminders from a timeline, unsaved number, private note, birthday, bill, summary, Pip or the Reminders page. Birthday reminders need a birthday saved in Chirl, since device contact birthdays are not read. |
+| F01 | Reminders from a timeline, unsaved number, private note, birthday, bill, summary, a suggestion or the Reminders page. Birthday reminders need a birthday saved in Chirl, since device contact birthdays are not read. |
 | F02 | Due and upcoming lists with done, snooze, edit, cancel and Undo. Scheduled texts have their own list. |
 
 - A chosen date and time keeps its clock time when the time zone changes. "In 1 hour" and snoozes keep their instant. A 29 February birthday uses 28 February in other years.
