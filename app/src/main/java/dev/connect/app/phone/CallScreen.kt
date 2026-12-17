@@ -6,14 +6,7 @@ package dev.connect.app.phone
 import android.telecom.*
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -425,53 +418,30 @@ private fun InCallKeys(call: Call, height: androidx.compose.ui.unit.Dp) {
 private fun Incoming(call: Call, reply: () -> Unit) {
     CallRegistry.revision
     val camera = rememberCamera()
-    val colors = MaterialTheme.colorScheme
-    if (call.details.can(Call.Details.CAPABILITY_RESPOND_VIA_TEXT))
-        SpringTonalButton(reply, Modifier.heightIn(min = 52.dp)) {
-            Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(24.dp))
-            Spacer(Modifier.width(10.dp))
-            Text("Reply with text", style = MaterialTheme.typography.titleMedium)
+    fun voice() {
+        if (call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
+    }
+    val replies = call.details.can(Call.Details.CAPABILITY_RESPOND_VIA_TEXT)
+    if (replies || call.video)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (replies)
+                SpringTonalButton(reply, Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Capped { Text(if (call.video) "Reply" else "Reply with text", maxLines = 1) }
+                }
+            if (call.video)
+                SpringTonalButton(::voice, Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.Outlined.Phone, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Capped { Text("Voice only", maxLines = 1) }
+                }
         }
-    Row(Modifier.widthIn(max = 384.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-        val big = Modifier.weight(1f)
-        val tall = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp > 860
-        val diameter = if (call.video) 80.dp else if (tall) 104.dp else 92.dp
-        WideAction(
-            Icons.Outlined.CallEnd,
-            "Decline",
-            colors.error,
-            colors.onError,
-            big,
-            diameter,
-            stacked = true,
-        ) {
-            if (call.state == Call.STATE_RINGING) call.reject(false, null)
-        }
-        if (call.video)
-            WideAction(
-                Icons.Outlined.Phone,
-                "Voice only",
-                colors.primaryContainer,
-                colors.onPrimaryContainer,
-                big,
-                diameter,
-                stacked = true,
-            ) {
-                if (call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
-            }
-        else CallSlide(call, Modifier.weight(.94f).height(diameter + 18.dp))
-        WideAction(
-            if (call.video) Icons.Outlined.Videocam else Icons.Outlined.Phone,
-            "Answer",
-            colors.primary,
-            colors.onPrimary,
-            big,
-            diameter,
-            stacked = true,
-        ) {
-            if (!call.video) {
-                if (call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
-            } else
+    AnswerSlide(
+        if (call.video) Icons.Outlined.Videocam else Icons.Outlined.Phone,
+        answer = {
+            if (!call.video) voice()
+            else
                 // Without the camera they can still be seen, and only our picture is missing.
                 camera { allowed ->
                     if (call.state == Call.STATE_RINGING)
@@ -479,65 +449,9 @@ private fun Incoming(call: Call, reply: () -> Unit) {
                             if (allowed) call.details.videoState else VideoProfile.STATE_RX_ENABLED
                         )
                 }
-        }
-    }
-}
-
-/** Only a drag started between the buttons can slide. Releasing early cancels. */
-@Composable
-private fun CallSlide(call: Call, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
-    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
-    var drag by remember(call) { mutableFloatStateOf(0f) }
-    val still = LocalReducedMotion.current
-    val offset by animateFloatAsState(
-        drag, if (still || drag != 0f) snap() else spring(.8f, 420f), label = "Call slider",
-    )
-    val currentHaptics by rememberUpdatedState(haptics)
-    Box(
-        modifier.pointerInput(call, direction) {
-            val threshold = 52.dp.toPx()
-            detectHorizontalDragGestures(
-                onDragStart = { drag = 0f },
-                onDragCancel = { drag = 0f },
-                onDragEnd = {
-                    val distance = drag * direction
-                    drag = 0f
-                    if (call.state == Call.STATE_RINGING && !call.video) {
-                        if (distance >= threshold) {
-                            currentHaptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                            call.answer(VideoProfile.STATE_AUDIO_ONLY)
-                        } else if (distance <= -threshold) {
-                            currentHaptics.performHapticFeedback(HapticFeedbackType.Reject)
-                            call.reject(false, null)
-                        }
-                    }
-                },
-            ) { change, dx ->
-                change.consume()
-                drag = (drag + dx).coerceIn(-threshold * 1.5f, threshold * 1.5f)
-            }
         },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Icon(if (direction == 1) Icons.Outlined.ChevronLeft else Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = colors.outline)
-            Icon(if (direction == 1) Icons.Outlined.ChevronRight else Icons.Outlined.ChevronLeft, null, Modifier.size(18.dp), tint = colors.outline)
-        }
-        Box(
-            Modifier.graphicsLayer { translationX = offset }
-                .size(40.dp).background(colors.raised, CircleShape),
-            Alignment.Center,
-        ) {
-            Icon(Icons.Outlined.DragIndicator, null, Modifier.size(21.dp),
-                tint = when {
-                    drag * direction > 0 -> colors.primary
-                    drag * direction < 0 -> colors.error
-                    else -> colors.onSurfaceVariant
-                })
-        }
-    }
+        decline = { if (call.state == Call.STATE_RINGING) call.reject(false, null) },
+    )
 }
 
 @Composable
@@ -564,57 +478,18 @@ private fun WideAction(
     content: Color,
     modifier: Modifier,
     height: Dp,
-    stacked: Boolean = false,
     tap: () -> Unit,
 ) {
     val touches = remember { MutableInteractionSource() }
-    if (stacked) {
-        val declining = icon == Icons.Outlined.CallEnd
-        val haptics = LocalHapticFeedback.current
-        val pressed by touches.collectIsPressedAsState()
-        val still = LocalReducedMotion.current
-        val progress by animateFloatAsState(
-            if (pressed) 1f else 0f,
-            if (still) snap() else spring(.75f, 650f), label = "Receiver lift"
-        )
-        Column(
-            modifier.clip(RoundedCornerShape(24.dp))
-                .clickable(touches, null, role = Role.Button) {
-                    haptics.performHapticFeedback(if (declining) HapticFeedbackType.Reject else HapticFeedbackType.Confirm)
-                    tap()
-                },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+    Surface(tap, modifier.squish(touches, .96f, HapticFeedbackType.VirtualKey), shape = CircleShape,
+        color = color, contentColor = content, interactionSource = touches) {
+        Row(
+            Modifier.heightIn(min = height).padding(horizontal = 12.dp),
+            Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(height + 18.dp), Alignment.Center) {
-                val pulse = if (!declining && !still)
-                    rememberInfiniteTransition(label = "Answer").animateFloat(
-                        0f, 1f, infiniteRepeatable(tween(1450), RepeatMode.Reverse), label = "Halo")
-                else null
-                Spacer(Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = .88f + .12f * (pulse?.value ?: .5f)
-                    scaleY = scaleX
-                }.background(color.copy(alpha = .12f), CircleShape))
-                Box(Modifier.size(height).graphicsLayer {
-                    translationY = (if (declining) 5.dp else (-6).dp).toPx() * progress
-                    rotationZ = (if (declining) 12f else -22f) * progress
-                }.background(color, CircleShape), Alignment.Center) {
-                    Icon(icon, null, Modifier.size(height * .48f), tint = content)
-                }
-            }
+            Icon(icon, null, Modifier.size(30.dp))
             Capped { Text(label, maxLines = 1, style = MaterialTheme.typography.titleMedium) }
-        }
-    } else {
-        Surface(tap, modifier.squish(touches, .96f, HapticFeedbackType.VirtualKey), shape = CircleShape,
-            color = color, contentColor = content, interactionSource = touches) {
-            Row(
-                Modifier.heightIn(min = height).padding(horizontal = 12.dp),
-                Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                Alignment.CenterVertically,
-            ) {
-                Icon(icon, null, Modifier.size(30.dp))
-                Capped { Text(label, maxLines = 1, style = MaterialTheme.typography.titleMedium) }
-            }
         }
     }
 }
