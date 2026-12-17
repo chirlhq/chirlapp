@@ -91,6 +91,7 @@
         <!-- Its own process, so it can open after the main one has failed. -->
         <activity android:name=".CrashActivity" android:exported="false" android:process=":crash" />
         <activity android:name=".phone.CallActivity" android:launchMode="singleTop" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:showWhenLocked="true" android:turnScreenOn="true" />
         <receiver android:name=".phone.CallActionReceiver" android:exported="false" />
         <!-- Sheets over whatever is open, kept out of the list of recent apps. -->

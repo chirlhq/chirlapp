@@ -205,7 +205,7 @@ object CallRegistry {
     /** Saved contacts for the calls in progress. */
     val people = mutableStateMapOf<Call, dev.connect.app.Person>()
     /** Calls that can carry video over the mobile network. */
-    val videos = mutableStateMapOf<Call, VideoLink>()
+    internal val videos = mutableStateMapOf<Call, VideoLink>()
     private val lookups = HashMap<Call, String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var ear: EarSensor? = null
