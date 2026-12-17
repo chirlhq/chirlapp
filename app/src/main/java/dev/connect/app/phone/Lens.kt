@@ -67,12 +67,12 @@ internal data class Placement(val x: Float, val y: Float, val degrees: Float, va
  * stays visible, because filling a tall screen would cut off nearly half of it and look zoomed in.
  * [turn] is the rotation of the display in quarter turns, for a picture that does not follow it.
  */
-internal fun place(view: Pair<Int, Int>, picture: Pair<Int, Int>, turn: Int = 0): Placement {
+internal fun place(view: Pair<Int, Int>, picture: Pair<Int, Int>, turn: Int = 0, fill: Boolean = false): Placement {
     val (w, h) = picture
     val sideways = turn % 2 != 0
     val wide = view.first / (if (sideways) h else w).toFloat()
     val tall = view.second / (if (sideways) w else h).toFloat()
-    val fills = max(wide, tall) / min(wide, tall) < 1.25f
+    val fills = fill || max(wide, tall) / min(wide, tall) < 1.25f
     val scale = if (fills) max(wide, tall) else min(wide, tall)
     return Placement(
         w * scale / view.first,

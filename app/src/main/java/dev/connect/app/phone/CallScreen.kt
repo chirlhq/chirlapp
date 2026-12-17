@@ -351,6 +351,9 @@ internal class CallTone(
     val button: Color,
     val strong: Color,
     val onStrong: Color,
+    val round: Boolean = false,
+    /** No words under the buttons. Screen readers still hear them. */
+    val bare: Boolean = false,
 )
 
 internal val LocalCallTone = compositionLocalOf<CallTone?> { null }
@@ -404,14 +407,18 @@ private fun CallCard(mine: Boolean, waiting: Boolean, content: @Composable Colum
 
 /** A filled circle, because a bare icon is lost in the corner of a tall screen. */
 @Composable
-private fun TopButton(icon: ImageVector, label: String, enabled: Boolean = true, tap: () -> Unit) {
+internal fun TopButton(icon: ImageVector, label: String, enabled: Boolean = true, tap: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val tone = LocalCallTone.current
     val touches = remember { MutableInteractionSource() }
     FilledIconButton(
         tap,
         Modifier.size(52.dp).squish(touches, .85f),
         enabled,
-        colors = IconButtonDefaults.filledIconButtonColors(colors.raised, colors.onSurface),
+        colors = IconButtonDefaults.filledIconButtonColors(
+                tone?.button ?: colors.raised,
+                tone?.text ?: colors.onSurface,
+            ),
         interactionSource = touches,
     ) {
         Icon(icon, label, Modifier.size(28.dp))
@@ -555,7 +562,7 @@ internal fun EndCall(call: Call) {
 
 /** A button wide enough to hit without looking. */
 @Composable
-private fun WideAction(
+internal fun WideAction(
     icon: ImageVector,
     label: String,
     color: Color,
@@ -771,16 +778,16 @@ internal fun RowScope.Control(
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         Box(
-            Modifier.size(width = 72.dp, height = 56.dp)
+            (if (tone?.round == true) Modifier.size(60.dp) else Modifier.size(width = 72.dp, height = 56.dp))
                 .squish(touches, .92f)
-                .background(back, RoundedCornerShape(20.dp)),
+                .background(back, if (tone?.round == true) CircleShape else RoundedCornerShape(20.dp)),
             contentAlignment = Alignment.Center,
         ) {
             val tint =
                 if (on) tone?.onStrong ?: colors.onPrimary else tone?.text ?: colors.onPrimaryContainer
-            Icon(icon, null, Modifier.size(30.dp), tint = if (enabled) tint else tint.copy(alpha = .35f))
+            Icon(icon, title.takeIf { tone?.bare == true }, Modifier.size(30.dp), tint = if (enabled) tint else tint.copy(alpha = .35f))
         }
-        dev.connect.app.Capped {
+        if (tone?.bare != true) dev.connect.app.Capped {
             Text(
                 title,
                 maxLines = 1,

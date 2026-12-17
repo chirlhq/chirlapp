@@ -124,4 +124,19 @@ class CallRulesTest {
         assertEquals(1280 to 720, previewSize(sizes, 360 to 640))
         assertEquals(320 to 240, previewSize(emptyList(), 240 to 320))
     }
+
+    @Test
+    fun theVideoCardFitsItsSpace() {
+        assertEquals(300f to 400f, frame(300f, 900f, 3 to 4))
+        assertEquals(300f to 400f, frame(900f, 400f, 3 to 4))
+        assertEquals(400f to 300f, frame(400f, 900f, 4 to 3))
+    }
+
+    @Test
+    fun aDraggedPictureGoesToTheNearestCorner() {
+        assertEquals(0, corner(10f, 10f, 300f, 400f))
+        assertEquals(1, corner(290f, 10f, 300f, 400f))
+        assertEquals(2, corner(10f, 390f, 300f, 400f))
+        assertEquals(3, corner(290f, 390f, 300f, 400f))
+    }
 }
