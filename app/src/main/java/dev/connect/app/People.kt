@@ -29,10 +29,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -53,6 +55,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 fun launchExternal(context: Context, intent: Intent) {
@@ -162,14 +165,16 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
                     }
                 }
                 items(group, key = { it.id }) { person ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {
-                            PersonLine(person, person.preferred(state.prefs)) {
-                                go(Screen(Page.Timeline, person.id))
+                    PersonSwipe(person.preferred(state.prefs), state.prefs, context, go) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                PersonLine(person, person.preferred(state.prefs)) {
+                                    go(Screen(Page.Timeline, person.id))
+                                }
                             }
-                        }
-                        RowCall("Call " + person.name) {
-                            placeVoiceCall(context, person.preferred(state.prefs))
+                            RowCall("Call " + person.name) {
+                                placeVoiceCall(context, person.preferred(state.prefs))
+                            }
                         }
                     }
                 }
@@ -222,8 +227,10 @@ fun EventRow(event: Interaction, state: AppState, go: (Screen) -> Unit) {
     val person = state.contacts.firstOrNull { it.id == event.personId }
     val label = event.number.ifBlank { "Private caller" }
     val target = event.destination()
-    PersonLine(person ?: Person("unknown", label, event.number, hue = 3), event.summary, event.time) {
-        if (event.number.isNotBlank() || person != null) go(target)
+    PersonSwipe(event.number, state.prefs, LocalContext.current, go) {
+        PersonLine(person ?: Person("unknown", label, event.number, hue = 3), event.summary, event.time) {
+            if (event.number.isNotBlank() || person != null) go(target)
+        }
     }
 }
 
@@ -535,6 +542,13 @@ private val HISTORY_TABS = listOf("All", "Calls", "Texts", "Notes")
 @Composable
 private fun HistoryTabs(pager: PagerState) {
     val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(pager) {
+        // One tick per change, for a tap and for a swipe.
+        snapshotFlow { pager.targetPage }
+            .drop(1)
+            .collect { haptics.performHapticFeedback(HapticFeedbackType.ContextClick) }
+    }
     val still = LocalReducedMotion.current
     val line = MaterialTheme.colorScheme.primary
     val rail = MaterialTheme.colorScheme.outlineVariant

@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -547,7 +548,7 @@ private fun WideAction(
     val touches = remember { MutableInteractionSource() }
     Surface(
         tap,
-        modifier.squish(touches, .96f),
+        modifier.squish(touches, .96f, HapticFeedbackType.VirtualKey),
         shape = RoundedCornerShape(if (stacked) 32.dp else 28.dp),
         color = color,
         contentColor = content,

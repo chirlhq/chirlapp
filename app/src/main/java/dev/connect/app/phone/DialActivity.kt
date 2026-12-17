@@ -39,7 +39,7 @@ class DialActivity : ComponentActivity() {
         val gone = intent.getBooleanExtra(GONE, false)
         val prefs = CallSettings.of(this)
         setContent {
-            ConnectTheme(prefs.theme, prefs.reducedMotion) {
+            ConnectTheme(prefs.theme, prefs.reducedMotion, prefs.haptics) {
                 ModalBottomSheet({ finish() }) {
                     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
                         Text(

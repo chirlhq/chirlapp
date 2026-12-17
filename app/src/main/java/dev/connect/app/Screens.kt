@@ -169,7 +169,7 @@ fun ContentScreen(
         Page.Settings ->
             PageColumn {
                 Group {
-                    MenuRow(Icons.Outlined.Palette, "Appearance", "System theme and motion") {
+                    MenuRow(Icons.Outlined.Palette, "Appearance", "Theme, motion, touch and swipes") {
                         open(Page.Appearance)
                     }
                     MenuRow(Icons.Outlined.Spa, "Pip", "Assistant and visibility") { open(Page.Pip) }
@@ -205,8 +205,31 @@ fun ContentScreen(
                         }
                     }
                 }
-                Toggle("Reduce motion", prefs.reducedMotion) { value ->
-                    change { it.copy(reducedMotion = value) }
+                Group {
+                    SwitchRow(
+                        Icons.Outlined.Animation,
+                        "Reduce motion",
+                        "Fewer moving parts",
+                        prefs.reducedMotion,
+                    ) { on ->
+                        change { it.copy(reducedMotion = on) }
+                    }
+                    SwitchRow(
+                        Icons.Outlined.Vibration,
+                        "Touch feedback",
+                        "A small vibration when you press or swipe",
+                        prefs.haptics,
+                    ) { on ->
+                        change { it.copy(haptics = on) }
+                    }
+                    SwitchRow(
+                        Icons.Outlined.Swipe,
+                        "Swipe actions",
+                        "People: right to call, left to message. Messages: right to archive, left to delete.",
+                        prefs.swipes,
+                    ) { on ->
+                        change { it.copy(swipes = on) }
+                    }
                 }
                 state.error?.let { Text(it) }
             }
@@ -242,14 +265,6 @@ fun ContentScreen(
         Page.Notifications -> NotificationsScreen(state, go, retry, dismiss, change)
         Page.Alerts -> AlertsScreen()
         else -> Unit
-    }
-}
-
-@Composable
-private fun Toggle(label: String, selected: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Switch(selected, onCheckedChange = onChange)
     }
 }
 

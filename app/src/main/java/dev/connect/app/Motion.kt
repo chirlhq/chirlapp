@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -114,7 +116,19 @@ private suspend fun Animatable<Float, *>.follow(touches: InteractionSource, pres
 }
 
 @Composable
-fun Modifier.squish(touches: InteractionSource, pressed: Float = .92f): Modifier {
+fun Modifier.squish(
+    touches: InteractionSource,
+    pressed: Float = .92f,
+    /** What a tap feels like. Null when the control answers in its own way. */
+    feel: HapticFeedbackType? = HapticFeedbackType.ContextClick,
+): Modifier {
+    val haptics = LocalHapticFeedback.current
+    if (feel != null)
+        LaunchedEffect(touches, haptics) {
+            touches.interactions.collect {
+                if (it is PressInteraction.Release) haptics.performHapticFeedback(feel)
+            }
+        }
     if (LocalReducedMotion.current) return this
     val scale = remember { Animatable(1f) }
     LaunchedEffect(touches) { scale.follow(touches, pressed) }

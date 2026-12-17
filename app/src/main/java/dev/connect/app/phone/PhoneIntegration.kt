@@ -496,7 +496,7 @@ class CallActivity : ComponentActivity() {
                         // Locked storage must not stop a call.
                     }
                 }
-            ConnectTheme(prefs.theme, prefs.reducedMotion) {
+            ConnectTheme(prefs.theme, prefs.reducedMotion, prefs.haptics) {
                 val call = CallRegistry.current
                 val revision = CallRegistry.revision
                 if (call == null) LaunchedEffect(Unit) { finish() }

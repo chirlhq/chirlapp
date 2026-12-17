@@ -387,7 +387,7 @@ private fun RowScope.DialKey(
     Column(
         Modifier.weight(1f)
             .height(height)
-            .squish(touches, .94f)
+            .squish(touches, .94f, feel = null)
             .clip(RoundedCornerShape(24.dp))
             .drawBehind { drawRect(color) }
             .combinedClickable(
@@ -396,13 +396,11 @@ private fun RowScope.DialKey(
                 onLongClick =
                     if (key in '1'..'9' && hold != null) {
                         {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             hold(key)
                         }
                     } else if (key != '0') null
                     else {
                         {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             press('+')
                         }
                     },

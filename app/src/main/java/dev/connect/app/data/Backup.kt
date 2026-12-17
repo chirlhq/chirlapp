@@ -95,6 +95,8 @@ private fun Preferences.combine(other: Preferences) =
         trusted = trusted + other.trusted,
         theme = if (theme == defaults.theme) other.theme else theme,
         reducedMotion = reducedMotion || other.reducedMotion,
+        haptics = haptics && other.haptics,
+        swipes = swipes && other.swipes,
         pip = pip && other.pip,
         filterSpam = filterSpam || other.filterSpam,
         silenceUnknown = silenceUnknown || other.silenceUnknown,

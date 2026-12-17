@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -37,7 +39,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
     val state by model.ui.collectAsStateWithLifecycle()
     val prefs = state.prefs
     val request = accessRequester(model::refresh)
-    ConnectTheme(prefs?.theme ?: "System", prefs?.reducedMotion == true) {
+    ConnectTheme(prefs?.theme ?: "System", prefs?.reducedMotion == true, prefs?.haptics != false) {
         val view = LocalView.current
         val light = MaterialTheme.colorScheme.background.luminance() > .5f
         SideEffect {
@@ -398,11 +400,15 @@ private fun TabBar(
             Icons.Outlined.PeopleOutline,
         )
     Capped {
+    val haptics = LocalHapticFeedback.current
     ShortNavigationBar(containerColor = MaterialTheme.colorScheme.background) {
         tabs.forEachIndexed { i, destination ->
             ShortNavigationBarItem(
                 selected = page == destination,
-                onClick = { select(destination) },
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    select(destination)
+                },
                 icon = {
                     val count = badges[destination] ?: 0
                     BadgedBox({

@@ -5,7 +5,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 
 private val day =
     lightColorScheme(
@@ -79,6 +82,7 @@ private val night =
 fun ConnectTheme(
     theme: String = "System",
     reducedMotion: Boolean = false,
+    haptics: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val dark =
@@ -87,8 +91,10 @@ fun ConnectTheme(
             "Light" -> false
             else -> isSystemInDarkTheme()
         }
+    val view = LocalView.current
     MaterialTheme(colorScheme = if (dark) night else day) {
         CompositionLocalProvider(
+            LocalHapticFeedback provides remember(view, haptics) { Feel(view, haptics) },
             LocalReducedMotion provides reducedMotion,
             LocalIndication provides
                 if (reducedMotion) LocalIndication.current else SquishIndication,

@@ -55,6 +55,17 @@ fun MessagingScreen(
             if (result == SnackbarResult.ActionPerformed) model.restoreTrash(undo, ::show)
         }
     }
+    fun offer(text: String, undo: () -> Unit) {
+        scope.launch {
+            snackbars.currentSnackbarData?.dismiss()
+            if (
+                snackbars.showSnackbar(text, "Undo", duration = SnackbarDuration.Long) ==
+                    SnackbarResult.ActionPerformed
+            )
+                undo()
+        }
+    }
+    val sweep: (List<Interaction>) -> Unit = { model.moveToTrash(it, ::show) }
     /** [accepted] runs once the person has agreed, so Cancel keeps their selection. */
     fun trash(events: List<Interaction>, accepted: () -> Unit) {
         // One message can be undone at a glance. More than one is worth a question.
@@ -96,10 +107,11 @@ fun MessagingScreen(
         if (state.draftError)
             Text("Draft storage unavailable. Keep this screen open.", color = colors.error)
         when (route.page) {
-            Page.Messages -> Inbox(state, go, model, covering, ::trash)
+            Page.Messages -> Inbox(state, go, model, covering, ::trash, ::offer, sweep)
             Page.Trash -> TrashList(state, model, ::show)
             Page.Codes -> CodesList(state, go, ::trash)
-            Page.Archived -> Inbox(state, go, model, covering, ::trash, archive = true)
+            Page.Archived -> 
+                Inbox(state, go, model, covering, ::trash, ::offer, sweep, archive = true)
             Page.NewMessage -> NewMessage(number, state, model, go)
             Page.Chat ->
                 if (state.grants[Access.Sms] == Grant.Ready) 

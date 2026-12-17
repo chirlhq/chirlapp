@@ -17,7 +17,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -104,6 +106,7 @@ fun CallsScreen(
     covering: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     var filter by rememberSaveable { mutableStateOf("") }
     val lines =
         remember(state.grants) { accounts(context).map { it.key to lineLabel(context, it) } }
@@ -159,7 +162,16 @@ fun CallsScreen(
                                         listOf("" to "All", "missed" to "Missed") +
                                             if (lines.size > 1) lines else emptyList()
                                     filters.forEach { (key, label) ->
-                                        FilterChip(filter == key, { filter = key }, { Text(label) })
+                                        FilterChip(
+                                            filter == key,
+                                            {
+                                                haptics.performHapticFeedback(
+                                                    HapticFeedbackType.ContextClick
+                                                )
+                                                filter = key
+                                            },
+                                            { Text(label) },
+                                        )
                                     }
                                 }
                             }
@@ -284,57 +296,59 @@ private fun CallRow(
             blocking = false
             model.block(call.number, true)
         }
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .combinedClickable(
-                onLongClickLabel = "More actions",
-                onLongClick = { menu = true },
-            ) {
-                if (call.number.isNotBlank() || person != null) go(call.destination()) else menu = true
-            }
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Face(person)
-        Column(Modifier.weight(1f)) {
-            CallMenu(menu, call, blocked, { menu = false }, { blocking = true }, model, go, calls)
-            Text(
-                name +
-                    if (calls.size > 1) " (${calls.size})" else "",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontWeight = FontWeight.Medium,
-                color = if (call.missed) colors.error else colors.onSurface,
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    when {
-                        call.missed -> Icons.AutoMirrored.Outlined.CallMissed
-                        kind.startsWith("Outgoing") -> Icons.AutoMirrored.Outlined.CallMade
-                        kind.startsWith("Incoming") -> Icons.AutoMirrored.Outlined.CallReceived
-                        else -> Icons.Outlined.Block
-                    },
-                    null,
-                    Modifier.size(16.dp),
-                    tint = tint,
-                )
+    PersonSwipe(call.number, state.prefs, context, go) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .combinedClickable(
+                    onLongClickLabel = "More actions",
+                    onLongClick = { menu = true },
+                ) {
+                    if (call.number.isNotBlank() || person != null) go(call.destination()) else menu = true
+                }
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Face(person)
+            Column(Modifier.weight(1f)) {
+                CallMenu(menu, call, blocked, { menu = false }, { blocking = true }, model, go, calls)
                 Text(
-                    kind.removeSuffix(" call") + call.label.substringAfter(" /", "").let {
-                        if (it.isBlank()) "" else " /" + it.replace(" 0m ", " ")
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tint,
+                    name +
+                        if (calls.size > 1) " (${calls.size})" else "",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Medium,
+                    color = if (call.missed) colors.error else colors.onSurface,
                 )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        when {
+                            call.missed -> Icons.AutoMirrored.Outlined.CallMissed
+                            kind.startsWith("Outgoing") -> Icons.AutoMirrored.Outlined.CallMade
+                            kind.startsWith("Incoming") -> Icons.AutoMirrored.Outlined.CallReceived
+                            else -> Icons.Outlined.Block
+                        },
+                        null,
+                        Modifier.size(16.dp),
+                        tint = tint,
+                    )
+                    Text(
+                        kind.removeSuffix(" call") + call.label.substringAfter(" /", "").let {
+                            if (it.isBlank()) "" else " /" + it.replace(" 0m ", " ")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tint,
+                    )
+                }
             }
+            Text(call.time, style = MaterialTheme.typography.bodySmall)
+            if (call.number.isNotBlank())
+                RowCall("Call back") { placeVoiceCall(context, call.number) }
         }
-        Text(call.time, style = MaterialTheme.typography.bodySmall)
-        if (call.number.isNotBlank())
-            RowCall("Call back") { placeVoiceCall(context, call.number) }
     }
 }
 

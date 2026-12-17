@@ -12,6 +12,8 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -94,10 +96,14 @@ internal fun SwitchRow(
     enabled: Boolean = true,
     change: (Boolean) -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 56.dp)
-            .toggleable(on, enabled, Role.Switch, onValueChange = change)
+            .toggleable(on, enabled, Role.Switch, onValueChange = {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                change(it)
+            })
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -119,10 +125,14 @@ internal fun SwitchRow(
 /** One of several choices. Its mark shows the current one. */
 @Composable
 internal fun ChoiceRow(title: String, selected: Boolean, choose: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 52.dp)
-            .selectable(selected, role = Role.RadioButton, onClick = choose)
+            .selectable(selected, role = Role.RadioButton) {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                choose()
+            }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),

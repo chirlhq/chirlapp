@@ -12,6 +12,8 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -118,6 +120,7 @@ internal fun FinanceScreen(
     go: (Screen) -> Unit,
     change: ((Preferences) -> Preferences) -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     var show by rememberSaveable { mutableStateOf<MoneyKind?>(null) }
     val all = remember(state.payments, state.prefs?.money) { state.money }
     val bills =
@@ -166,7 +169,14 @@ internal fun FinanceScreen(
             ) {
                 listOf(null to "All", MoneyKind.Spent to "Spent", MoneyKind.Received to "Received")
                     .forEach { (kind, label) ->
-                        FilterChip(show == kind, { show = kind }, { Text(label, maxLines = 1) })
+                        FilterChip(
+                            show == kind,
+                            {
+                                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                show = kind
+                            },
+                            { Text(label, maxLines = 1) },
+                        )
                     }
             }
         }

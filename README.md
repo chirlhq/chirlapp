@@ -1,6 +1,6 @@
 # Chirl for Android
 
-Open this directory as the Android Studio project. It contains a single Kotlin/Compose application. The app is called Chirl. Its package is still `dev.connect.app`. Version 0.9.5; 1.0.0 is kept for the full release. See [the product spec](../spec.md) and [screen references](../screenshots/index.html).
+Open this directory as the Android Studio project. It contains a single Kotlin/Compose application. The app is called Chirl. Its package is still `dev.connect.app`. Version 0.9.6; 1.0.0 is kept for the full release. See [the product spec](../spec.md) and [screen references](../screenshots/index.html).
 
 ## Run
 

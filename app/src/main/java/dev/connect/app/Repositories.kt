@@ -35,6 +35,9 @@ data class Preferences(
     val onboarded: Boolean = false,
     val theme: String = "System",
     val reducedMotion: Boolean = false,
+    /** Touch feedback. Android can also turn it off for every app. */
+    val haptics: Boolean = true,
+    val swipes: Boolean = true,
     val pip: Boolean = true,
     /** Summaries made on this device. Off until the person turns them on. */
     val summaries: Boolean = false,

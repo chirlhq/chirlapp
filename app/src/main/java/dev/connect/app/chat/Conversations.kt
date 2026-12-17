@@ -24,6 +24,8 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,6 +56,10 @@ internal fun ColumnScope.Inbox(
     /** Tells the app to make room for the selection bars. */
     covering: (Boolean) -> Unit,
     trash: (List<Interaction>, () -> Unit) -> Unit,
+    /** Says what was done, with a way back. */
+    offer: (String, () -> Unit) -> Unit,
+    /** Moves to Trash without asking, because Undo follows. */
+    sweep: (List<Interaction>) -> Unit,
     /** Shows the archived conversations instead of the others. */
     archive: Boolean = false,
 ) {
@@ -215,16 +221,48 @@ internal fun ColumnScope.Inbox(
                         key = { "thread-" + it.address },
                         contentType = { "thread" },
                     ) { conversation ->
-                        ConversationRow(
-                            conversation,
-                            state,
-                            drafts.find { addressKey(it.number) == conversation.address },
-                            selecting,
-                            selected = conversation.address in picked.ids,
-                            hold = { picked.toggle(conversation.address) },
+                        val key = conversation.address
+                        val at = conversation.latest.timestamp
+                        val on = prefs.swipes && !selecting
+                        SwipeRow(
+                            if (!on) null
+                            else if (archive)
+                                Swipe("Restore", Icons.Outlined.Unarchive, leaves = true) {
+                                    model.change { it.copy(shelved = it.shelved - key) }
+                                    offer("Back in Messages") {
+                                        model.change { it.copy(shelved = it.shelved + (key to at)) }
+                                    }
+                                }
+                            else
+                                Swipe("Archive", Icons.Outlined.Archive, leaves = true) {
+                                    model.change { it.copy(shelved = it.shelved + (key to at)) }
+                                    offer("Archived") {
+                                        model.change { it.copy(shelved = it.shelved - key) }
+                                    }
+                                },
+                            if (!on) null
+                            else
+                                Swipe(
+                                    "Delete",
+                                    Icons.Outlined.Delete,
+                                    danger = true,
+                                    leaves = true,
+                                ) {
+                                    sweep(conversation.messages)
+                                },
+                            if (LocalReducedMotion.current) Modifier else Modifier.animateItem(),
                         ) {
-                            if (selecting) picked.toggle(conversation.address)
-                            else go(Screen(Page.Chat, conversation.latest.number))
+                            ConversationRow(
+                                conversation,
+                                state,
+                                drafts.find { addressKey(it.number) == conversation.address },
+                                selecting,
+                                selected = conversation.address in picked.ids,
+                                hold = { picked.toggle(conversation.address) },
+                            ) {
+                                if (selecting) picked.toggle(conversation.address)
+                                else go(Screen(Page.Chat, conversation.latest.number))
+                            }
                         }
                     }
                     if (!archive && !selecting && shelf.isNotEmpty())
@@ -693,6 +731,7 @@ internal fun ColumnScope.Thread(
             Text("Sum up $missed new messages")
         }
     PlannedHint(state.scheduled.filter { addressKey(it.number) == address }, go)
+    val haptics = LocalHapticFeedback.current
     Composer(
         number,
         state,
@@ -700,7 +739,10 @@ internal fun ColumnScope.Thread(
         go,
         group,
         withLine = ::withLine,
-        report = { problem = it },
+        report = {
+            problem = it
+            if (it != null) haptics.performHapticFeedback(HapticFeedbackType.Reject)
+        },
     ) {
         if (lines.size > 1 || choice !is LineChoice.Ready)
             LineMenu(lines, (choice as? LineChoice.Ready)?.id, picking, { picking = it }) { line ->
