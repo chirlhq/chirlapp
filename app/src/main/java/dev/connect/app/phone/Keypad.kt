@@ -294,7 +294,8 @@ private fun TwoLines(
                 Modifier.weight(1f)
                     .heightIn(min = 60.dp)
                     .squish(touches, .95f)
-                    .semantics { contentDescription = "Call with SIM ${line.slot}, ${line.label}" },
+                    .semantics { contentDescription =
+                            "Call with SIM ${line.slot}" + if (plain(line.label)) "" else ", ${line.label}" },
                 enabled = ready,
                 colors =
                     if (main) ButtonDefaults.buttonColors()
@@ -308,12 +309,13 @@ private fun TwoLines(
                 Capped {
                     Column(Modifier.weight(1f, fill = false)) {
                         Text(
-                            line.label,
+                            if (plain(line.label)) "SIM ${line.slot}" else line.label,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium,
                         )
-                        Text("SIM ${line.slot}", style = MaterialTheme.typography.labelMedium)
+                        if (!plain(line.label))
+                            Text("SIM ${line.slot}", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }

@@ -95,9 +95,7 @@ fun VoiceScreen(call: Call, revision: Int, minimize: () -> Unit) {
         remember(call, call.details.accountHandle) {
             call.details.accountHandle
                 ?.takeIf { accounts(context).size > 1 }
-                ?.let {
-                    context.getSystemService(TelecomManager::class.java).getPhoneAccount(it)?.label
-                }
+                ?.let { lineLabel(context, it) }
         }
     // Read through the revision, because the call object stays the same when its video changes.
     if (link != null && !ringing && remember(revision, call) { call.video }) {
@@ -681,13 +679,12 @@ private fun Live(
     if (status == Call.STATE_SELECT_PHONE_ACCOUNT)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             accounts(context).forEach { line ->
-                val label =
-                    context.getSystemService(TelecomManager::class.java).getPhoneAccount(line)?.label
+                val label = lineLabel(context, line)
                 SpringTonalButton(
                     { call.phoneAccountSelected(line, false) },
                     Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(min = ACTION),
                 ) {
-                    Text(label?.toString() ?: "SIM")
+                    Text(label)
                 }
             }
         }

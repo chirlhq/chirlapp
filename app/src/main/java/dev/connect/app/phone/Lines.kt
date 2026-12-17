@@ -44,9 +44,27 @@ internal fun chooseLine(general: String, person: String, available: List<String>
 val PhoneAccountHandle.key: String
     get() = componentName.flattenToShortString() + "/" + id
 
-fun lineLabel(context: Context, line: PhoneAccountHandle): String =
-    context.getSystemService(TelecomManager::class.java).getPhoneAccount(line)?.label?.toString()
-        ?: "SIM"
+/** Some phones only say "SIM1", and the carrier is easier to recognise. A name someone typed is kept. */
+fun lineLabel(context: Context, line: PhoneAccountHandle): String {
+    val label =
+        context.getSystemService(TelecomManager::class.java).getPhoneAccount(line)?.label?.toString()
+    return if (plain(label)) carrier(context, line) ?: label?.ifBlank { null } ?: "SIM" else label!!
+}
+
+/** Whether a SIM's name says no more than its number. */
+internal fun plain(label: String?) =
+    label.isNullOrBlank() || Regex("(?i)sim( ?card)?[ -]?\\d*").matches(label.trim())
+
+/** The name stored on the SIM, which stays the same without a signal or while roaming. */
+private fun carrier(context: Context, line: PhoneAccountHandle): String? {
+    if (Build.VERSION.SDK_INT < 30) return null
+    return try {
+        val phone = context.getSystemService(TelephonyManager::class.java)
+        phone.createForSubscriptionId(phone.getSubscriptionId(line)).simOperatorName?.ifBlank { null }
+    } catch (_: SecurityException) {
+        null
+    }
+}
 
 internal class CallLine(val handle: PhoneAccountHandle, val slot: Int, val label: String)
 
