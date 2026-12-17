@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Height of a button with text. Android keeps the area that reacts to touch at 48 dp. */
@@ -87,6 +88,8 @@ fun ColumnScope.ListWithAction(
     icon: ImageVector,
     tap: () -> Unit,
     show: Boolean = true,
+    /** Space beside the action, for a list that reaches the screen edge. */
+    side: Dp = 0.dp,
     /** A quieter action beside it. */
     also: @Composable () -> Unit = {},
     list: @Composable (PaddingValues) -> Unit,
@@ -96,7 +99,7 @@ fun ColumnScope.ListWithAction(
         list(PaddingValues(bottom = if (show) (if (cramped()) 132.dp else 76.dp) else 12.dp))
         androidx.compose.animation.AnimatedVisibility(
             show,
-            Modifier.align(Alignment.BottomEnd).padding(bottom = 12.dp),
+            Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = 12.dp),
             enter =
                 if (still) EnterTransition.None
                 else fadeIn(tween(160)) + scaleIn(spring(.7f, 420f), .8f),

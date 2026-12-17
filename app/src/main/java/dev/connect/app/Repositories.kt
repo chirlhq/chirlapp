@@ -1,5 +1,6 @@
 package dev.connect.app
 
+import dev.connect.app.model.byLetter
 import android.content.Context
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import dev.connect.app.data.PrivateStore
@@ -281,7 +282,7 @@ private class LocalData(private val context: Context) : ContactsRepository, Sett
             if (context.grants()[Access.Contacts] == Grant.Ready) {
                 people.addAll(loadDevicePeople(context))
             }
-            people.sortedBy { it.name.lowercase() }.content()
+            people.byLetter().flatMap { it.second }.content()
         }
 }
 

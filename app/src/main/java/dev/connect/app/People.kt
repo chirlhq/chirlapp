@@ -10,6 +10,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -22,14 +27,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.connect.app.art.Art
 import dev.connect.app.art.EmptyState
+import dev.connect.app.model.byLetter
 import dev.connect.app.phone.LinePicker
 import dev.connect.app.phone.placeVoiceCall
 import dev.connect.app.reminders.birthdayReminder
@@ -39,6 +53,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 fun launchExternal(context: Context, intent: Intent) {
     try {
@@ -76,8 +91,12 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
     val context = LocalContext.current
     val matches =
         remember(query, state.people) { state.contacts.filter { it.matches(query.trim()) } }
-    val (favourites, others) =
-        remember(matches, state.prefs) { matches.partition { it.favorite(state.prefs) } }
+    val groups =
+        remember(matches, state.prefs) {
+            val (favourites, others) = matches.partition { it.favorite(state.prefs) }
+            listOfNotNull(favourites.takeIf { it.isNotEmpty() }?.let { "Favourites" to it }) +
+                others.byLetter()
+        }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         OutlinedTextField(
             query,
@@ -125,9 +144,12 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
                             )
                         }
             }
-            for ((star, group) in listOf(true to favourites, false to others)) {
-                if (group.isNotEmpty())
-                    item { SectionTitle(if (star) "Favourites" else "All contacts") }
+            for ((title, group) in groups) {
+                stickyHeader(key = "title-$title", contentType = "title") {
+                    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+                        SectionTitle(title, Modifier.semantics { heading() })
+                    }
+                }
                 items(group, key = { it.id }) { person ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
@@ -147,10 +169,10 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        Modifier.padding(top = 16.dp, bottom = 8.dp),
+        modifier.padding(top = 16.dp, bottom = 8.dp),
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -274,7 +296,7 @@ fun PersonScreen(
     }
     val number = person.preferred(state.prefs)
     val star = person.favorite(state.prefs)
-    var filter by rememberSaveable { mutableStateOf("All") }
+    val pager = rememberPagerState { HISTORY_TABS.size }
     var video by rememberSaveable { mutableStateOf(false) }
     if (video) VideoSheet(person, number) { video = false }
     if (route.page == Page.Details) {
@@ -335,15 +357,6 @@ fun PersonScreen(
                     })
                 .sortedByDescending { it.timestamp }
         }
-    val shown =
-        history.filter {
-            when (filter) {
-                "All" -> true
-                "Calls" -> it.id.startsWith("call-") || it.id.startsWith("rec-")
-                "Notes" -> it.id.startsWith("note-")
-                else -> it.id.startsWith("sms-") || it.id.startsWith("mms-")
-            }
-        }
     var selected by remember { mutableStateOf<Interaction?>(null) }
     selected?.let { e ->
         AlertDialog(
@@ -353,240 +366,316 @@ fun PersonScreen(
             confirmButton = { TextButton({ selected = null }) { Text("Done") } },
         )
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        LazyColumn(Modifier.weight(1f)) {
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(vertical = 12.dp),
-                ) {
-                    Face(person, 68.dp, shape = RoundedCornerShape(24.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            person.name,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            if (unknown) "Unsaved number" else number,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    val who: @Composable () -> Unit = {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(vertical = 12.dp),
+            ) {
+                Face(person, 68.dp, shape = RoundedCornerShape(24.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        person.name,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        if (unknown) "Unsaved number" else number,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!unknown)
+                    SpringIconButton({
+                        change { it.copy(favourites = it.favourites + (person.id to !star)) }
+                    }) {
+                        Icon(
+                            if (star) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                            if (star) "Remove favourite" else "Add favourite",
+                            tint = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    if (!unknown)
-                        SpringIconButton({
-                            change { it.copy(favourites = it.favourites + (person.id to !star)) }
-                        }) {
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                SpringButton(
+                    { placeVoiceCall(context, number) },
+                    Modifier.weight(1f).heightIn(min = ACTION),
+                    shape = RoundedCornerShape(28.dp, 8.dp, 8.dp, 28.dp),
+                    contentPadding = PaddingValues(8.dp),
+                ) {
+                    if (!cramped()) {
+                        Icon(Icons.Outlined.Phone, null)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text("Call", maxLines = 1)
+                }
+                SpringTonalButton(
+                    { go(Screen(Page.Chat, number)) },
+                    Modifier.weight(1.35f).heightIn(min = ACTION),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(8.dp),
+                ) {
+                    if (!cramped()) {
+                        Icon(Icons.Outlined.ChatBubbleOutline, null)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text("Message", maxLines = 1)
+                }
+                SpringTonalButton(
+                    { video = true },
+                    Modifier.heightIn(min = ACTION),
+                    shape = RoundedCornerShape(8.dp, 28.dp, 28.dp, 8.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                ) {
+                    Icon(Icons.Outlined.Videocam, "Video call")
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton({
+                    go(
+                        if (unknown) Screen(Page.NewNumber, number)
+                        else Screen(Page.Details, person.id)
+                    )
+                }) {
+                    Icon(
+                        if (unknown) Icons.Outlined.PersonAdd else Icons.Outlined.ContactPage,
+                        null,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (unknown) "Add contact" else "Contact details")
+                }
+                LinePicker(state, change, person.numbers)
+            }
+        }
+    }
+    val events: @Composable ColumnScope.() -> Unit = {
+        HistoryTabs(pager)
+        ListWithAction(
+            "Remind me",
+            Icons.Outlined.Notifications,
+            { go(Screen(Page.Reminder, route.id)) },
+            side = 16.dp,
+            also = {
+                if (!unknown)
+                    SpringTonalButton(
+                        { go(Screen(Page.Note, person.id)) },
+                        Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Icon(Icons.Outlined.Description, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add note")
+                    }
+            },
+        ) { room ->
+            HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                HistoryList(HISTORY_TABS[page], history, person, route, state, room, go) {
+                    selected = it
+                }
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (!cramped() && maxHeight >= 480.dp)
+            Column {
+                who()
+                events()
+            }
+        else {
+            // Too little height to keep the person in view, so that part scrolls away first.
+            val room = maxHeight
+            val outer = rememberScrollState()
+            val first =
+                remember(outer) {
+                    object : NestedScrollConnection {
+                        override fun onPreScroll(available: Offset, source: NestedScrollSource) =
+                            if (available.y < 0)
+                                Offset(0f, -outer.dispatchRawDelta(-available.y))
+                            else Offset.Zero
+                    }
+                }
+            Column(Modifier.nestedScroll(first).verticalScroll(outer)) {
+                who()
+                Column(Modifier.height(room)) { events() }
+            }
+        }
+    }
+}
+
+private val HISTORY_TABS = listOf("All", "Calls", "Texts", "Notes")
+
+/** The line under the tabs follows the finger while the pages are swiped. */
+@Composable
+private fun HistoryTabs(pager: PagerState) {
+    val scope = rememberCoroutineScope()
+    val still = LocalReducedMotion.current
+    val line = MaterialTheme.colorScheme.primary
+    val rail = MaterialTheme.colorScheme.outlineVariant
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup().drawBehind {
+            val tab = size.width / HISTORY_TABS.size
+            val at = pager.currentPage + pager.currentPageOffsetFraction
+            val left = (if (layoutDirection == LayoutDirection.Ltr) at else HISTORY_TABS.size - 1 - at) * tab
+            drawRect(rail, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
+            drawRect(line, Offset(left, size.height - 3.dp.toPx()), Size(tab, 3.dp.toPx()))
+        }
+    ) {
+        HISTORY_TABS.forEachIndexed { index, name ->
+            val on = pager.targetPage == index
+            Box(
+                Modifier.weight(1f)
+                    .heightIn(min = 48.dp)
+                    .selectable(on, role = Role.Tab) {
+                        scope.launch {
+                            if (still) pager.scrollToPage(index)
+                            else pager.animateScrollToPage(index)
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    name,
+                    color = if (on) line else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryList(
+    filter: String,
+    history: List<Interaction>,
+    person: Person,
+    route: Screen,
+    state: AppState,
+    room: PaddingValues,
+    go: (Screen) -> Unit,
+    select: (Interaction) -> Unit,
+) {
+    val shown =
+        remember(filter, history) {
+            history.filter {
+                when (filter) {
+                    "All" -> true
+                    "Calls" -> it.id.startsWith("call-") || it.id.startsWith("rec-")
+                    "Notes" -> it.id.startsWith("note-")
+                    else -> it.id.startsWith("sms-") || it.id.startsWith("mms-")
+                }
+            }
+        }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding =
+            PaddingValues(start = 16.dp, end = 16.dp, bottom = room.calculateBottomPadding()),
+    ) {
+        if (shown.isEmpty())
+            item {
+                EmptyState(
+                    if (filter == "Calls") Art.Cradle else Art.Trays,
+                    if (filter == "All") "No activity yet"
+                    else "No " + filter.lowercase() + " yet",
+                )
+            }
+        if (state.notes == Content.Retry) item { Text("Private notes couldn’t be opened.") }
+        shown
+            .groupBy { day(it.timestamp) }
+            .forEach { (date, rows) ->
+                item { SectionTitle(date) }
+                items(rows, key = { it.id }) { e ->
+                    val note = e.id.startsWith("note-")
+                    val call = e.id.startsWith("call-")
+                    val reminder = e.id.startsWith("reminder-")
+                    val recording = e.id.startsWith("rec-")
+                    val rail = MaterialTheme.colorScheme.secondaryContainer
+                    val last = e.id == rows.last().id
+                    Row(
+                        Modifier.fillMaxWidth()
+                            // Joins the events of one day.
+                            .drawBehind {
+                                if (!last)
+                                    drawLine(
+                                        rail,
+                                        Offset(19.dp.toPx(), 52.dp.toPx()),
+                                        Offset(19.dp.toPx(), size.height + 10.dp.toPx()),
+                                        2.dp.toPx(),
+                                    )
+                            }
+                            .clickable {
+                                when {
+                                    note ->
+                                        go(
+                                            Screen(
+                                                Page.Note,
+                                                person.id,
+                                                e.id.removePrefix("note-"),
+                                            )
+                                        )
+                                    call -> select(e)
+                                    recording ->
+                                        go(Screen(Page.Recording, e.id.removePrefix("rec-")))
+                                    reminder ->
+                                        go(
+                                            Screen(
+                                                Page.Reminder,
+                                                route.id,
+                                                "edit:" + e.id.removePrefix("reminder-"),
+                                            )
+                                        )
+                                    else -> go(Screen(Page.Chat, e.number))
+                                }
+                            }
+                            .padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier.size(38.dp)
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceContainer,
+                                    CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(
-                                if (star) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                                if (star) "Remove favourite" else "Add favourite",
+                                when {
+                                    note -> Icons.Outlined.Description
+                                    call -> Icons.Outlined.Phone
+                                    recording -> Icons.Outlined.Mic
+                                    reminder -> Icons.Outlined.Notifications
+                                    else -> Icons.Outlined.ChatBubbleOutline
+                                },
+                                null,
+                                Modifier.size(19.dp),
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SpringButton(
-                        { placeVoiceCall(context, number) },
-                        Modifier.weight(1f).heightIn(min = ACTION),
-                        shape = RoundedCornerShape(28.dp, 8.dp, 8.dp, 28.dp),
-                        contentPadding = PaddingValues(8.dp),
-                    ) {
-                        if (!cramped()) {
-                            Icon(Icons.Outlined.Phone, null)
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text("Call", maxLines = 1)
-                    }
-                    SpringTonalButton(
-                        { go(Screen(Page.Chat, number)) },
-                        Modifier.weight(1.35f).heightIn(min = ACTION),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(8.dp),
-                    ) {
-                        if (!cramped()) {
-                            Icon(Icons.Outlined.ChatBubbleOutline, null)
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text("Message", maxLines = 1)
-                    }
-                    SpringTonalButton(
-                        { video = true },
-                        Modifier.heightIn(min = ACTION),
-                        shape = RoundedCornerShape(8.dp, 28.dp, 28.dp, 8.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                    ) {
-                        Icon(Icons.Outlined.Videocam, "Video call")
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton({
-                        go(
-                            if (unknown) Screen(Page.NewNumber, number)
-                            else Screen(Page.Details, person.id)
-                        )
-                    }) {
-                        Icon(
-                            if (unknown) Icons.Outlined.PersonAdd else Icons.Outlined.ContactPage,
-                            null,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (unknown) "Add contact" else "Contact details")
-                    }
-                    LinePicker(state, change, person.numbers)
-                }
-                Row(Modifier.fillMaxWidth()) {
-                    listOf("All", "Calls", "Texts", "Notes").forEach { f ->
-                        Column(
-                            Modifier.weight(1f).clickable { filter = f },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Box(
-                                Modifier.heightIn(min = 48.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    f,
-                                    color =
-                                        if (filter == f) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                            }
-                            HorizontalDivider(
-                                thickness = if (filter == f) 3.dp else 1.dp,
-                                color =
-                                    if (filter == f) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outlineVariant,
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                when {
+                                    note -> "Private note"
+                                    call -> e.label
+                                    recording -> "Recording"
+                                    reminder -> if (e.pending) "Reminder" else "Reminder done"
+                                    e.incoming -> person.name
+                                    else -> "You"
+                                },
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                if (call) e.number else e.label,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        Text(e.time, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
-            if (shown.isEmpty())
-                item {
-                    EmptyState(
-                        if (filter == "Calls") Art.Cradle else Art.Trays,
-                        if (filter == "All") "No activity yet"
-                        else "No " + filter.lowercase() + " yet",
-                    )
-                }
-            if (state.notes == Content.Retry) item { Text("Private notes couldn’t be opened.") }
-            shown
-                .groupBy { day(it.timestamp) }
-                .forEach { (date, rows) ->
-                    item { SectionTitle(date) }
-                    items(rows, key = { it.id }) { e ->
-                        val note = e.id.startsWith("note-")
-                        val call = e.id.startsWith("call-")
-                        val reminder = e.id.startsWith("reminder-")
-                        val recording = e.id.startsWith("rec-")
-                        val rail = MaterialTheme.colorScheme.secondaryContainer
-                        val last = e.id == rows.last().id
-                        Row(
-                            Modifier.fillMaxWidth()
-                                // Joins the events of one day.
-                                .drawBehind {
-                                    if (!last)
-                                        drawLine(
-                                            rail,
-                                            Offset(19.dp.toPx(), 52.dp.toPx()),
-                                            Offset(19.dp.toPx(), size.height + 10.dp.toPx()),
-                                            2.dp.toPx(),
-                                        )
-                                }
-                                .clickable {
-                                    when {
-                                        note ->
-                                            go(
-                                                Screen(
-                                                    Page.Note,
-                                                    person.id,
-                                                    e.id.removePrefix("note-"),
-                                                )
-                                            )
-                                        call -> selected = e
-                                        recording ->
-                                            go(Screen(Page.Recording, e.id.removePrefix("rec-")))
-                                        reminder ->
-                                            go(
-                                                Screen(
-                                                    Page.Reminder,
-                                                    route.id,
-                                                    "edit:" + e.id.removePrefix("reminder-"),
-                                                )
-                                            )
-                                        else -> go(Screen(Page.Chat, e.number))
-                                    }
-                                }
-                                .padding(vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(
-                                Modifier.size(38.dp)
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceContainer,
-                                        CircleShape,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    when {
-                                        note -> Icons.Outlined.Description
-                                        call -> Icons.Outlined.Phone
-                                        recording -> Icons.Outlined.Mic
-                                        reminder -> Icons.Outlined.Notifications
-                                        else -> Icons.Outlined.ChatBubbleOutline
-                                    },
-                                    null,
-                                    Modifier.size(19.dp),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    when {
-                                        note -> "Private note"
-                                        call -> e.label
-                                        recording -> "Recording"
-                                        reminder -> if (e.pending) "Reminder" else "Reminder done"
-                                        e.incoming -> person.name
-                                        else -> "You"
-                                    },
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Text(
-                                    if (call) e.number else e.label,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Text(e.time, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-        }
-        ActionTray {
-            if (!unknown)
-                SpringTonalButton(
-                    { go(Screen(Page.Note, person.id)) },
-                ) {
-                    Icon(Icons.Outlined.Description, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add note")
-                }
-            SpringTonalButton(
-                { go(Screen(Page.Reminder, route.id)) },
-            ) {
-                Icon(Icons.Outlined.Notifications, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Remind me")
-            }
-        }
     }
 }
 
