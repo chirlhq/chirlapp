@@ -1,6 +1,6 @@
 # Chirl for Android
 
-Open this directory as the Android Studio project. It contains a single Kotlin/Compose application. The app is called Chirl. Its package is still `dev.connect.app`. Version 0.9.14; 1.0.0 is kept for the full release. See [the product spec](../spec.md) and [screen references](../screenshots/index.html).
+Open this directory as the Android Studio project. It contains a single Kotlin/Compose application. The app is called Chirl. Its package is `app.chirl`. Version 0.9.15; 1.0.0 is kept for the full release. See [the product spec](../spec.md) and [screen references](../screenshots/index.html).
 
 ## Run
 
@@ -10,7 +10,7 @@ Use JDK 21 and the Android 37.0 SDK with build tools 36.0.0. The app supports An
 ./gradlew assembleDebug testDebugUnitTest lintDebug
 ./gradlew connectedDebugAndroidTest
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n dev.connect.app/.MainActivity
+adb shell am start -n app.chirl/.MainActivity
 ```
 
 The connected suite requires a disposable emulator or test device on Android 10 or newer. It creates a synthetic local contact. Use a clean emulator for first-run checks.
@@ -92,16 +92,16 @@ The drawings are made in `design/hairline`, one `.js` file each. Open a `hairlin
 | H02 | Audio files from other apps can be added to a person on any phone. They are encrypted in pieces (`recording/SealedAudio.kt`) and linked to a call when the time fits. |
 | H03 | Off until turned on. Summaries quote the main sentences, plans and questions from a chat or recording (`smart/Gist.kt`). This is fixed rules, not a language model. Recordings need Android 13 and a speech recogniser on the phone; Chirl never uses one on the internet. Nothing is sent or saved without a tap. |
 
-- Debug builds contain a pretend carrier for an emulator: `adb shell am broadcast -n dev.connect.app/.fake.FakeCarrierControl -a setup`, then `ring --es number 5555210102`, `video`, `record`, `speech`, `end` or `remove`. Numbers ending in 9 refuse video.
+- Debug builds contain a pretend carrier for an emulator: `adb shell am broadcast -n app.chirl/.fake.FakeCarrierControl -a setup`, then `ring --es number 5555210102`, `video`, `record`, `speech`, `end` or `remove`. Numbers ending in 9 refuse video.
 - Checked on 17 December 2026 on an Android 15 emulator, by hand and with 38 device tests: the features above, dark theme, 160% text, 200% text on a 320 dp wide screen, a first run with all access refused, access removed later, restoring into an empty app, reminders after a restart and a time zone change, and spoken names on the controls of 16 screens.
 - **Not checked, and needed before 1.0.0:** real calls and carriers, carrier video, real photo messages, two real SIMs, Bluetooth and headsets, the ear sensor, recording on a phone that allows it, real speech recognition, TalkBack by ear, and Android 10.
 
 ## Navigation and access checks
 
-- Open `connect://open/` followed by activity, calls, messages, contacts, contacts/new, settings, setup, notifications, reminders or privacy. Links navigate only. Unknown paths are ignored.
+- Open `chirl://open/` followed by activity, calls, messages, contacts, contacts/new, settings, setup, notifications, reminders or privacy. Links navigate only. Unknown paths are ignored.
 - Deny access and continue. Verify that all four tabs work and Contacts allows an offline save. Enable device contacts from Settings → Default apps & access, then revoke it in Android Settings. Provider rows should disappear and local entries should remain.
 - Open a form, enter a name and number, rotate, then save. Verify the timeline and return to Contacts. Check the same flow with dark appearance and large fonts.
-- Test notification routing with `adb shell am start -a android.intent.action.VIEW -d connect://open/notifications dev.connect.app`. Repeat the command and press Back once.
+- Test notification routing with `adb shell am start -a android.intent.action.VIEW -d chirl://open/notifications app.chirl`. Repeat the command and press Back once.
 
 No call, SMS or notification samples are inserted into live data. The sample activity feed is a Compose preview. The role prompts and system UI in the reference images are illustrative.
 

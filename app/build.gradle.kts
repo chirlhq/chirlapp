@@ -5,14 +5,14 @@ plugins {
 }
 
 android {
-    namespace = "dev.connect.app"
+    namespace = "app.chirl"
     compileSdk = 37
     defaultConfig {
-        applicationId = "dev.connect.app"
+        applicationId = "app.chirl"
         minSdk = 29
         targetSdk = 37
-        versionCode = 29
-        versionName = "0.9.14"
+        versionCode = 30
+        versionName = "0.9.15"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {

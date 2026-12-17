@@ -47,7 +47,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="connect" android:host="open" />
+                <data android:scheme="chirl" android:host="open" />
             </intent-filter>
             <!-- Sharing to a person from another app. Nothing is sent without a tap. -->
             <intent-filter>
