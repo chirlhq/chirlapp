@@ -106,7 +106,7 @@ internal fun rememberDialled(): Dialled {
 
 /** People and recent numbers for what is typed. */
 @Composable
-internal fun Matches(state: AppState, typed: Dialled, save: (String) -> Unit) {
+internal fun Matches(state: AppState, typed: Dialled, profile: (Person) -> Unit, save: (String) -> Unit) {
     val context = LocalContext.current
     val number = typed.number
     // Searching takes longer than one frame with many contacts, so the keys never wait for it.
@@ -127,6 +127,26 @@ internal fun Matches(state: AppState, typed: Dialled, save: (String) -> Unit) {
         }
     val shown = result?.first
     val found = result?.second.orEmpty()
+    val exact = found.singleOrNull()?.takeIf {
+        shown == number && number.count(Char::isDigit) >= 7 && matchNumber(it.number, number)
+    }?.person
+    if (exact != null) {
+        Box(Modifier.fillMaxSize().padding(bottom = 4.dp), Alignment.BottomCenter) {
+            Row(
+                Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)
+                    .clickable(onClickLabel = "Open contact") { profile(exact) }
+                    .heightIn(min = 48.dp).padding(start = 6.dp, end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Face(exact, 34.dp)
+                Text(exact.name, style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        return
+    }
     val list = rememberLazyListState()
     LaunchedEffect(shown) { list.scrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize(), list) {
@@ -145,8 +165,7 @@ internal fun Matches(state: AppState, typed: Dialled, save: (String) -> Unit) {
 }
 
 /**
- * The keypad. It slides up inside Calls, under the list that it filters. It uses the same flat
- * background, soft tiles and pills as the rest of Connect.
+ * The keypad slides up inside Calls, under the list that it filters.
  */
 @Composable
 internal fun DialPanel(
@@ -158,13 +177,12 @@ internal fun DialPanel(
     close: () -> Unit,
 ) {
     val context = LocalContext.current
-    val colors = MaterialTheme.colorScheme
     val number = typed.number
     var pulled by remember { mutableFloatStateOf(0f) }
     val far = with(LocalDensity.current) { 56.dp.toPx() }
     Column(
         Modifier.fillMaxWidth()
-            .background(colors.background)
+            .background(MaterialTheme.colorScheme.background)
             .draggable(
                 rememberDraggableState { pulled += it },
                 Orientation.Vertical,
@@ -172,15 +190,14 @@ internal fun DialPanel(
                 onDragStopped = { speed -> if (pulled > far && speed >= 0f) close() },
             )
     ) {
-        HorizontalDivider(color = colors.outlineVariant.copy(alpha = .6f))
+
         Column(
-            Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            NumberField(state, typed, close)
+            NumberField(typed, close)
             DialKeys(
                 key,
-                colors.surfaceContainer,
                 // Once a number has been started, a held key is more likely a slow finger.
                 hold =
                     if (number.isNotEmpty()) null
@@ -197,22 +214,40 @@ internal fun DialPanel(
             ) {
                 typed.type(it.toString())
             }
-            Row(
+            val last =
+                (state.calls as? Content.Ready)?.value?.firstOrNull {
+                    it.label.startsWith("Outgoing") && it.number.isNotBlank()
+                }
+            val lines = remember(state.grants) { callLines(context) }
+            if (lines.size == 2)
+                TwoLines(
+                    lines,
+                    // The SIM kept for this person, or else the usual one, stands out.
+                    state.prefs?.callLines?.get(addressKey(number)) ?: state.prefs?.callLine.orEmpty(),
+                    ready = number.isNotEmpty() || last != null,
+                    chat =
+                        if (number.any(Char::isDigit) && number.all { it in "0123456789+" })
+                            ({ openChat(context, number) })
+                        else null,
+                ) { line ->
+                    if (number.isNotEmpty()) placeVoiceCall(context, number, line)
+                    else last?.let { typed.fill(it.number) }
+                }
+            else Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                LinePicker(state, change)
-                val last =
-                    (state.calls as? Content.Ready)?.value?.firstOrNull {
-                        it.label.startsWith("Outgoing") && it.number.isNotBlank()
-                    }
+                Box(Modifier.weight(.72f), contentAlignment = Alignment.Center) {
+                    LinePicker(state, change, compact = true)
+                }
                 SpringButton(
                     {
                         // As on other phones, the first tap brings back the last number.
                         if (number.isNotEmpty()) placeVoiceCall(context, number)
                         else last?.let { typed.fill(it.number) }
                     },
-                    Modifier.weight(1f).heightIn(min = 54.dp),
+                    Modifier.weight(1f).heightIn(min = 52.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                     enabled = number.isNotEmpty() || last != null,
                 ) {
                     Icon(Icons.Outlined.Phone, null, Modifier.size(22.dp))
@@ -222,25 +257,104 @@ internal fun DialPanel(
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
+                Box(Modifier.weight(.72f), contentAlignment = Alignment.Center) {
+                    if (number.any(Char::isDigit) && number.all { it in "0123456789+" })
+                        FilledTonalIconButton({ openChat(context, number) }) {
+                            Icon(Icons.Outlined.ChatBubbleOutline, "Message this number")
+                        }
+                }
             }
         }
     }
 }
 
-/** The number, and whose it is. Its height is fixed, so the keys stay still. */
+/**
+ * One Call button per SIM. They never move or swap, because a habit formed on one side must not
+ * start using the other SIM.
+ */
 @Composable
-private fun NumberField(state: AppState, typed: Dialled, close: () -> Unit) {
+private fun TwoLines(
+    lines: List<CallLine>,
+    usual: String,
+    ready: Boolean,
+    chat: (() -> Unit)?,
+    call: (android.telecom.PhoneAccountHandle) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val chosen = lines.any { it.handle.key == usual }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        lines.forEach { line ->
+            val main = !chosen || line.handle.key == usual
+            val touches = remember { MutableInteractionSource() }
+            Button(
+                { call(line.handle) },
+                Modifier.weight(1f)
+                    .heightIn(min = 60.dp)
+                    .squish(touches, .95f)
+                    .semantics { contentDescription = "Call with SIM ${line.slot}, ${line.label}" },
+                enabled = ready,
+                colors =
+                    if (main) ButtonDefaults.buttonColors()
+                    else
+                        ButtonDefaults.buttonColors(colors.primaryContainer, colors.onPrimaryContainer),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                interactionSource = touches,
+            ) {
+                Icon(Icons.Outlined.Phone, null, Modifier.size(26.dp))
+                Spacer(Modifier.width(10.dp))
+                Capped {
+                    Column(Modifier.weight(1f, fill = false)) {
+                        Text(
+                            line.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text("SIM ${line.slot}", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+        // Always in place, so the Call buttons keep their size while typing.
+        FilledTonalIconButton({ chat?.invoke() }, Modifier.size(52.dp), enabled = chat != null) {
+            Icon(Icons.Outlined.ChatBubbleOutline, "Message this number", Modifier.size(24.dp))
+        }
+    }
+}
+
+// Only introduce separators. Never add, drop or substitute a dialled character.
+@Composable
+internal fun displayNumber(raw: String): String {
+    val context = LocalContext.current
+    return remember(raw, context) {
+        if (raw.length !in 7..16 || raw.any { it !in "0123456789+" }) return@remember raw
+        val region = context.getSystemService(android.telephony.TelephonyManager::class.java)
+            ?.networkCountryIso.orEmpty().uppercase(java.util.Locale.ROOT)
+        android.telephony.PhoneNumberUtils.formatNumber(raw, region)
+            ?.takeIf { formatted -> formatted.filter { it in DIALLABLE } == raw } ?: raw
+    }
+}
+
+/** Keep selection, paste and backspace in raw digit positions. */
+internal class DialOffsets(private val display: String) : androidx.compose.ui.text.input.OffsetMapping {
+    private val digits = display.indices.filter { display[it] in DIALLABLE }
+    override fun originalToTransformed(offset: Int) = digits.getOrElse(offset) { display.length }
+    override fun transformedToOriginal(offset: Int) = digits.count { it < offset }
+}
+
+/** The field stays at a fixed height so the keypad never moves while typing. */
+@Composable
+private fun NumberField(typed: Dialled, close: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val number = typed.number
-    val person =
-        remember(number, state.people) {
-            if (number.count(Char::isDigit) <= 6) null
-            else state.contacts.find { p -> p.numbers.any { matchNumber(it, number) } }
-        }
+    val shown = displayNumber(number)
     Row(
         Modifier.fillMaxWidth()
             .height(64.dp)
-            .background(colors.surfaceContainer, RoundedCornerShape(28.dp))
+
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -255,8 +369,11 @@ private fun NumberField(state: AppState, typed: Dialled, close: () -> Unit) {
                     typed::edit,
                     Modifier.fillMaxWidth().semantics { contentDescription = "Phone number" },
                     singleLine = true,
+                    visualTransformation = {
+                        androidx.compose.ui.text.input.TransformedText(AnnotatedString(shown), DialOffsets(shown))
+                    },
                     textStyle =
-                        TextStyleFor(number.length)
+                        textStyleFor(shown.length)
                             .copy(color = colors.onSurface, textAlign = TextAlign.Center),
                     cursorBrush = SolidColor(colors.primary),
                     decorationBox = { text ->
@@ -272,14 +389,6 @@ private fun NumberField(state: AppState, typed: Dialled, close: () -> Unit) {
                     },
                 )
             }
-            if (person != null)
-                Text(
-                    person.name,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
         }
         Box(Modifier.size(48.dp)) {
             if (number.isNotEmpty())
@@ -305,10 +414,10 @@ private fun NumberField(state: AppState, typed: Dialled, close: () -> Unit) {
 }
 
 @Composable
-private fun TextStyleFor(length: Int) =
+private fun textStyleFor(length: Int) =
     MaterialTheme.typography.headlineSmall.copy(
-        fontSize = if (length <= 14) 28.sp else if (length <= 18) 22.sp else 17.sp,
-        fontWeight = FontWeight.Normal,
+        fontSize = if (length <= 11) 36.sp else if (length <= 14) 31.sp else if (length <= 18) 22.sp else 17.sp,
+        fontWeight = FontWeight.Medium,
     )
 
 private fun marked(text: String, places: List<Int>, color: Color): AnnotatedString =
@@ -353,14 +462,19 @@ private fun SuggestionRow(match: Suggestion, pick: () -> Unit, call: () -> Unit)
 @Composable
 internal fun DialKeys(
     height: Dp,
-    tile: Color,
     hold: ((Char) -> Unit)? = null,
     press: (Char) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        Modifier.fillMaxWidth()
+            .background(androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.background,
+                MaterialTheme.colorScheme.primaryContainer, .58f), RoundedCornerShape(40.dp))
+            .padding(horizontal = 9.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         listOf("123", "456", "789", "*0#").forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { DialKey(it, height, tile, hold, press) }
+                row.forEach { DialKey(it, height, hold, press) }
             }
         }
     }
@@ -370,7 +484,6 @@ internal fun DialKeys(
 private fun RowScope.DialKey(
     key: Char,
     height: Dp,
-    tile: Color,
     hold: ((Char) -> Unit)?,
     press: (Char) -> Unit,
 ) {
@@ -380,16 +493,16 @@ private fun RowScope.DialKey(
     val down by touches.collectIsPressedAsState()
     val color by
         animateColorAsState(
-            if (down) colors.secondaryContainer else tile,
-            tween(if (down) 0 else 260),
+            if (down) colors.primary.copy(alpha = .18f) else Color.Transparent,
+            tween(if (down || LocalReducedMotion.current) 0 else 230),
             label = "key",
         )
     Column(
         Modifier.weight(1f)
             .height(height)
             .squish(touches, .94f, feel = null)
-            .clip(RoundedCornerShape(24.dp))
-            .drawBehind { drawRect(color) }
+            .clip(CircleShape)
+            .drawBehind { drawCircle(color, radius = size.minDimension * .49f) }
             .combinedClickable(
                 touches,
                 null,
@@ -421,12 +534,16 @@ private fun RowScope.DialKey(
     ) {
         Text(
             key.toString(),
-            fontSize = 24.sp,
-            lineHeight = 28.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = if (height >= 58.dp) 30.sp else 24.sp,
+            lineHeight = if (height >= 58.dp) 32.sp else 28.sp,
+            fontWeight = FontWeight.Medium,
             color = colors.onSurface,
         )
         val letters = keyLetters(key)
+        if (key == '1' && height >= 52.dp) {
+            if (hold != null) Icon(Icons.Outlined.Voicemail, null, Modifier.size(14.dp), tint = colors.onSurfaceVariant)
+            else Spacer(Modifier.height(12.dp))
+        }
         if (letters.isNotEmpty() && height >= 52.dp)
             Text(
                 letters,

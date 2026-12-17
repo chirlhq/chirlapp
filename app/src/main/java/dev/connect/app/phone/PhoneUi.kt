@@ -15,11 +15,11 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -41,6 +41,7 @@ internal fun LinePicker(
     state: AppState,
     change: ((Preferences) -> Preferences) -> Unit,
     numbers: List<String> = emptyList(),
+    compact: Boolean = false,
 ) {
     val context = LocalContext.current
     val lines = remember(state.grants) { accounts(context).map { it.key to lineLabel(context, it) } }
@@ -53,7 +54,12 @@ internal fun LinePicker(
     val automatic = if (keys.isEmpty()) "Android’s choice" else "Same as other calls"
     val options = listOf("" to "Auto SIM") + lines + (ASK to "Ask")
     Box {
-        TextButton({ expanded = true }) {
+        if (compact) {
+            val label = options.find { it.first == current }?.second ?: "Choose SIM"
+            FilledTonalIconButton({ expanded = true }) {
+                Icon(Icons.Outlined.SimCard, "Choose SIM, $label")
+            }
+        } else TextButton({ expanded = true }) {
             Text(
                 options.find { it.first == current }?.second ?: "Choose SIM",
                 Modifier.widthIn(max = 88.dp),
@@ -144,12 +150,12 @@ fun CallsScreen(
     val still = LocalReducedMotion.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Roomy keys, but the list they filter keeps about a third.
-        val key = ((maxHeight * .67f - 187.dp) / 4).coerceIn(44.dp, 60.dp)
+        val key = ((maxHeight * .82f - 208.dp) / 4).coerceIn(48.dp, 72.dp)
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                 ListWithAction("Keypad", Icons.Outlined.Dialpad, { open = true }, show = !open) {
                     room ->
-                    if (open && typed.number.isNotEmpty()) Matches(state, typed) { go(Screen(Page.NewNumber, it)) }
+                    if (open && typed.number.isNotEmpty()) Matches(state, typed, { go(Screen(Page.Timeline, it.id)) }) { go(Screen(Page.NewNumber, it)) }
                     else
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
                             item {

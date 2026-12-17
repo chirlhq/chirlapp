@@ -6,6 +6,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class KeypadSearchTest {
+    @Test
+    fun dialCursorSurvivesFormatting() {
+        for (text in listOf("", "*123#", "(202) 555-0137", "+91 98111 22233")) {
+            val offsets = DialOffsets(text)
+            val count = text.count { it in "0123456789+*#" }
+            for (i in 0..count) {
+                assertEquals(i, offsets.transformedToOriginal(offsets.originalToTransformed(i)))
+            }
+            for (i in 0..text.length) {
+                assertEquals(text.take(i).count { it in "0123456789+*#" }, offsets.transformedToOriginal(i))
+            }
+        }
+    }
+
     private val akash = Person("a", "Akash Mehta", "+91 90000 01230")
     private val riya = Person("r", "Riya Shah", "9811122233")
     private val jose = Person("j", "José", "9822244455")

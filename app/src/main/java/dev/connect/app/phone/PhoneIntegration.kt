@@ -500,7 +500,7 @@ class CallActivity : ComponentActivity() {
                 val call = CallRegistry.current
                 val revision = CallRegistry.revision
                 if (call == null) LaunchedEffect(Unit) { finish() }
-                else VoiceScreen(call, revision, prefs.pip) { finish() }
+                else VoiceScreen(call, revision) { finish() }
             }
         }
     }

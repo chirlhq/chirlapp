@@ -3,9 +3,12 @@
 package dev.connect.app.phone
 
 import android.content.Context
+import android.os.Build
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import dev.connect.app.Preferences
 import dev.connect.app.data.PrivateStore
 import kotlinx.serialization.json.Json
@@ -44,6 +47,31 @@ val PhoneAccountHandle.key: String
 fun lineLabel(context: Context, line: PhoneAccountHandle): String =
     context.getSystemService(TelecomManager::class.java).getPhoneAccount(line)?.label?.toString()
         ?: "SIM"
+
+internal class CallLine(val handle: PhoneAccountHandle, val slot: Int, val label: String)
+
+/** SIMs in the order of their slots. Two SIMs can have the same name, so the slot tells them apart. */
+internal fun callLines(context: Context): List<CallLine> {
+    val lines = accounts(context)
+    val slots =
+        lines.map {
+            if (Build.VERSION.SDK_INT < 30) -1
+            else
+                try {
+                    SubscriptionManager.getSlotIndex(
+                        context.getSystemService(TelephonyManager::class.java).getSubscriptionId(it)
+                    )
+                } catch (_: SecurityException) {
+                    -1
+                }
+        }
+    val known = slots.all { it >= 0 } && slots.toSet().size == slots.size
+    return lines
+        .mapIndexed { i, line ->
+            CallLine(line, (if (known) slots[i] else i) + 1, lineLabel(context, line))
+        }
+        .sortedBy { it.slot }
+}
 
 /** Whether a SIM can make video calls over the mobile network. Most carriers do not offer it. */
 fun videoLines(context: Context): List<PhoneAccountHandle> {
