@@ -92,6 +92,8 @@ private fun Preferences.combine(other: Preferences) =
         muted = muted + other.muted,
         pinned = pinned + other.pinned,
         shelved = other.shelved + shelved,
+        lanes = other.lanes + lanes,
+        offersFor = if (offersFor == 0) other.offersFor else offersFor,
         trusted = trusted + other.trusted,
         theme = if (theme == defaults.theme) other.theme else theme,
         reducedMotion = reducedMotion || other.reducedMotion,

@@ -4,7 +4,7 @@ CHIRL · PUBLISHING ON GOOGLE PLAY · 17 DEC 2026
 
 > how Chirl goes from this folder to the Play Store.
 > a checklist, in order. not legal advice.
-> last checked with version 0.9.16, build 31.
+> last checked with version 0.9.17, build 32.
 
 ## what this file is
 
@@ -215,6 +215,28 @@ Who: you, then dev.
 - After 14 days, **Apply for production** and answer Google's questions about the test.
 - Dev sets `versionName = "1.0.0"`, raises `versionCode`, builds again.
 - Upload to **Production** and roll out.
+
+## updating the closed test
+
+Who: dev builds, you upload.
+
+1. Raise `versionCode` by one and set the new `versionName` in `app/build.gradle.kts`.
+2. Run `./gradlew bundleRelease`. The file is `app/build/outputs/bundle/release/app-release.aab`.
+3. In Play Console: **Test and release** → **Testing** → **Closed testing** → the Chirl testers track → **Create new release**.
+4. Upload the `.aab`, paste the release notes, **Save**, **Review release**, **Start rollout**.
+5. Testers get the update from the Play Store. The 14 days keep counting.
+
+Release notes for 0.9.17 (build 32), under 500 characters:
+
+```
+Messages now sorts itself: Personal, Money, Updates and Offers.
+Offers arrive quietly, and can clear themselves after 7 or 30 days.
+Deliveries: see what's on the way, arriving today, or missed.
+Move any sender to another lane, and it stays there.
+Swipe between Activity, Calls, Messages and Contacts.
+Links in texts open with a tap. Select part of a message to copy it.
+Clearer code alerts, and call controls in the notification.
+```
 
 ## what still needs making
 

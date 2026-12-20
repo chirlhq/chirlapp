@@ -11,6 +11,12 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import app.chirl.smart.findLinks
+import app.chirl.smart.Lane
+import app.chirl.smart.Parcel
+import app.chirl.smart.parcels
+import app.chirl.smart.threadLane
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.spring
@@ -75,14 +81,31 @@ internal fun ColumnScope.Inbox(
             state.conversations.sortedByDescending { it.address in prefs.pinned }
                 .partition { it.shelved(prefs) }
         }
-    val shown = if (archive) shelf else open
+    var lane by rememberSaveable { mutableStateOf(Lane.Personal) }
+    // Reading every conversation takes a moment, so it runs off the main thread. Until it is done,
+    // and for a conversation that is new since, the sender alone decides.
+    val sorted by
+        produceState(emptyMap<String, Lane>(), state.conversations, prefs.lanes) {
+            value = withContext(Dispatchers.Default) { state.conversations.associate { it.address to it.lane(prefs) } }
+        }
+    fun laneOf(c: Conversation) = sorted[c.address] ?: c.quickLane(prefs)
+    val counts = remember(open, sorted) { open.filter { it.unread > 0 }.groupingBy(::laneOf).eachCount() }
+    val shown = if (archive) shelf else open.filter { laneOf(it) == lane }
+    val parcels by
+        produceState(emptyList<Parcel>(), state.messages) {
+            val texts = (state.messages as? Content.Ready)?.value.orEmpty()
+            value = withContext(Dispatchers.Default) { parcels(texts, System.currentTimeMillis(), ZoneId.systemDefault()) }
+        }
+    var moving by remember { mutableStateOf(false) }
+    var keeping by remember { mutableStateOf(false) }
     // Anything still waiting here was given up on.
     LaunchedEffect(Unit) { model.dropShared() }
     val access = state.grants[Access.Sms]
     val drafts = state.drafts.orEmpty()
     val known = remember(state.conversations) { state.conversations.map { it.address }.toSet() }
     val draftOnly =
-        if (archive) emptyList() else drafts.filter { addressKey(it.number) !in known }
+        if (archive || lane != Lane.Personal) emptyList()
+        else drafts.filter { addressKey(it.number) !in known }
     val handled = access == Grant.Ready
     val picked = rememberSaveable(saver = Selection.Saver) { Selection() }
     val selected = shown.filter { it.address in picked.ids }
@@ -116,38 +139,37 @@ internal fun ColumnScope.Inbox(
         },
     ) { room ->
     LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
-        if (handled && !selecting && !archive)
-            item {
-                val tight = cramped()
-                Row(
-                    if (tight) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(
-                            "Finance" to Page.Finance,
-                            "OTPs" to Page.Codes,
-                            "Spam" to Page.Protection,
-                            "Trash" to Page.Trash,
-                        )
-                        .forEach { (label, page) ->
-                            Surface(
-                                { go(Screen(page)) },
-                                (if (tight) Modifier else Modifier.weight(1f)).heightIn(min = 48.dp),
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        label,
-                                        Modifier.padding(horizontal = 16.dp),
-                                        maxLines = 1,
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                }
-                            }
+        if (handled && !selecting && !archive) {
+            item { Lanes(lane, counts) { lane = it } }
+            when (lane) {
+                Lane.Personal -> {}
+                Lane.Money ->
+                    item {
+                        MenuRow(Icons.Outlined.AccountBalanceWallet, "Bills and spending", "What your bank texts say") {
+                            go(Screen(Page.Finance))
                         }
+                    }
+                Lane.Updates -> {
+                    if (parcels.isNotEmpty()) item { Deliveries(parcels, go) }
+                    item {
+                        MenuRow(Icons.Outlined.Password, "Codes", "Login and payment codes, cleared after a day") {
+                            go(Screen(Page.Codes))
+                        }
+                    }
                 }
+                Lane.Offers ->
+                    item {
+                        MenuRow(
+                            Icons.Outlined.AutoDelete,
+                            "Clear old offers",
+                            if (prefs.offersFor == 0) "Off. Offers stay until you delete them"
+                            else "Older than ${prefs.offersFor} days go to Trash",
+                        ) {
+                            keeping = true
+                        }
+                    }
             }
+        }
         if (access == Grant.Ask)
             item {
                 MenuRow(
@@ -181,9 +203,10 @@ internal fun ColumnScope.Inbox(
                     if (!selecting)
                         item {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) { Heading("Conversations") }
+                                Box(Modifier.weight(1f)) { Heading(if (archive) "Conversations" else lane.title) }
                                 if (shown.isNotEmpty())
                                     TextButton(picked::start) { Text("Select") }
+                                if (!archive) MoreMenu(go)
                             }
                         }
                     if (shown.isEmpty())
@@ -194,7 +217,8 @@ internal fun ColumnScope.Inbox(
                                     "Nothing archived",
                                     "Archived conversations wait here until a new message arrives.",
                                 )
-                            else EmptyState(Art.Trays, "No messages yet")
+                            else if (open.isEmpty()) EmptyState(Art.Trays, "No messages yet")
+                            else EmptyState(Art.Trays, "Nothing in ${lane.title}")
                         }
                     items(
                         shown,
@@ -248,6 +272,19 @@ internal fun ColumnScope.Inbox(
         }
     }
     }
+    if (moving)
+        MoveDialog(selected.map { it.lane(prefs) }.distinct().singleOrNull(), { moving = false }) { to ->
+            val keys = selected.map { it.address }
+            model.change { it.copy(lanes = it.lanes + keys.associateWith { to.name }) }
+            moving = false
+            picked.close()
+            lane = to
+        }
+    if (keeping)
+        KeepDialog(prefs.offersFor, { keeping = false }) { days ->
+            model.change { it.copy(offersFor = days) }
+            keeping = false
+        }
     if (selecting)
         SelectionActions {
             val keys = selected.map { it.address }.toSet()
@@ -284,6 +321,9 @@ internal fun ColumnScope.Inbox(
                 }
                 picked.close()
             }
+            SelectionAction(Icons.Outlined.SwapHoriz, "Move", some && selected.none { it.latest.members.isNotEmpty() }) {
+                moving = true
+            }
             SelectionAction(
                 Icons.Outlined.MarkChatRead,
                 "Read",
@@ -299,6 +339,22 @@ internal fun ColumnScope.Inbox(
 }
 
 /** A newer message brings an archived conversation back. */
+internal fun Conversation.chosenLane(prefs: Preferences): Lane? =
+    prefs.lanes[address]?.let { name -> Lane.entries.find { it.name == name } }
+
+/** The person's choice first. A group is always people. */
+internal fun Conversation.lane(prefs: Preferences): Lane =
+    chosenLane(prefs)
+        ?: if (latest.members.isNotEmpty()) Lane.Personal
+        else threadLane(latest.number, messages, saved = latest.personId.isNotEmpty())
+
+/** From the sender alone, while the texts are still being read. */
+private fun Conversation.quickLane(prefs: Preferences): Lane =
+    chosenLane(prefs)
+        ?: if (latest.members.isNotEmpty()) Lane.Personal
+        else app.chirl.smart.laneOf(latest.number, "", saved = latest.personId.isNotEmpty())
+
+
 internal fun Conversation.shelved(prefs: Preferences) =
     (prefs.shelved[address] ?: -1) >= latest.timestamp
 

@@ -66,6 +66,10 @@ data class Preferences(
     val muted: Set<String> = emptySet(),
     /** Corrected kinds of money texts by message. "None" is not about money. */
     val money: Map<String, String> = emptyMap(),
+    /** Lanes the person chose, by normalized address, as [app.chirl.smart.Lane] names. */
+    val lanes: Map<String, String> = emptyMap(),
+    /** Offers older than this many days move to Trash. 0 keeps them. */
+    val offersFor: Int = 0,
 )
 
 /** One picture, video or file in a photo message. */

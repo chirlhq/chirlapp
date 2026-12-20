@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.*
 import androidx.navigation.toRoute
+import kotlinx.coroutines.flow.drop
 
 /** The four tabs are pages of one screen, so opening a tab goes back to it and turns to that page. */
 private fun NavHostController.open(target: Screen, turn: (Page) -> Unit) {
@@ -344,8 +345,9 @@ private fun Tabs(
         if (wanted >= 0 && pager.targetPage != wanted)
             if (reduced) pager.scrollToPage(wanted) else pager.animateScrollToPage(wanted)
     }
-    // A swipe that settles on another page chooses that tab.
-    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { turn(tabs[it]) } }
+    // A swipe that settles on another page chooses that tab. The first value is only where the
+    // pager started, and a link may have chosen another tab since.
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.drop(1).collect { turn(tabs[it]) } }
     // Back from Calls, Messages or Contacts goes to Activity first, as it did before.
     BackHandler(bars && tab != Page.Activity) { turn(Page.Activity) }
     val pop = remember { Animatable(1f) }

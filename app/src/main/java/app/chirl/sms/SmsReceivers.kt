@@ -76,6 +76,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                     CodeCleanup(context).arrived(received.row, received.date, received.number)
             }
             CodeCleanup(context).run()
+            OfferCleanup(context).run()
         }
     }
 }
@@ -273,10 +274,26 @@ private fun alerts(context: Context) =
         it.createNotificationChannel(
             NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH)
         )
+        // Sales texts wait quietly in the shade: no sound, no pop-up.
+        it.createNotificationChannel(
+            NotificationChannel(OFFERS, "Offers", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Texts that Chirl sorts into Offers"
+            }
+        )
     }
 
-private fun builder(context: Context) =
-    Notification.Builder(context, CHANNEL)
+private const val OFFERS = "offers"
+
+/** Offers, by the person's own choice of lane first, then by Chirl's rules. */
+private fun offer(context: Context, message: SmsGateway.Received, saved: Boolean): Boolean {
+    if (message.group) return false
+    val chosen = app.chirl.phone.CallSettings.of(context).lanes[addressKey(message.number)]
+    val lane = chosen ?: app.chirl.smart.laneOf(message.number, message.body, saved).name
+    return lane == app.chirl.smart.Lane.Offers.name
+}
+
+private fun builder(context: Context, channel: String = CHANNEL) =
+    Notification.Builder(context, channel)
         .setSmallIcon(app.chirl.R.drawable.ic_stat_message)
         .setCategory(Notification.CATEGORY_MESSAGE)
         .setAutoCancel(true)
@@ -309,6 +326,7 @@ private suspend fun showMessage(
         showCode(context, message, code, name)
         return
     }
+    val quiet = offer(context, message, saved = name != message.number)
     val sender = android.app.Person.Builder().setName(name).build()
     val style =
         Notification.MessagingStyle(android.app.Person.Builder().setName("You").build())
@@ -343,7 +361,7 @@ private suspend fun showMessage(
             PendingIntent.FLAG_IMMUTABLE,
         )
     val note =
-        builder(context)
+        builder(context, if (quiet) OFFERS else CHANNEL)
             .setStyle(style)
             .setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PRIVATE)

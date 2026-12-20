@@ -13,8 +13,8 @@ android {
         applicationId = "app.chirl"
         minSdk = 29
         targetSdk = 37
-        versionCode = 31
-        versionName = "0.9.16"
+        versionCode = 32
+        versionName = "0.9.17"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Call recording works only for apps built into the phone. Play builds never offer it.
         buildConfigField("boolean", "CALL_RECORDING", "true")

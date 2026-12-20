@@ -1,0 +1,88 @@
+CHIRL · SMS ORGANIZER · 20 DEC 2026
+
+# ORGANIZER.md
+
+> how Chirl sorts texts, finds parcels and keeps offers quiet.
+> built for India first. everything runs on the phone.
+> first shipped in version 0.9.17, build 32.
+
+## why
+
+Microsoft SMS Organizer closes on 17 January 2027. Its users want three things: texts sorted for them, offers that stay quiet, and reminders from the texts they already get. Chirl does this with fixed rules, never a guess sent to a server. Chirl has no Internet permission.
+
+## the steps
+
+### 1. sort every text into a lane
+
+Messages has four lanes: **Personal · Money · Updates · Offers**. Personal opens first.
+
+The rules, first match wins (`smart/Lanes.kt`, `laneOf`):
+
+| # | When | Lane |
+| --- | --- | --- |
+| 1 | the person moved this sender | their choice |
+| 2 | saved contact | Personal |
+| 3 | sender ends in `-P` | Offers |
+| 4 | ends in `-T` | Money |
+| 5 | ends in `-S` or `-G` | Updates, or Money when it reports a payment |
+| 6 | other business sender: a code | Updates |
+| 7 | other business sender: a payment or bill | Money |
+| 8 | other business sender: sales words | Offers |
+| 9 | other business sender | Updates |
+| 10 | a full phone number | Personal |
+
+- `-P`, `-T`, `-S` and `-G` are TRAI's labels for promotional, transactional, service and government senders.
+- Sales words: "% off", cashback, sale, voucher, coupon, pre-approved, T&C, shop now, apply now, discount, offer.
+- A person's text is never read for sales words. A friend writing "50% off at the mall" stays Personal.
+- A conversation takes the lane most of its last five received texts have (`threadLane`), so a bank that sends codes and payments stays in Money.
+
+### 2. let the person move a sender
+
+- Long-press a conversation, then **Move**, then a lane.
+- Saved in settings as `lanes`, by address, and kept in backups.
+- New texts from that sender follow the choice, notifications included.
+
+### 3. keep offers quiet
+
+- Texts in Offers use the **Offers** notification channel: low importance, no sound, no pop-up.
+- The person can turn the channel off in Android's settings.
+- Codes keep their own alert in every lane.
+
+### 4. clear old offers
+
+- Offers lane → **Clear old offers**: Never (default), after 7 days, after 30 days.
+- Saved as `offersFor`. Runs at most once a day, when a text arrives (`sms/OfferCleanup.kt`).
+- Only senders with letters are touched, so no text from a person is ever removed.
+- Removed texts go to Chirl's Trash and can be restored.
+
+### 5. show deliveries
+
+- Updates lane → **Deliveries** card, from shop and courier texts of the last 14 days (`smart/Deliveries.kt`).
+- Stages: On the way, Arriving today, Delivered, Delivery missed.
+- One row per order, at its newest stage. Missed first, then today, then the rest.
+- A parcel delivered more than a day ago leaves the card.
+- Shows the item or order number, the expected day, and the sender ID as written, such as `JM-SHOPIX-S`.
+
+### 6. test with made-up texts only
+
+- Rules: `LanesTest` and `DeliveriesTest`, written test-first.
+- Screens: on the emulator, with `adb emu sms send` from made-up senders such as `AD-SHOPIX-P`, `JM-NOVABK-T`, `JM-SHOPIX-S`.
+- Never a real sender's text in a test, a screenshot or a log.
+
+## next
+
+| Version | What |
+| --- | --- |
+| 0.9.18 | trains, flights and buses from PNR texts, credit-card dues, spending by month |
+| 0.9.19 | a scam check for texts: a +91 mobile claiming to be a bank, the electricity board or KYC, with a link. Plus a Today card on Activity |
+| later | senders outside India: names and short codes, "Reply STOP", other languages |
+
+## rules
+
+- Fixed rules only. The same text always lands in the same lane.
+- The person's choice always beats a rule.
+- Nothing leaves the phone.
+- Show sender IDs as Android gives them. Never shorten `JM-JIONET-S`.
+
+—
+if a rule here changes, change this file and its test the same day.
