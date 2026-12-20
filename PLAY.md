@@ -31,6 +31,24 @@ Who: you.
 - Verify your identity with a government ID. This can take a few days.
 - Use a Google account you will keep for years. The app is tied to it.
 
+Questions asked during sign-up:
+
+| Question | Answer |
+| --- | --- |
+| Account type | Personal |
+| Will you earn money from apps | No, or "I don't know yet" |
+| App categories you plan to publish | None of the above |
+| Trader status (EU) | I'm not a trader. Chirl is free, with no ads or purchases. A trader's address, phone and email are shown publicly in the EU |
+
+If sign-up fails with an error starting `OR_`, it comes from Google Payments:
+
+- use one Google account in a private window, with ad blockers off;
+- at https://pay.google.com set the profile to India, Individual, with the name and address from your ID;
+- use a Visa or Mastercard with international payments switched on, not a prepaid card;
+- wait an hour and try again; if it still fails, contact Play Console support with the code.
+
+Status, 17 Dec 2026: account created and identity approved.
+
 ### 2. keep the upload key safe
 
 Who: you.
@@ -79,32 +97,75 @@ In Play Console, **Create app**:
 | Field | Answer |
 | --- | --- |
 | App name | Chirl |
-| Default language | English (United States) |
+| Package name | `app.chirl`, then **Check availability**. It can never change |
+| Default language | English (United States) – en-US |
 | App or game | App |
 | Free or paid | Free |
+| Developer Programme Policies | tick |
+| Play app signing Terms of Service | tick. Google keeps the key users' copies are signed with |
+| US export laws | tick. Chirl only uses Android's built-in encryption |
 
-The package name `app.chirl` is set by the first upload and can never change.
+If the package name is taken, stop: the app's code must change to match a new one.
+
+Status, 17 Dec 2026: app created.
 
 ### 5. answer the app content questions
 
 Who: you. Answers drafted here.
 
-In Play Console, **Policy and programs** → **App content**:
+In Play Console, **Policy and programs** → **App content**.
+
+**Privacy policy.** `https://github.com/chirlhq/chirlapp/blob/main/PRIVACY.md`
+
+**Ads.** No, the app has no ads.
+
+**Sign-in details** (once called App access). Is any part of your app restricted: **No**. Chirl has no account, payment, code or fingerprint lock. Its only lock checks hide codes and call details while the phone itself is locked.
+
+**Content rating.**
 
 | Question | Answer |
 | --- | --- |
-| Privacy policy | `https://github.com/chirlhq/chirlapp/blob/main/PRIVACY.md` |
-| Ads | No, the app has no ads |
-| App access | All functionality is available without special access |
-| Target audience | 13–15, 16–17 and 18 and over. Not under 13 |
-| Content rating | Fill the questionnaire honestly. Category: communication. Users can exchange messages: yes, through texts |
-| Data safety: does the app collect or share user data | No |
+| Email | the account owner's email |
+| Category | Social or communication. Google's examples include SMS |
+| Violence, sexual content, language, drugs, gambling, horror | No to all |
+| Users can interact or exchange content | Yes, through texts and photo messages |
+| Shares the user's location with other users | No |
+| Purchase digital goods | No |
+| Block users or content | Yes. Chirl blocks numbers |
+| Report users or content | No. Marking spam stays on the phone; no report is sent |
+| Chat moderation | No. There is no server |
+| Interactions limited to invited friends | No. Anyone with the number can call or text |
+| Unrestricted Internet access | No |
+
+**Target audience and content.**
+
+| Question | Answer |
+| --- | --- |
+| Target age | **16–17 and 18 and over**. Never a group under 13 (5 and under, 6–8, 9–12): that brings the Families policy, which an app that reads texts and calls cannot meet. The summary must not say "9 and older" |
+| Expert Approved programme | Do not include. It is for children's apps, and only appears when a child age group is ticked |
+
+If the Expert Approved page or a Families question appears, a child age group is still ticked. Go back and untick it.
+
+**Data safety.**
+
+| Question | Answer |
+| --- | --- |
+| Does the app collect or share required user data | No |
+| Families policy commitment | should not appear. If it does, fix the target age first |
+| Badges: independent security review, UPI payments verified | skip. Neither applies |
+
+Why "No": Google counts data as collected only when it leaves the phone. Chirl has no Internet permission and Android cloud backup is off, so nothing leaves.
+
+**Other declarations.**
+
+| Question | Answer |
+| --- | --- |
 | Government app | No |
 | Financial features | None. Sorting bank texts is not a financial service |
 | Health | No |
 | News | No |
 
-Why data safety is "No": Google counts data as collected only when it leaves the phone. Chirl has no Internet permission and Android cloud backup is off, so nothing leaves.
+Status, 17 Dec 2026: all 15 changes sent for review: closed test 0.9.16 (build 31) to the "Beta" email list, store listing, app content, SMS and call log, full-screen intent (calls, pre-granted: yes), advertising ID (no).
 
 ### 6. declare the sensitive permissions
 

@@ -28,6 +28,8 @@ class CodesTest {
             "Password for e-statement login is 88213345" to "88213345",
             "Your code is 7712" to "7712",
             "776655 - your Instagram login code" to "776655",
+            "Use 556677 to login to QuikPay. Valid for 10 minutes." to "556677",
+            "Enter 908 112 to verify your number on Nova" to "908112",
             "Dear SBI user, OTP to add beneficiary Ravi A/c No. XX9981 is 403928. Never share OTP." to "403928",
         )
 
@@ -37,6 +39,9 @@ class CodesTest {
             "Rs 500.00 debited from A/c XX1234 on 12-12-26. Not you? Call 18002586161. Never share your OTP or PIN.",
             "Never share your OTP, PIN or CVV. Block card: SMS BLOCK 1234 to 567676",
             "Use code SAVE50 to get 50% off on your next order",
+            "Use this to login next time: the blue door",
+            "Use 2 to log in as a guest",
+            "Use 4 pm to sign in at the front desk",
             "Use code 2026 at checkout for a flat 500 off",
             "Meet me at 1430 near the pin shop",
             "My address is 12 MG Road, Pune. Pin code is 411001",

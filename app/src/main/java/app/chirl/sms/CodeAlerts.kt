@@ -21,6 +21,8 @@ import android.widget.Toast
 import app.chirl.MainActivity
 import app.chirl.initRegion
 import app.chirl.smart.Code
+import app.chirl.smart.codePurpose
+import app.chirl.smart.senderName
 
 private const val CHANNEL = "codes"
 private const val CODE = 724
@@ -54,6 +56,39 @@ internal fun codeExpiry(code: Code, sentAt: Long, receivedAt: Long): Long? =
 
 private fun tag(thread: Long) = "code-$thread"
 
+/**
+ * What the locked screen says instead of the code: what it is for, and the one thing to check
+ * before using it. Codes are how accounts get taken over, so the check is the useful part.
+ */
+internal fun lockedLines(who: String, purpose: String?): Pair<String, String> =
+    when {
+        purpose == null -> "Code from $who" to "Unlock to see it"
+        purpose.startsWith("Payment ₹") ->
+            "${purpose.removePrefix("Payment ")} payment code · $who" to
+                "Use it only if you are paying ${purpose.removePrefix("Payment ")} right now"
+        purpose == "Payment" -> "Payment code · $who" to "Use it only if you are paying right now"
+        purpose == "Login" -> "Login code · $who" to "Not you logging in? Don't share it"
+        purpose == "Password reset" -> "Password reset code · $who" to "Didn't ask for a reset? Someone may be trying your account"
+        purpose == "Sign-up" -> "Sign-up code · $who" to "Didn't sign up? Ignore it"
+        purpose == "Delivery" -> "Delivery code · $who" to "Give it only once the parcel is in your hands"
+        else -> "Code from $who" to "Unlock to see it"
+    }
+
+/** The text as sent, with the code in bold wherever it appears, even written as "123-456". */
+internal fun marked(body: String, code: String): CharSequence {
+    val shape = Regex(code.toCharArray().joinToString("[- ]?") { Regex.escape(it.toString()) })
+    return android.text.SpannableString(body).apply {
+        shape.findAll(body).forEach {
+            setSpan(
+                android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                it.range.first,
+                it.range.last + 1,
+                0,
+            )
+        }
+    }
+}
+
 fun hideCode(context: Context, thread: Long) {
     val manager = context.getSystemService(NotificationManager::class.java)
     manager.cancel(tag(thread), CODE)
@@ -62,7 +97,8 @@ fun hideCode(context: Context, thread: Long) {
 
 /**
  * The alert with the code is never allowed on the lock screen, even where the person lets other
- * alerts show their content there. If the phone is locked, a second alert says only "New code".
+ * alerts show their content there. If the phone is locked, a second alert names only the sender,
+ * and its Copy button asks for the fingerprint, face or PIN first.
  */
 internal fun showCode(context: Context, message: SmsGateway.Received, code: Code, name: String) {
     val manager = context.getSystemService(NotificationManager::class.java)
@@ -98,7 +134,7 @@ internal fun showCode(context: Context, message: SmsGateway.Received, code: Code
         )
     fun builder() =
         Notification.Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setSmallIcon(app.chirl.R.drawable.ic_bird)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setContentIntent(open)
             .setAutoCancel(true)
@@ -107,14 +143,21 @@ internal fun showCode(context: Context, message: SmsGateway.Received, code: Code
         Notification.Action.Builder(null, label, broadcast(key))
             .apply { if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(true) }
             .build()
+    // "AX-NOVABK-S" reads as NOVABK. A saved contact keeps its name.
+    val who = if (name == message.number) senderName(message.number) else name
+    val purpose = codePurpose(message.body)
     val locked = context.getSystemService(KeyguardManager::class.java).isDeviceLocked
     val alert =
         builder()
-            .setContentTitle(code.spaced)
-            .setContentText(name)
+            // Who sent it comes first. The code is on the line below and on the button.
+            .setContentTitle(who)
+            .setContentText(listOfNotNull(purpose, code.spaced).joinToString(" · "))
+            // Pulled down, the whole text shows, so the person can see what the code is for.
+            .setStyle(Notification.BigTextStyle().setBigContentTitle(who).bigText(marked(message.body, code.value)))
             .setVisibility(Notification.VISIBILITY_SECRET)
             .setDeleteIntent(broadcast(CLOSED))
-            .addAction(action("Copy code", COPY))
+            // The button is the code itself: tapping it copies exactly what it shows.
+            .addAction(action(code.spaced, COPY))
     if (message.row != null) alert.addAction(action("Delete", DELETE))
     if (expiry != null)
         alert.setShowWhen(true).setWhen(expiry).setUsesChronometer(true).setChronometerCountDown(true)
@@ -127,9 +170,15 @@ internal fun showCode(context: Context, message: SmsGateway.Received, code: Code
             tag(message.thread),
             LOCKED,
             builder()
-                .setContentTitle("New code")
-                .setContentText("Unlock to see it")
+                .apply {
+                    val (head, line) = lockedLines(who, purpose)
+                    setContentTitle(head).setContentText(line)
+                    if (expiry != null)
+                        setShowWhen(true).setWhen(expiry).setUsesChronometer(true).setChronometerCountDown(true)
+                }
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
+                // Before Android 12 a button could not ask to unlock first, so there is none.
+                .apply { if (Build.VERSION.SDK_INT >= 31) addAction(action("Copy code", COPY)) }
                 .build(),
         )
     }

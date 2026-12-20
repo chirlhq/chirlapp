@@ -57,7 +57,8 @@ private val VALID =
 /** Uses only fixed rules on the phone. Returns null when nothing is clearly a code. */
 fun findCode(body: String): Code? {
     val words = WORD.findAll(body).toList()
-    if (words.isEmpty()) return null
+    if (words.isEmpty())
+        return BARE.find(body)?.let { Code(it.groupValues[1].filter(Char::isLetterOrDigit), validFor(body)) }
     val strong = STRONG.containsMatchIn(body)
     if (!strong && OTHER.containsMatchIn(body)) return null
     val match =
@@ -78,8 +79,23 @@ fun findCode(body: String): Code? {
                 }
             }
             .firstOrNull() ?: return null
-    val validFor =
-        VALID.find(body)?.let {
+    return Code(match.groupValues[1].filter(Char::isLetterOrDigit), validFor(body))
+}
+
+/**
+ * "Use 556677 to log in to QuikPay" never says "code", yet it is one. Only this exact shape counts:
+ * use or enter, the number with at least one digit, then what it unlocks.
+ */
+private val BARE =
+    Regex(
+        """\b(?:use|enter)\s+(\d{3}[- ]\d{3}|(?=[A-Z0-9]*\d)[A-Z0-9]{4,8})\s+(?:to|for)\s+""" +
+            """(?:log[- ]?in|sign[- ]?in|verify|confirm|authenticate|reset)\b""",
+        I,
+    )
+
+private fun validFor(body: String): Long? =
+    VALID.find(body)
+        ?.let {
             val amount = it.groupValues[1].toLong()
             when (it.groupValues[2].lowercase()) {
                 "sec" -> amount * 1_000
@@ -87,11 +103,7 @@ fun findCode(body: String): Code? {
                 else -> amount * 3_600_000
             }
         }
-    return Code(
-        match.groupValues[1].filter(Char::isLetterOrDigit),
-        validFor?.takeIf { it in 1..24 * 3_600_000L },
-    )
-}
+        ?.takeIf { it in 1..24 * 3_600_000L }
 
 /** "OTP for login is 4821" or "4821 is your OTP", within one sentence. */
 private fun linked(body: String, words: List<MatchResult>, at: IntRange, strong: Boolean): Boolean {
@@ -104,4 +116,40 @@ private fun linked(body: String, words: List<MatchResult>, at: IntRange, strong:
     val next = words.firstOrNull { it.range.first > at.last } ?: return false
     val gap = body.substring(at.last + 1, next.range.first)
     return gap.length <= 60 && !SENTENCE.containsMatchIn(gap) && FOLLOWS.containsMatchIn(gap)
+}
+
+private val RESET = Regex("""\b(?:reset|change|forgot)\b[^.\n]{0,20}\b(?:password|pin|mpin)\b""", I)
+private val PAYING =
+    Regex("""\b(?:transaction|txn|payment|pay|purchase|debit|spend|e-?mandate|autopay)\w*\b""", I)
+private val RUPEES = Regex("""(?:₹|\bRs\.?|\bINR)\s?(\d[\d,]*(?:\.\d{1,2})?)""", I)
+private val LOGIN = Regex("""\blog[- ]?in\b|\bsign[- ]?in\b|netbanking""", I)
+private val JOINING = Regex("""\bsign[- ]?up\b|\bregist\w*|\bactivat\w*""", I)
+private val HANDOVER = Regex("""\bdeliver\w*|\bdriver\b|\bride\b|\bpickup\b""", I)
+
+/**
+ * What the code is for, in a word or two: "Payment ₹1,499", "Login", "Password reset". A payment
+ * code the person did not expect is the moment to stop. Null when the text does not say.
+ */
+fun codePurpose(body: String): String? =
+    when {
+        RESET.containsMatchIn(body) -> "Password reset"
+        // A login text has no reason to name a sum of money.
+        RUPEES.containsMatchIn(body) -> "Payment ₹" + rupees(RUPEES.find(body)!!.groupValues[1])
+        PAYING.containsMatchIn(body) -> "Payment"
+        LOGIN.containsMatchIn(body) -> "Login"
+        JOINING.containsMatchIn(body) -> "Sign-up"
+        HANDOVER.containsMatchIn(body) -> "Delivery"
+        else -> null
+    }
+
+/** "5000.00" is "5,000" and "150000" is "1,50,000", the way Indian texts group rupees. */
+private fun rupees(written: String): String {
+    val plain = written.replace(",", "")
+    val whole = plain.substringBefore('.').toLongOrNull() ?: return written
+    val paise = plain.substringAfter('.', "").padEnd(2, '0').take(2)
+    val digits = whole.toString()
+    val grouped =
+        if (digits.length <= 3) digits
+        else digits.dropLast(3).reversed().chunked(2).joinToString(",").reversed() + "," + digits.takeLast(3)
+    return if (paise == "00") grouped else "$grouped.$paise"
 }

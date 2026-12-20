@@ -8,6 +8,7 @@ import android.content.*
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.*
+import android.graphics.drawable.Icon
 import android.telecom.*
 import android.telephony.TelephonyManager
 import android.widget.Toast
@@ -25,7 +26,9 @@ import kotlinx.coroutines.withContext
 
 private const val ALERT = 721
 private const val CHANNEL = "voice_calls"
-private const val ONGOING = "ongoing_call"
+private const val ONGOING = "call_active"
+/** Silent channels are hidden on the lock screen, so the call moved to a quiet ordinary one. */
+private const val OLD_ONGOING = "ongoing_call"
 private var lastDial = -2000L
 
 fun accounts(context: Context): List<PhoneAccountHandle> {
@@ -144,8 +147,7 @@ class ConnectInCallService : InCallService() {
 
     override fun onCallAudioStateChanged(audioState: CallAudioState) {
         super.onCallAudioStateChanged(audioState)
-        CallRegistry.audio = audioState
-        CallRegistry.sense()
+        CallRegistry.audioChanged(audioState)
     }
 
     override fun onBringToForeground(showDialpad: Boolean) {
@@ -243,6 +245,12 @@ object CallRegistry {
                 publish()
             }
         }
+    }
+
+    /** The alert's Mute and Speaker buttons say what a tap does, so they follow the route. */
+    fun audioChanged(state: CallAudioState) {
+        audio = state
+        publish()
     }
 
     fun sense() {
@@ -377,8 +385,12 @@ object CallRegistry {
             }
         )
         // Once answered, the alert stays in the panel without covering the call screen.
+        manager.deleteNotificationChannel(OLD_ONGOING)
         manager.createNotificationChannel(
-            NotificationChannel(ONGOING, "Call in progress", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(ONGOING, "Call in progress", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(false)
+            }
         )
         val open =
             PendingIntent.getActivity(
@@ -397,24 +409,45 @@ object CallRegistry {
             )
         }
         val caption = call.title()
-        val note =
+        val sound = audio ?: ctx.callAudioState
+        val muted = sound?.isMuted == true
+        val route = sound?.route
+        val holding = call.state == Call.STATE_HOLDING
+        val recording = app.chirl.recording.CallRecorder.session != null
+        val status =
+            listOfNotNull(
+                    when {
+                        holding -> "On hold"
+                        recording -> "Recording this call"
+                        else -> "Call in progress"
+                    },
+                    "Muted".takeIf { muted && !holding },
+                    when (route) {
+                        CallAudioState.ROUTE_SPEAKER -> "On speaker"
+                        CallAudioState.ROUTE_BLUETOOTH -> "On Bluetooth"
+                        else -> null
+                    },
+                )
+                .joinToString(" · ")
+        fun builder() =
             Notification.Builder(ctx, if (ringing && !showing && !silenced) CHANNEL else ONGOING)
                 .setSmallIcon(R.drawable.ic_stat_call)
                 .setColor(ctx.getColor(R.color.ic_launcher_background))
+                .setOnlyAlertOnce(true)
+                .setOngoing(true)
+                .setContentIntent(open)
+                .setCategory(Notification.CATEGORY_CALL)
+        val note =
+            builder()
                 .setContentTitle(
                     when {
                         silenced -> "Silenced call"
                         ringing -> if (call.video) "Incoming video call" else "Incoming call"
-                        app.chirl.recording.CallRecorder.session != null -> "Recording this call"
-                        else -> "Call in progress"
+                        else -> caption
                     }
                 )
-                .setContentText(caption)
-                .setOnlyAlertOnce(true)
-                .setOngoing(true)
-                .setContentIntent(open)
+                .setContentText(if (ringing) caption else status)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setCategory(Notification.CATEGORY_CALL)
         // Telecom binds this service. Ongoing calls don't run in a foreground service.
         val fullScreen = ringing && !silenced && (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent())
         if (fullScreen) note.setFullScreenIntent(open, true)
@@ -423,7 +456,64 @@ object CallRegistry {
             note.setStyle(Notification.CallStyle.forIncomingCall(who, action("decline"), action("answer")))
         } else if (ringing) {
             note.addAction(0, "Decline", action("decline")).addAction(0, "Answer", action("answer"))
-        } else note.addAction(0, "End", action("end"))
+        } else {
+            fun button(icon: Int, label: String, intent: PendingIntent) =
+                Notification.Action.Builder(Icon.createWithResource(ctx, icon), label, intent).build()
+            val bluetooth = ((sound?.supportedRouteMask ?: 0) and CallAudioState.ROUTE_BLUETOOTH) != 0
+            val controls =
+                listOf(
+                    if (holding) button(R.drawable.ic_stat_call, "Resume", action("resume"))
+                    else if (muted) button(R.drawable.ic_call_mic_off, "Unmute", action("mute"))
+                    else button(R.drawable.ic_call_mic, "Mute", action("mute")),
+                    // With Bluetooth there are three places for the sound, and the call screen asks.
+                    if (bluetooth) button(R.drawable.ic_call_speaker, "Audio", open)
+                    else
+                        button(
+                            R.drawable.ic_call_speaker,
+                            if (route == CallAudioState.ROUTE_SPEAKER) "Speaker off" else "Speaker",
+                            action("speaker"),
+                        ),
+                )
+            val connected = call.details.connectTimeMillis
+            fun timed(b: Notification.Builder) =
+                b.apply {
+                    if (call.state == Call.STATE_ACTIVE && connected > 0)
+                        setWhen(connected).setShowWhen(true).setUsesChronometer(true)
+                }
+            timed(note)
+            // The lock screen gets the buttons and the clock, but not the name.
+            note.setPublicVersion(
+                timed(builder().setContentTitle("Call in progress").setContentText(status))
+                    .apply { controls.forEach { addAction(it) } }
+                    .addAction(button(R.drawable.ic_call_end, "End", action("end")))
+                    .build()
+            )
+            // Android draws the call pill in the status bar only for its call style, which needs
+            // a full-screen intent. The alert is quiet, so the intent never opens anything itself.
+            val pill = Build.VERSION.SDK_INT >= 31 && (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent())
+            val plain = note.build()
+            if (pill) {
+                val who = android.app.Person.Builder().setName(caption).setImportant(true).build()
+                note.setFullScreenIntent(open, false)
+                    .setStyle(Notification.CallStyle.forOngoingCall(who, action("end")))
+                controls.forEach { note.addAction(it) }
+            } else {
+                controls.forEach { note.addAction(it) }
+                note.addAction(button(R.drawable.ic_call_end, "End", action("end")))
+            }
+            if (manager.areNotificationsEnabled()) {
+                try {
+                    manager.notify(ALERT, note.build())
+                } catch (_: IllegalArgumentException) {
+                    // Some Android version refused the call style. The plain alert has the same buttons.
+                    manager.notify(ALERT, Notification.Builder.recoverBuilder(ctx, plain).apply {
+                        controls.forEach { addAction(it) }
+                        addAction(button(R.drawable.ic_call_end, "End", action("end")))
+                    }.build())
+                }
+            }
+            return
+        }
         if (manager.areNotificationsEnabled()) manager.notify(ALERT, note.build())
         else if (ringing && !silenced) openCall(ctx)
     }
@@ -466,6 +556,16 @@ class CallActionReceiver : BroadcastReceiver() {
                 }
             "decline" -> if (call.state == Call.STATE_RINGING) call.reject(false, null)
             "end" -> if (call.state != Call.STATE_RINGING) call.disconnect()
+            "resume" -> if (call.state == Call.STATE_HOLDING) call.unhold()
+            "mute" -> CallRegistry.service?.let { it.setMuted((CallRegistry.audio ?: it.callAudioState)?.isMuted != true) }
+            "speaker" ->
+                CallRegistry.service?.let {
+                    val route = (CallRegistry.audio ?: it.callAudioState)?.route
+                    it.setAudioRoute(
+                        if (route == CallAudioState.ROUTE_SPEAKER) CallAudioState.ROUTE_WIRED_OR_EARPIECE
+                        else CallAudioState.ROUTE_SPEAKER
+                    )
+                }
         }
     }
 }

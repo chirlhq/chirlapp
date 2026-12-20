@@ -2,6 +2,15 @@ package app.chirl.chat
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import app.chirl.smart.findLinks
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.spring
@@ -520,6 +529,8 @@ internal fun ColumnScope.Thread(
     val choice = remember(lines, chosen) { smsLine(context, chosen) }
     var picking by remember { mutableStateOf(false) }
     var problem by remember(number) { mutableStateOf<String?>(null) }
+    /** The message opened in Select text, if any. */
+    var reading by remember(number) { mutableStateOf<String?>(null) }
     var sending by remember(number) { mutableStateOf(false) }
 
     /** Runs [use] with a valid SIM, or explains what to choose. It never swaps the SIM itself. */
@@ -668,8 +679,35 @@ internal fun ColumnScope.Thread(
             }
     }
     problem?.let { Text(it, Modifier.padding(8.dp), color = colors.error) }
+    reading?.let { words ->
+        AlertDialog(
+            onDismissRequest = { reading = null },
+            confirmButton = { TextButton({ reading = null }) { Text("Done") } },
+            title = { Text("Select text") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Press and drag over the words, then tap Copy.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    SelectionContainer { Text(linked(words), style = MaterialTheme.typography.bodyLarge) }
+                }
+            },
+        )
+    }
     if (selecting) {
         SelectionActions {
+            // Long press already chooses messages, so picking words happens in a window of its own.
+            SelectionAction(
+                Icons.Outlined.TextFields,
+                "Select text",
+                selected.size == 1 && selected.single().written.isNotBlank(),
+            ) {
+                reading = selected.single().written
+                picked.close()
+            }
             SelectionAction(
                 Icons.Outlined.ContentCopy,
                 "Copy",
@@ -824,7 +862,7 @@ private fun Bubble(
                 color = if (mine) colors.secondaryContainer else colors.surfaceContainer,
                 contentColor = if (mine) colors.onSecondaryContainer else colors.onSurface,
             ) {
-                Text(text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                Text(linked(text), Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             }
         if (message.code != null) CopyCode(message)
         if (message.failed)
@@ -854,5 +892,21 @@ private fun Bubble(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
             )
+    }
+}
+
+/** Web and mail addresses underlined in the link colour. Tapping one opens it. */
+@Composable
+internal fun linked(text: String): AnnotatedString {
+    val color = MaterialTheme.colorScheme.primary
+    return remember(text, color) {
+        val links = findLinks(text)
+        if (links.isEmpty()) AnnotatedString(text)
+        else
+            buildAnnotatedString {
+                append(text)
+                val style = TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))
+                links.forEach { addLink(LinkAnnotation.Url(it.target, style), it.range.first, it.range.last + 1) }
+            }
     }
 }
