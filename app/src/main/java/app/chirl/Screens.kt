@@ -170,7 +170,7 @@ fun ContentScreen(
         Page.Settings ->
             PageColumn {
                 Group {
-                    MenuRow(Icons.Outlined.Palette, "Appearance", "Theme, motion, touch and swipes") {
+                    MenuRow(Icons.Outlined.Palette, "Appearance", "Theme, motion and touch") {
                         open(Page.Appearance)
                     }
                     MenuRow(
@@ -228,14 +228,6 @@ fun ContentScreen(
                         prefs.haptics,
                     ) { on ->
                         change { it.copy(haptics = on) }
-                    }
-                    SwitchRow(
-                        Icons.Outlined.Swipe,
-                        "Swipe actions",
-                        "People: right to call, left to message. Messages: right to archive, left to delete.",
-                        prefs.swipes,
-                    ) { on ->
-                        change { it.copy(swipes = on) }
                     }
                 }
                 state.error?.let { Text(it) }

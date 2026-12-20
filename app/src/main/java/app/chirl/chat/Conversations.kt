@@ -65,10 +65,6 @@ internal fun ColumnScope.Inbox(
     /** Tells the app to make room for the selection bars. */
     covering: (Boolean) -> Unit,
     trash: (List<Interaction>, () -> Unit) -> Unit,
-    /** Says what was done, with a way back. */
-    offer: (String, () -> Unit) -> Unit,
-    /** Moves to Trash without asking, because Undo follows. */
-    sweep: (List<Interaction>) -> Unit,
     /** Shows the archived conversations instead of the others. */
     archive: Boolean = false,
 ) {
@@ -122,32 +118,6 @@ internal fun ColumnScope.Inbox(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
         if (handled && !selecting && !archive)
             item {
-                Surface(
-                    onClick = { go(Screen(Page.Search)) },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Row(
-                        Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Outlined.Search, null)
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            "Search people, calls, messages",
-                            Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        SpringIconButton({ go(Screen(Page.Trash)) }) {
-                            Icon(Icons.Outlined.DeleteOutline, "Trash")
-                        }
-                    }
-                }
-            }
-        if (handled && !selecting && !archive)
-            item {
                 val tight = cramped()
                 Row(
                     if (tight) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
@@ -157,6 +127,7 @@ internal fun ColumnScope.Inbox(
                             "Finance" to Page.Finance,
                             "OTPs" to Page.Codes,
                             "Spam" to Page.Protection,
+                            "Trash" to Page.Trash,
                         )
                         .forEach { (label, page) ->
                             Surface(
@@ -232,35 +203,7 @@ internal fun ColumnScope.Inbox(
                     ) { conversation ->
                         val key = conversation.address
                         val at = conversation.latest.timestamp
-                        val on = prefs.swipes && !selecting
-                        SwipeRow(
-                            if (!on) null
-                            else if (archive)
-                                Swipe("Restore", Icons.Outlined.Unarchive, leaves = true) {
-                                    model.change { it.copy(shelved = it.shelved - key) }
-                                    offer("Back in Messages") {
-                                        model.change { it.copy(shelved = it.shelved + (key to at)) }
-                                    }
-                                }
-                            else
-                                Swipe("Archive", Icons.Outlined.Archive, leaves = true) {
-                                    model.change { it.copy(shelved = it.shelved + (key to at)) }
-                                    offer("Archived") {
-                                        model.change { it.copy(shelved = it.shelved - key) }
-                                    }
-                                },
-                            if (!on) null
-                            else
-                                Swipe(
-                                    "Delete",
-                                    Icons.Outlined.Delete,
-                                    danger = true,
-                                    leaves = true,
-                                ) {
-                                    sweep(conversation.messages)
-                                },
-                            if (LocalReducedMotion.current) Modifier else Modifier.animateItem(),
-                        ) {
+                        Box(if (LocalReducedMotion.current) Modifier else Modifier.animateItem()) {
                             ConversationRow(
                                 conversation,
                                 state,
@@ -413,7 +356,7 @@ private fun ConversationRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selecting) CheckCircle(selected, Modifier.padding(start = 8.dp))
-        Face(person, group = group)
+        Face(person, group = group, number = latest.number)
         Column(Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -573,7 +516,7 @@ internal fun ColumnScope.Thread(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Face(person, group = group)
+            Face(person, group = group, number = number)
             Column {
                 Text(
                     if (group) state.names(members) else person?.name ?: number,

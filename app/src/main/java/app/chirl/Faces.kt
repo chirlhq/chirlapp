@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
@@ -104,7 +105,10 @@ private fun facePhoto(photo: String?, large: Boolean): Bitmap? {
     return bitmap
 }
 
-/** A person's photo, or their initials until it loads and when there is none. */
+/**
+ * A person's photo, or their initials until it loads and when there is none. A bank or shop that
+ * is not a saved contact gets a building, the same in every list. [number] is who wrote or called.
+ */
 @Composable
 internal fun Face(
     person: Person?,
@@ -112,7 +116,10 @@ internal fun Face(
     group: Boolean = false,
     shape: Shape = CircleShape,
     modifier: Modifier = Modifier,
+    number: String = "",
 ) {
+    val unsaved = person == null || person.name == person.phone
+    val service = unsaved && app.chirl.smart.isService(number.ifBlank { person?.phone.orEmpty() })
     val photo = facePhoto(person?.photo, size > 72.dp)
     Box(
         modifier
@@ -123,6 +130,7 @@ internal fun Face(
     ) {
         when {
             group -> Icon(Icons.Outlined.Group, null, Modifier.size(size / 2), tint = AvatarInk)
+            service -> Icon(Icons.Outlined.Business, null, Modifier.size(size / 2), tint = AvatarInk)
             photo != null ->
                 Image(
                     remember(photo) { photo.asImageBitmap() },

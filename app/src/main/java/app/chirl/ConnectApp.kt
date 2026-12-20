@@ -4,6 +4,10 @@ import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -25,12 +29,14 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.*
 import androidx.navigation.toRoute
 
-private fun NavHostController.open(target: Screen) {
-    if (currentBackStackEntry?.toRoute<Screen>() == target) return
+/** The four tabs are pages of one screen, so opening a tab goes back to it and turns to that page. */
+private fun NavHostController.open(target: Screen, turn: (Page) -> Unit) {
     if (target.page in tabs) {
         popBackStack(Screen(Page.Activity), false)
-        if (target.page == Page.Activity) return
+        turn(target.page)
+        return
     }
+    if (currentBackStackEntry?.toRoute<Screen>() == target) return
     navigate(target)
 }
 
@@ -66,16 +72,15 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                     val nav = rememberNavController()
                     val active by nav.currentBackStackEntryAsState()
                     val holder = rememberSaveableStateHolder()
-                    val owners = remember { mutableMapOf<Page, String>() }
                     var dial by rememberSaveable { mutableStateOf<String?>(null) }
-                    val lastTab = remember { mutableStateOf(Page.Activity) }
+                    var tab by rememberSaveable { mutableStateOf(Page.Activity) }
                     val motion = remember(prefs.reducedMotion) { ScreenMotion(prefs.reducedMotion) }
                     val back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
                     val go: (Screen) -> Unit = {
                         model.clearError()
                         // The keypad is part of Calls, not a screen of its own.
                         if (it.page == Page.Dial) dial = it.id.orEmpty()
-                        nav.open(if (it.page == Page.Dial) Screen(Page.Calls) else it)
+                        nav.open(if (it.page == Page.Dial) Screen(Page.Calls) else it) { page -> tab = page }
                     }
                     LaunchedEffect(launch, active != null) {
                         if (active != null && launch != null) {
@@ -103,11 +108,11 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                             predictivePopExitTransition = { edge -> motion.swipeExit(edge) },
                         ) {
                             composable<Screen> { entry ->
-                                val route = entry.toRoute<Screen>()
+                                val screen = entry.toRoute<Screen>()
                                 // Selecting messages uses the whole screen, with its own bars.
                                 var covered by remember { mutableStateOf(false) }
                                 var dialling by remember { mutableStateOf(false) }
-                                val body: @Composable () -> Unit = {
+                                val body: @Composable (Screen) -> Unit = { route ->
                                     when (route.page) {
                                         Page.Setup -> Setup(state, request) { nav.popBackStack() }
                                         Page.Calls,
@@ -254,12 +259,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                                                 )
                                                                     nav.popBackStack()
                                                                 if (route.page != Page.EditContact)
-                                                                    nav.open(
-                                                                        Screen(
-                                                                            Page.Timeline,
-                                                                            person.id,
-                                                                        )
-                                                                    )
+                                                                    go(Screen(Page.Timeline, person.id))
                                                             }
                                                         }
                                                     },
@@ -281,52 +281,37 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                             )
                                     }
                                 }
-                                // Pop only when the tab changes, not when a page closes over it.
-                                val pop =
-                                    rememberPop(
-                                        route.page in tabs &&
-                                            lastTab.value != route.page &&
-                                            !prefs.reducedMotion
-                                    )
-                                val reveal = rememberReveal(!prefs.reducedMotion)
-                                if (route.page in tabs)
-                                    LaunchedEffect(Unit) { lastTab.value = route.page }
-                                // Each screen owns its bars, so a whole screen moves as one.
-                                Scaffold(
-                                    topBar = {
-                                        if (route.page != Page.Chat && !covered)
-                                            Header(
-                                                route.page,
-                                                if (route.page in tabs) null
-                                                else {
-                                                    { back.onBackPressed() }
-                                                },
-                                                go,
-                                            )
-                                    },
-                                    bottomBar = {
-                                        if (route.page in tabs && !covered && !dialling)
-                                            TabBar(route.page, badges(state), { pop.value }) {
-                                                go(Screen(it))
-                                            }
-                                    },
-                                ) { padding ->
-                                    Box(
-                                        Modifier.padding(padding)
-                                            .consumeWindowInsets(padding)
-                                            .imePadding()
-                                            .graphicsLayer {
-                                                translationY = (1f - pop.value) * 36.dp.toPx()
-                                                scaleX = reveal.value
-                                                scaleY = reveal.value
-                                            }
-                                    ) {
-                                        if (route.page in tabs)
-                                            holder.SaveableStateProvider(
-                                                tabKey(owners, route.page, entry.id),
-                                                body,
-                                            )
-                                        else body()
+                                if (screen.page in tabs)
+                                    Tabs(
+                                        tab,
+                                        { tab = it },
+                                        badges(state),
+                                        prefs.reducedMotion,
+                                        bars = !covered && !dialling,
+                                        go = go,
+                                    ) { page ->
+                                        holder.SaveableStateProvider(page.name) { body(Screen(page)) }
+                                    }
+                                else {
+                                    val reveal = rememberReveal(!prefs.reducedMotion)
+                                    // Each screen owns its bars, so a whole screen moves as one.
+                                    Scaffold(
+                                        topBar = {
+                                            if (screen.page != Page.Chat && !covered)
+                                                Header(screen.page, { back.onBackPressed() }, go)
+                                        },
+                                    ) { padding ->
+                                        Box(
+                                            Modifier.padding(padding)
+                                                .consumeWindowInsets(padding)
+                                                .imePadding()
+                                                .graphicsLayer {
+                                                    scaleX = reveal.value
+                                                    scaleY = reveal.value
+                                                }
+                                        ) {
+                                            body(screen)
+                                        }
                                     }
                                 }
                             }
@@ -339,14 +324,58 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
 }
 
 /**
- * Returning to a tab before its last copy has finished leaving shows that tab twice. A state key
- * can only be used once at a time, so the second copy gets its own.
+ * Activity, Calls, Messages and Contacts side by side. A sideways swipe turns to the next one and
+ * the tab bar follows the finger. Each page keeps its own header, so the header moves with it.
  */
 @Composable
-private fun tabKey(owners: MutableMap<Page, String>, page: Page, entry: String): String {
-    DisposableEffect(page, entry) { onDispose { owners.remove(page, entry) } }
-    return remember(page, entry) {
-        if (owners.getOrPut(page) { entry } == entry) page.name else page.name + entry
+private fun Tabs(
+    tab: Page,
+    turn: (Page) -> Unit,
+    badges: Map<Page, Int>,
+    reduced: Boolean,
+    bars: Boolean,
+    go: (Screen) -> Unit,
+    page: @Composable (Page) -> Unit,
+) {
+    val pager = rememberPagerState(tabs.indexOf(tab).coerceAtLeast(0)) { tabs.size }
+    // A tab chosen elsewhere, by the tab bar or a link, turns the pager.
+    LaunchedEffect(tab) {
+        val wanted = tabs.indexOf(tab)
+        if (wanted >= 0 && pager.targetPage != wanted)
+            if (reduced) pager.scrollToPage(wanted) else pager.animateScrollToPage(wanted)
+    }
+    // A swipe that settles on another page chooses that tab.
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { turn(tabs[it]) } }
+    // Back from Calls, Messages or Contacts goes to Activity first, as it did before.
+    BackHandler(bars && tab != Page.Activity) { turn(Page.Activity) }
+    val pop = remember { Animatable(1f) }
+    var shown by remember { mutableStateOf(tab) }
+    LaunchedEffect(tab) {
+        if (tab != shown && !reduced) {
+            pop.snapTo(.5f)
+            pop.animateTo(1f, spring(.45f, 420f))
+        }
+        shown = tab
+    }
+    Scaffold(
+        bottomBar = {
+            if (bars)
+                TabBar(tabs[pager.targetPage], badges, { pop.value }) { turn(it) }
+        },
+    ) { padding ->
+        HorizontalPager(
+            pager,
+            Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
+            // Selecting messages or dialling owns the whole screen until it ends.
+            userScrollEnabled = bars,
+            beyondViewportPageCount = 1,
+            key = { tabs[it] },
+        ) { i ->
+            Column(Modifier.fillMaxSize()) {
+                if (bars) Header(tabs[i], null, go)
+                Box(Modifier.weight(1f)) { page(tabs[i]) }
+            }
+        }
     }
 }
 
@@ -365,9 +394,9 @@ private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit) {
             style = MaterialTheme.typography.titleLarge,
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
         )
+        // The same three on every tab.
         if (page in tabs) {
-            if (page == Page.Activity)
-                SpringIconButton({ go(Screen(Page.Search)) }) { Icon(Icons.Outlined.Search, "Search") }
+            SpringIconButton({ go(Screen(Page.Search)) }) { Icon(Icons.Outlined.Search, "Search") }
             SpringIconButton({ go(Screen(Page.Notifications)) }) {
                 Icon(Icons.Outlined.Notifications, "Notifications")
             }
@@ -424,7 +453,7 @@ private fun TabBar(
                             icons[i],
                             null,
                             Modifier.graphicsLayer {
-                                val size = if (page == destination) .5f + .5f * pop() else 1f
+                                val size = if (page == destination) pop() else 1f
                                 scaleX = size
                                 scaleY = size
                             },

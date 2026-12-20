@@ -302,7 +302,7 @@ private fun CallRow(
             blocking = false
             model.block(call.number, true)
         }
-    PersonSwipe(call.number, state.prefs, context, go) {
+    Box {
         Row(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
@@ -316,7 +316,7 @@ private fun CallRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Face(person)
+            Face(person, number = call.number)
             Column(Modifier.weight(1f)) {
                 CallMenu(menu, call, blocked, { menu = false }, { blocking = true }, model, go, calls)
                 Text(

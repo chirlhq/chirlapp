@@ -144,7 +144,8 @@ internal fun showCode(context: Context, message: SmsGateway.Received, code: Code
             .apply { if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(true) }
             .build()
     // "AX-NOVABK-S" reads as NOVABK. A saved contact keeps its name.
-    val who = if (name == message.number) senderName(message.number) else name
+    // The sender as Android names it, such as JM-JIONET-S, so it matches the Messages list.
+    val who = name
     val purpose = codePurpose(message.body)
     val locked = context.getSystemService(KeyguardManager::class.java).isDeviceLocked
     val alert =

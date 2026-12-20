@@ -24,9 +24,10 @@ fun senderName(number: String): String {
 }
 
 /** A friend who writes "I paid ₹200" is not a bank, so only services count. */
-internal fun fromService(event: Interaction) =
-    event.personId.isEmpty() &&
-        (event.number.any(Char::isLetter) || event.number.count(Char::isDigit) in 3..6)
+internal fun fromService(event: Interaction) = event.personId.isEmpty() && isService(event.number)
+
+/** A bank, shop or carrier: a sender ID such as JM-JIONET-S, or a short code. People have full numbers. */
+fun isService(number: String) = number.any(Char::isLetter) || number.count(Char::isDigit) in 3..6
 
 private val known = ConcurrentHashMap<String, Pair<Int, MoneyText?>>()
 

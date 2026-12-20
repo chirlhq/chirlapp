@@ -107,6 +107,13 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
             Modifier.fillMaxWidth(),
             singleLine = true,
             shape = CircleShape,
+            // Filled like the other boxes at the top of a tab, with an edge only while typing.
+            colors =
+                OutlinedTextFieldDefaults.colors(
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                ),
             placeholder = {
                 Text("Search contacts", maxLines = 1, overflow = TextOverflow.Ellipsis)
             },
@@ -165,16 +172,14 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
                     }
                 }
                 items(group, key = { it.id }) { person ->
-                    PersonSwipe(person.preferred(state.prefs), state.prefs, context, go) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) {
-                                PersonLine(person, person.preferred(state.prefs)) {
-                                    go(Screen(Page.Timeline, person.id))
-                                }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            PersonLine(person, person.preferred(state.prefs)) {
+                                go(Screen(Page.Timeline, person.id))
                             }
-                            RowCall("Call " + person.name) {
-                                placeVoiceCall(context, person.preferred(state.prefs))
-                            }
+                        }
+                        RowCall("Call " + person.name) {
+                            placeVoiceCall(context, person.preferred(state.prefs))
                         }
                     }
                 }
@@ -227,10 +232,8 @@ fun EventRow(event: Interaction, state: AppState, go: (Screen) -> Unit) {
     val person = state.contacts.firstOrNull { it.id == event.personId }
     val label = event.number.ifBlank { "Private caller" }
     val target = event.destination()
-    PersonSwipe(event.number, state.prefs, LocalContext.current, go) {
-        PersonLine(person ?: Person("unknown", label, event.number, hue = 3), event.summary, event.time) {
-            if (event.number.isNotBlank() || person != null) go(target)
-        }
+    PersonLine(person ?: Person("unknown", label, event.number, hue = 3), event.summary, event.time) {
+        if (event.number.isNotBlank() || person != null) go(target)
     }
 }
 

@@ -197,6 +197,8 @@ fun AppState.withActivity(): AppState {
     val zone = ZoneId.systemDefault()
     val feed =
         events
+            // Activity is about people. Banks, shops and their codes live in Messages.
+            .filterNot { it.personId.isEmpty() && app.chirl.smart.isService(it.number) }
             .distinctBy { it.personId.ifEmpty { it.number.ifEmpty { it.id } } }
             .groupBy { Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate() }
             .toList()
