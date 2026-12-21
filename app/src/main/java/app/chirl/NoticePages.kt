@@ -80,7 +80,7 @@ internal fun NotificationsScreen(
                 missed.forEach { calls ->
                     val last = calls.first()
                     Notice({ dismiss(calls) }) {
-                        val person = state.contacts.find { it.id == last.personId }
+                        val person = state.directory.person(last.personId)
                         val label = last.number.ifBlank { "Private caller" }
                         PersonLine(
                             person ?: Person("", label, last.number, hue = 3),
@@ -110,7 +110,7 @@ internal fun NotificationsScreen(
                     Notice({ change { it.copy(dismissed = it.dismissed + bill.id) } }, flush = true) {
                         MenuRow(
                             Icons.AutoMirrored.Outlined.ReceiptLong,
-                            bill.billName() + " / " + (bill.money.amount?.show() ?: "amount unknown"),
+                            bill.billName() + ", " + (bill.money.amount?.show() ?: "amount unknown"),
                             "Due " + inline(bill.money.due!!),
                         ) {
                             go(Screen(Page.Transaction, bill.id))
@@ -125,7 +125,7 @@ internal fun NotificationsScreen(
                     Notice({ dismiss(list) }, flush = code != null || payment != null) {
                         when {
                             code != null ->
-                                MenuRow(Icons.Outlined.Password, "Login code", code.spaced + " / tap to copy") {
+                                MenuRow(Icons.Outlined.Password, "Login code", code.spaced + ", tap to copy") {
                                     copyCode(context, code.value)
                                 }
                             payment != null ->
@@ -133,7 +133,7 @@ internal fun NotificationsScreen(
                                     go(Screen(Page.Transaction, payment.id))
                                 }
                             else -> {
-                                val person = state.contacts.find { it.id == last.personId }
+                                val person = state.directory.person(last.personId)
                                 PersonLine(
                                     person ?: Person("", last.number, last.number, hue = 3),
                                     last.summary,

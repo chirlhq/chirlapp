@@ -123,7 +123,8 @@ fun ContactForm(
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    BackHandler(dirty || saving) { if (!saving) confirmDiscard = true }
+    val guard = LocalLeaveGuard.current
+    UnsavedEdits(dirty || saving) { if (!saving) confirmDiscard = true }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
@@ -366,7 +367,10 @@ fun ContactForm(
     }
     if (confirmDiscard)
         AlertDialog(
-            onDismissRequest = { confirmDiscard = false },
+            onDismissRequest = {
+                confirmDiscard = false
+                guard.stay()
+            },
             title = { Text("Discard contact?") },
             text = { Text("Your unsaved changes will be lost.") },
             confirmButton = {
@@ -380,7 +384,14 @@ fun ContactForm(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") }
+                TextButton(
+                    onClick = {
+                        confirmDiscard = false
+                        guard.stay()
+                    }
+                ) {
+                    Text("Keep editing")
+                }
             },
         )
 }

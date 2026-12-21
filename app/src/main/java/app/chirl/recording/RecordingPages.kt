@@ -101,11 +101,8 @@ internal fun RecordingsScreen(state: AppState, go: (Screen) -> Unit, retry: () -
                     color = MaterialTheme.colorScheme.error,
                 )
             when (state.recordings) {
-                Content.Loading -> CircularProgressIndicator(Modifier.padding(16.dp))
-                Content.Retry ->
-                    EmptyState(Art.Unplugged, "Couldn’t open your recordings") {
-                        SpringButton(retry) { Text("Retry") }
-                    }
+                Content.Loading -> Loading()
+                Content.Retry -> Failed("Couldn’t open your recordings", retry)
                 is Content.Ready ->
                     LazyColumn(contentPadding = space) {
                         items(state.recorded, key = { it.id }) { item ->
@@ -113,7 +110,7 @@ internal fun RecordingsScreen(state: AppState, go: (Screen) -> Unit, retry: () -
                             PersonLine(
                                 state.ownerOf(item),
                                 listOf(shortDay(day), localTime(item.at), spoken(item.length))
-                                    .joinToString(" / "),
+                                    .joinToString(", "),
                                 click = { go(Screen(Page.Recording, item.id)) },
                             )
                         }
@@ -219,7 +216,7 @@ internal fun RecordingScreen(
     val recordings = remember { AppGraph.of(context).recordings }
     val recording = state.recorded.find { it.id == route.id }
     if (recording == null) {
-        if (state.recordings == Content.Loading) CircularProgressIndicator(Modifier.padding(16.dp))
+        if (state.recordings == Content.Loading) Loading()
         else EmptyState(Art.Reel, "Recording not found", "It may have been deleted.")
         return
     }
@@ -298,7 +295,7 @@ internal fun RecordingScreen(
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
-                            callTime(player.position / 1000) + " / " + callTime(recording.length / 1000),
+                            callTime(player.position / 1000) + " of " + callTime(recording.length / 1000),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -345,7 +342,7 @@ internal fun RecordingScreen(
             }
         Text(
             listOf(shortDay(dayOf(recording.at)), localTime(recording.at), "Encrypted on this device")
-                .joinToString(" / "),
+                .joinToString(", "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

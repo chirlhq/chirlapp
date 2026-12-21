@@ -188,7 +188,7 @@ internal fun DownloadCard(
             else Icon(Icons.Outlined.Photo, null)
             Column {
                 Text("Photo message")
-                val size = if (message.size > 0) " / ${(message.size + 1023) / 1024} KB" else ""
+                val size = if (message.size > 0) ", ${(message.size + 1023) / 1024} KB" else ""
                 Text(
                     when (state) {
                         Download.Running -> "Downloading"

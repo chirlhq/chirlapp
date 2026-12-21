@@ -58,7 +58,7 @@ fun editReminder(reminder: Reminder) =
     Screen(Page.Reminder, reminder.personId.ifEmpty { reminder.number }, "edit:" + reminder.id)
 
 fun dueLabel(context: Context, reminder: Reminder): String =
-    momentLabel(context, reminder.dueAt) + if (reminder.yearly != null) " / Every year" else ""
+    momentLabel(context, reminder.dueAt) + if (reminder.yearly != null) ", every year" else ""
 
 /** Shows the most important thing that could stop a reminder or text going out on time. */
 @Composable
@@ -102,19 +102,11 @@ internal fun ReliabilityNotice(
 
 @Composable
 fun RemindersScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) {
-    val snackbars = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    // Told at the bottom of the app, so Undo still works after leaving this screen.
     fun act(before: Reminder, message: String, change: suspend RemindersRepository.() -> Unit) {
         model.changeReminders(change) { saved ->
-            scope.launch {
-                snackbars.currentSnackbarData?.dismiss()
-                if (!saved) snackbars.showSnackbar("Couldn’t update this reminder.")
-                else if (
-                    snackbars.showSnackbar(message, "Undo", duration = SnackbarDuration.Long) ==
-                        SnackbarResult.ActionPerformed
-                )
-                    model.changeReminders({ put(before) }) {}
-            }
+            if (!saved) model.notices.fail("Couldn’t update this reminder.")
+            else model.notices.offer(message, "Undo") { model.changeReminders({ put(before) }) {} }
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -142,13 +134,8 @@ fun RemindersScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) 
                         }
                     }
                 when (state.reminders) {
-                    Content.Loading -> item { CircularProgressIndicator() }
-                    Content.Retry ->
-                        item {
-                            EmptyState(Art.Unplugged, "Couldn’t load reminders") {
-                                SpringButton(model::refresh) { Text("Retry") }
-                            }
-                        }
+                    Content.Loading -> item { Loading() }
+                    Content.Retry -> item { Failed("Couldn’t load reminders", model::retry) }
                     else ->
                         if (state.pendingReminders.isEmpty())
                             item { EmptyState(Art.Bell, "No reminders yet") }
@@ -185,7 +172,6 @@ fun RemindersScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) 
             }
             }
         }
-        SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
     }
 }
 
@@ -200,7 +186,7 @@ private fun ReminderRow(
 ) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
-    val person = state.contacts.find { it.id == reminder.personId }
+    val person = state.directory.person(reminder.personId)
     Row(
         Modifier.padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -273,7 +259,7 @@ fun ReminderEditor(
         state.reminders == Content.Loading ||
             (!route.id.isNullOrEmpty() && state.people == Content.Loading)
     if (loading) {
-        CircularProgressIndicator(Modifier.padding(16.dp))
+        Loading()
         return
     }
     val existing =
@@ -290,7 +276,7 @@ fun ReminderEditor(
     }
     val context = LocalContext.current
     val zone = ZoneId.systemDefault()
-    val person = state.contacts.find { it.id == route.id }
+    val person = state.directory.person(route.id)
     val number = existing?.number ?: if (person == null) route.id.orEmpty() else ""
     val name = person?.name ?: number
     val kind =
@@ -359,21 +345,36 @@ fun ReminderEditor(
             yearly != initialYearly ||
             chosen.exact != initialExact
 
-    fun submit(change: suspend RemindersRepository.() -> Unit) {
+    fun submit(then: () -> Unit = {}, change: suspend RemindersRepository.() -> Unit) {
         if (submitted) return
         submitted = true
         model.changeReminders(change) { saved ->
             submitted = false
-            if (saved) back() else dialog = "Failed"
+            if (saved) {
+                back()
+                then()
+            } else dialog = "Failed"
         }
     }
-    BackHandler(dirty) { dialog = "Discard" }
+
+    /** Cancelling can be undone, so it happens at once, as it does in the list. */
+    fun cancel() {
+        val before = existing ?: return
+        submit({ model.notices.offer("Reminder cancelled", "Undo") { model.changeReminders({ put(before) }) {} } }) {
+            delete(id)
+        }
+    }
+    val guard = LocalLeaveGuard.current
+    UnsavedEdits(dirty) { dialog = "Discard" }
 
     when (dialog) {
         "Discard",
         "Cancel" ->
             AlertDialog(
-                onDismissRequest = { dialog = "" },
+                onDismissRequest = {
+                    dialog = ""
+                    guard.stay()
+                },
                 title = {
                     Text(if (dialog == "Discard") "Discard changes?" else "Cancel this reminder?")
                 },
@@ -387,7 +388,10 @@ fun ReminderEditor(
                     }
                 },
                 dismissButton = {
-                    TextButton({ dialog = "" }) {
+                    TextButton({
+                        dialog = ""
+                        guard.stay()
+                    }) {
                         Text(if (dialog == "Discard") "Keep editing" else "Keep reminder")
                     }
                 },
@@ -402,7 +406,7 @@ fun ReminderEditor(
             if (bill != null)
                 MenuRow(
                     Icons.Outlined.AccountBalance,
-                    listOfNotNull(bill.sender, bill.money.amount?.show()).joinToString(" / "),
+                    listOfNotNull(bill.sender, bill.money.amount?.show()).joinToString(", "),
                     bill.money.due?.let { "Due " + shortDay(it) } ?: "No due date in the text",
                 ) {
                     go(Screen(Page.Transaction, bill.id))
@@ -448,7 +452,7 @@ fun ReminderEditor(
         }
         ActionTray {
             if (existing != null)
-                SpringIconButton({ dialog = "Cancel" }) {
+                SpringIconButton(::cancel) {
                     Icon(Icons.Outlined.Delete, "Cancel reminder")
                 }
             SpringButton(

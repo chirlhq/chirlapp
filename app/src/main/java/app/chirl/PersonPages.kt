@@ -268,7 +268,7 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
                 if (saved) version++ else problem = "Couldn’t change the ringtone."
             }
         }
-    val blocked = state.blocked?.any { b -> matchNumber(b, number) } == true
+    val blocked = state.directory.blocked(number)
     val twins =
         remember(state.people, person) {
             duplicates(state.contacts).find { g -> g.any { it.id == person.id } }
@@ -424,7 +424,7 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
                     Icons.Outlined.Cake,
                     "Birthday reminder",
                     when {
-                        birthdayReminder(state, person) != null -> person.birthday + " / On"
+                        birthdayReminder(state, person) != null -> person.birthday + ", reminder on"
                         person.birthday.isNotBlank() -> person.birthday
                         else -> "Choose a date"
                     },
@@ -565,7 +565,7 @@ internal fun MergeDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 shown.forEach {
-                    PersonLine(it, it.phone + if (it.lookupUri == null) " / In Chirl" else " / On device")
+                    PersonLine(it, it.phone + if (it.lookupUri == null) ", kept in Chirl" else ", on this phone")
                 }
                 if (shown.size < people.size) Text("And ${people.size - shown.size} more")
                 Text(
@@ -732,7 +732,7 @@ internal fun ImportScreen(source: String, state: AppState, model: ConnectModel, 
             return
         }
         all == null -> {
-            CircularProgressIndicator(Modifier.padding(16.dp))
+            Loading()
             return
         }
         all.isEmpty() -> {

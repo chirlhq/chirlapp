@@ -14,10 +14,15 @@ import app.chirl.Grant
 /** Reports which part of the phone's own data changed. */
 internal class ProviderChanges(
     private val resolver: ContentResolver,
-    private val changed: (Part) -> Unit,
+    private val changed: (Change) -> Unit,
 ) {
     private inner class Observer(val part: Part) : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) = changed(part)
+        override fun onChange(selfChange: Boolean) = changed(Change.Whole(part))
+
+        // Android names the one text that changed, so only that text is read again.
+        override fun onChange(selfChange: Boolean, uri: Uri?) =
+            if (part == Part.Messages && uri != null) changed(messageChange(uri.authority, uri.pathSegments))
+            else onChange(selfChange)
     }
 
     private val observers = Part.entries.associateWith(::Observer)

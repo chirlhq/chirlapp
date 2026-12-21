@@ -10,6 +10,10 @@ import app.chirl.data.Merged
 import app.chirl.data.ArchiveException
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
+import app.chirl.model.Change
+import app.chirl.model.Notices
+import app.chirl.model.Places
 import androidx.lifecycle.viewModelScope
 import app.chirl.data.DeviceContacts
 import app.chirl.model.AppGraph
@@ -47,9 +51,15 @@ import kotlinx.coroutines.withContext
 data class Shared(val text: String, val files: List<File>)
 
 /** Connects the screens to the parts in the model package. The rules live in those parts. */
-class ConnectModel(app: Application) : AndroidViewModel(app) {
+class ConnectModel(app: Application, private val handle: SavedStateHandle) : AndroidViewModel(app) {
     private val state = MutableStateFlow(AppState())
     val ui = state.asStateFlow()
+
+    /** Short messages and their Undo, shown by the app above every screen. */
+    val notices = Notices()
+
+    /** Where the person was, kept when Android closes Chirl in the background. */
+    val places = Places(handle)
 
     private val repos = deviceRepositories(app)
     private val graph = AppGraph.of(app)
@@ -57,7 +67,7 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
     private val history =
         History(viewModelScope, state, repos.contacts, repos.calls, repos.messages)
     private val profile =
-        Profile(state, repos.settings, repos.notes, repos.contacts, { history.reload(Part.People) })
+        Profile(state, repos.settings, repos.notes, repos.contacts, { history.reload(Part.People) }, fail = notices::fail)
     private val bin =
         TrashBin(
             viewModelScope,
@@ -94,7 +104,12 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch { graph.recordings.revision.collect { loadRecordings() } }
         viewModelScope.launch {
-            graph.drafts.all.collect { drafts -> state.update { it.copy(drafts = drafts) } }
+            // The composer keeps its own text, so the rest of the app only needs drafts once typing
+            // pauses. Every screen redraws when the state changes, so this saves a redraw per letter.
+            graph.drafts.all.collectLatest { drafts ->
+                if (state.value.drafts != null) delay(DRAFTS_SETTLE)
+                state.update { it.copy(drafts = drafts) }
+            }
         }
         viewModelScope.launch {
             graph.drafts.failed.collect { failed -> state.update { it.copy(draftError = failed) } }
@@ -108,7 +123,7 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                 .distinctUntilChanged()
                 .collectLatest {
                     delay(500)
-                    if (it.first !is Content.Loading) Widgets.refresh(app)
+                    if (it.first !is Content.Loading) Widgets.refresh(app, state.value.contacts, state.value.prefs)
                 }
         }
         viewModelScope.launch {
@@ -131,7 +146,13 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
     fun dismiss(events: List<Interaction>) {
         val app = getApplication<Application>()
         viewModelScope.launch {
-            profile.change { it.copy(dismissed = it.dismissed + events.map(Interaction::id)) }
+            val shown = state.value.events
+            profile.change {
+                // Only notices that still exist are worth remembering, so the list stays small.
+                val alive = shown.mapTo(HashSet(), Interaction::id)
+                val kept = if (shown.isEmpty()) it.dismissed else it.dismissed.filterTo(HashSet()) { id -> id in alive }
+                it.copy(dismissed = kept + events.map(Interaction::id))
+            }
             attempt {
                 events.filter { it.missed }.map { it.number }.distinct().forEach {
                     MissedCalls(app).handled(it)
@@ -184,8 +205,8 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
 
     // Keeping up to date
 
-    private fun changed(part: Part) {
-        when (part) {
+    private fun changed(change: Change) {
+        when (val part = (change as? Change.Whole)?.part ?: Part.Messages) {
             Part.People ->
                 // A contacts sync changes many rows over several seconds.
                 if (people?.isActive != true)
@@ -197,16 +218,18 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                         }
             Part.Calls -> history.changed(Part.Calls)
             Part.Messages -> {
-                history.changed(Part.Messages)
+                history.changed(change)
                 // An alert can delete a text while Connect is open.
                 bin.changed()
             }
         }
     }
 
-    fun refresh() {
+    /** Runs each time Chirl comes back and after access changes. */
+    fun refresh(force: Boolean = false) {
         val grants = getApplication<Application>().grants()
         changes.watch(grants)
+        var flipped = false
         state.update { old ->
             val next =
                 old.copy(
@@ -221,19 +244,55 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
                         if (grants[Access.Sms] != Grant.Ready) Content.Denied(Access.Sms)
                         else old.messages,
                 )
-            // Revoked history must leave the screen at once, so this rare case runs here.
-            if (next.calls == old.calls && next.messages == old.messages) next
-            else next.withActivity()
+            flipped = next.calls != old.calls || next.messages != old.messages
+            // Revoked history leaves the screen at once. The full rebuild follows off the main thread.
+            if (!flipped) next
+            else
+                next.copy(
+                    events = next.events.filter { it.allowedIn(next) },
+                    feed = next.feed.map { (day, items) -> day to items.filter { it.allowedIn(next) } }.filter { it.second.isNotEmpty() },
+                    conversations = if (next.messages is Content.Ready) next.conversations else emptyList(),
+                    payments = if (next.messages is Content.Ready) next.payments else emptyList(),
+                    dues = if (next.messages is Content.Ready) next.dues else emptyList(),
+                    parcels = if (next.messages is Content.Ready) next.parcels else emptyList(),
+                    journeys = if (next.messages is Content.Ready) next.journeys else emptyList(),
+                    codes = if (next.messages is Content.Ready) next.codes else emptyList(),
+                )
         }
+        if (flipped)
+            viewModelScope.launch {
+                val shown = state.value
+                val rebuilt = withContext(Dispatchers.Default) { shown.withActivity() }
+                state.update {
+                    if (it.calls !== shown.calls || it.messages !== shown.messages) it
+                    else it.withLists(rebuilt)
+                }
+            }
         viewModelScope.launch {
             if (!profile.open()) return@launch
-            history.reloadAll()
+            // While Chirl is away, [changes] still reports what changed. Coming back reads
+            // everything only when access changed, after a long time away, or on Retry.
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (force || loadedWith != grants || now - loadedAt > STALE) {
+                loadedWith = grants
+                loadedAt = now
+                history.reloadAll()
+                profile.loadNotes()
+                loadBlocked()
+            }
             upkeep.changed(setOf(Unit))
             bin.changed()
-            profile.loadNotes()
-            loadBlocked()
         }
     }
+
+    private fun Interaction.allowedIn(state: AppState) =
+        if (id.startsWith("call-")) state.calls is Content.Ready else state.messages is Content.Ready
+
+    /** Reads everything again, for a Retry button. */
+    fun retry() = refresh(force = true)
+
+    private var loadedWith: Map<Access, Grant>? = null
+    private var loadedAt = 0L
 
     /** Settles work that was interrupted. Anything it changes is reported by [changes]. */
     private suspend fun tidy() {
@@ -285,23 +344,50 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
         if (body.isNotBlank()) editDraft(number, if (old.isBlank()) body else old + "\n" + body)
     }
 
-    private val handed = MutableStateFlow<Shared?>(null)
+    // Kept by Android too, so a share survives Chirl being closed in the background.
+    private val handed =
+        MutableStateFlow(
+            handle.get<String>(SHARED_TEXT)?.let { text ->
+                Shared(text, handle.get<Array<String>>(SHARED_FILES).orEmpty().map(::File).filter(File::exists))
+            }
+        )
+
+    private fun hand(value: Shared?) {
+        handed.value = value
+        handle[SHARED_TEXT] = value?.text
+        handle[SHARED_FILES] = value?.files?.map(File::getPath)?.toTypedArray()
+    }
 
     /** Words and files that wait for the person to choose a recipient. */
     val shared = handed.asStateFlow()
 
-    fun share(text: String, files: List<File>) {
-        handed.value = Shared(text, files)
+    fun share(text: String, files: List<File>) = hand(Shared(text, files))
+
+    /** Copies what another app shared, then opens New message. It runs here, so turning the phone meanwhile loses nothing. */
+    fun receive(text: String, uris: List<Uri>, offered: Int, card: Boolean) {
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            val files =
+                uris.take(app.chirl.sms.MAX_PHOTOS).mapNotNull {
+                    if (card) keepCard(context, it) else app.chirl.sms.keepPhoto(context, it)
+                }
+            if (files.size < offered)
+                notices.fail(
+                    if (files.isEmpty()) "Chirl couldn’t read this file"
+                    else "Chirl took ${files.size} of $offered files"
+                )
+            if (text.isBlank() && files.isEmpty()) return@launch
+            share(text, files)
+            places.open(Screen(Page.NewMessage))
+        }
     }
 
-    fun dropShared() {
-        handed.value = null
-    }
+    fun dropShared() = hand(null)
 
     /** Puts what is shared into this conversation. Nothing is sent. */
     fun deliverShared(number: String) {
         val value = handed.value ?: return
-        handed.value = null
+        hand(null)
         addToDraft(number, value.text)
         if (value.files.isNotEmpty())
             ready.update { it + (addressKey(number) to value.files.map(File::getPath)) }
@@ -357,17 +443,20 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { attempt { graph.messages.markRead(events) } }
     }
 
-    /** [done] receives the text to show, and the entries that Undo can restore. */
-    fun moveToTrash(events: List<Interaction>, done: (String, List<String>) -> Unit) {
-        viewModelScope.launch { bin.move(events)?.let { (text, undo) -> done(text, undo) } }
+    /** Moves to Trash at once. The notice offers Undo, even after leaving the screen. */
+    fun moveToTrash(events: List<Interaction>) {
+        viewModelScope.launch {
+            val (text, undo) = bin.move(events) ?: return@launch
+            if (undo.isEmpty()) notices.tell(text) else notices.offer(text, "Undo") { restoreTrash(undo) }
+        }
     }
 
-    fun restoreTrash(ids: List<String>, done: (String) -> Unit) {
-        viewModelScope.launch { bin.restore(ids)?.let(done) }
+    fun restoreTrash(ids: List<String>) {
+        viewModelScope.launch { notices.tell(bin.restore(ids)) }
     }
 
-    fun deleteForever(ids: List<String>, done: (String) -> Unit) {
-        viewModelScope.launch { done(bin.deleteForever(ids)) }
+    fun deleteForever(ids: List<String>) {
+        viewModelScope.launch { notices.tell(bin.deleteForever(ids)) }
     }
 
     // Calls
@@ -381,10 +470,9 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
 
     fun block(number: String, on: Boolean) {
         viewModelScope.launch {
-            if (!attempt { if (on) blocking.block(number) else blocking.unblock(number) })
-                state.update {
-                    it.copy(error = "Couldn’t change the block list. Check phone access in Setup.")
-                }
+            if (attempt { if (on) blocking.block(number) else blocking.unblock(number) })
+                notices.offer(if (on) "Blocked" else "Unblocked", "Undo") { block(number, !on) }
+            else notices.fail("Couldn’t change the block list. Check phone access in Setup.")
             loadBlocked()
         }
     }
@@ -471,4 +559,12 @@ class ConnectModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearError() = state.update { it.copy(error = null) }
+
+    private companion object {
+        /** Ten minutes away and Chirl reads everything again, in case a change was missed. */
+        const val STALE = 10 * 60 * 1000L
+        const val DRAFTS_SETTLE = 400L
+        const val SHARED_TEXT = "shared.text"
+        const val SHARED_FILES = "shared.files"
+    }
 }

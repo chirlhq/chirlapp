@@ -40,7 +40,7 @@ data class Recording(
     val text: List<String>? = null,
 )
 
-private val TALKED = Regex(""" / (\d+)m (\d+)s$""")
+private val TALKED = Regex(""", (\d+)m (\d+)s$""")
 
 /**
  * The call this was recorded in. Call history has no link, so the number and time decide. Chirl only

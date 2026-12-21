@@ -25,8 +25,13 @@ internal class Profile(
     private val contacts: ContactsRepository,
     private val reloadPeople: suspend () -> Unit,
     private val same: (String, String) -> Boolean = ::matchNumber,
+    /** Reports a failure that has no form to show it in. */
+    private val fail: (String) -> Unit = {},
 ) {
     private val lock = Mutex()
+
+    /** Saves wait for each other instead of being dropped. */
+    private val saves = Mutex()
 
     /** Returns false while the encrypted settings cannot be opened. */
     suspend fun open(): Boolean =
@@ -46,16 +51,18 @@ internal class Profile(
             }
         }
 
+    /** A change made before the settings have loaded waits for them instead of being lost. */
     suspend fun change(transform: (Preferences) -> Preferences) =
         lock.withLock {
-            val prefs = transform(state.value.prefs ?: return@withLock)
             try {
+                val now = state.value.prefs ?: settings.preferences()
+                val prefs = transform(now)
                 settings.update(prefs)
-                state.update { it.copy(prefs = prefs, error = null) }
+                state.update { it.copy(prefs = prefs) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                state.update { it.copy(error = "Couldn’t save settings. Try again.") }
+                fail("Couldn’t save this change. Try again.")
             }
         }
 
@@ -73,10 +80,9 @@ internal class Profile(
     }
 
     /** Runs one save at a time. Returns true when it worked. */
-    private suspend fun saving(failure: String, work: suspend () -> Unit): Boolean {
-        if (state.value.saving) return false
+    private suspend fun saving(failure: String, work: suspend () -> Unit): Boolean = saves.withLock {
         state.update { it.copy(saving = true, error = null) }
-        return try {
+        try {
             work()
             true
         } catch (e: CancellationException) {

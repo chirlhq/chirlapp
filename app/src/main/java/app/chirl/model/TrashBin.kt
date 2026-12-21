@@ -1,6 +1,7 @@
 package app.chirl.model
 
 import app.chirl.AppState
+import app.chirl.Content
 import app.chirl.Interaction
 import app.chirl.sms.NoSpaceForTrash
 import app.chirl.sms.TrashEntry
@@ -9,6 +10,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal interface TrashStore {
     suspend fun load(): List<TrashEntry>
@@ -37,21 +40,24 @@ internal class TrashBin(
 
     fun changed() = reloader.changed(setOf(Unit))
 
+    /** A second delete or restore waits for the first one instead of being dropped. */
+    private val turns = Mutex()
+
     private suspend fun load() {
         val entries =
             try {
-                store.load()
+                Content.Ready(store.load())
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                null
+                Content.Retry
             }
         state.update { it.copy(trash = entries) }
     }
 
-    /** Returns the text to show, and the entries that Undo can restore. Null when busy. */
-    suspend fun move(events: List<Interaction>): Pair<String, List<String>>? {
-        if (state.value.moving != null || events.isEmpty()) return null
+    /** Returns the text to show, and the entries that Undo can restore. Null when there is nothing to move. */
+    suspend fun move(events: List<Interaction>): Pair<String, List<String>>? = turns.withLock {
+        if (events.isEmpty()) return null
         state.update { it.copy(moving = 0 to events.size * 2) }
         var undo = emptyList<String>()
         val text =
@@ -81,12 +87,11 @@ internal class TrashBin(
                 state.update { it.copy(moving = null) }
             }
         settle()
-        return text to undo
+        text to undo
     }
 
-    /** Returns the text to show. Null when busy. */
-    suspend fun restore(ids: List<String>): String? {
-        if (state.value.restoring) return null
+    /** Returns the text to show. */
+    suspend fun restore(ids: List<String>): String = turns.withLock {
         state.update { it.copy(restoring = true) }
         val text =
             try {
@@ -100,7 +105,7 @@ internal class TrashBin(
                 state.update { it.copy(restoring = false) }
             }
         settle()
-        return text
+        text
     }
 
     suspend fun deleteForever(ids: List<String>): String {

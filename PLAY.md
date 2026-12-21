@@ -230,12 +230,13 @@ Release notes for 0.9.17 (build 32), under 500 characters:
 
 ```
 Messages now sorts itself: Personal, Money, Updates and Offers.
-Offers arrive quietly, and can clear themselves after 7 or 30 days.
-Deliveries: see what's on the way, arriving today, or missed.
-Move any sender to another lane, and it stays there.
-Swipe between Activity, Calls, Messages and Contacts.
-Links in texts open with a tap. Select part of a message to copy it.
-Clearer code alerts, and call controls in the notification.
+Trips: trains, flights and buses from your booking texts, with PNR and berth.
+Card dues: what each credit card owes and when, cleared once you pay.
+Deliveries: on the way, arriving today, or missed.
+Offers arrive quietly and can clear themselves.
+Move any sender to another lane.
+Swipe between tabs. Links open with a tap.
+Clearer code alerts and call controls.
 ```
 
 ## what still needs making

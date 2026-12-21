@@ -39,31 +39,23 @@ val LocalReducedMotion = staticCompositionLocalOf { false }
  * the short fades only soften the edge.
  */
 class ScreenMotion(private val reduced: Boolean) {
-    fun enter(target: Page): EnterTransition =
-        when {
-            reduced -> EnterTransition.None
-            target in tabs -> fadeIn(tween(90))
-            else ->
-                fadeIn(tween(90)) +
-                    scaleIn(spring(.6f, 450f), initialScale = .86f) +
-                    slideInVertically(spring(.7f, 450f, IntOffset(1, 1))) { it / 10 }
-        }
+    fun enter(): EnterTransition =
+        if (reduced) EnterTransition.None
+        else
+            fadeIn(tween(90)) +
+                scaleIn(spring(.6f, 450f), initialScale = .86f) +
+                slideInVertically(spring(.7f, 450f, IntOffset(1, 1))) { it / 10 }
 
     /** Holds the covered screen until the new one has settled over it. */
-    fun exit(target: Page): ExitTransition =
-        if (reduced) ExitTransition.None
-        else fadeOut(snap(delayMillis = if (target in tabs) 100 else 280))
+    fun exit(): ExitTransition = if (reduced) ExitTransition.None else fadeOut(snap(delayMillis = 280))
 
-    fun popExit(leaving: Page): ExitTransition =
-        when {
-            reduced -> ExitTransition.None
-            leaving in tabs -> fadeOut(tween(90))
-            else ->
-                // Fixed and short. A settling spring would leave an invisible page taking taps.
-                fadeOut(tween(CLOSE)) +
-                    scaleOut(tween(CLOSE), targetScale = .88f) +
-                    slideOutVertically(tween(CLOSE)) { it / 12 }
-        }
+    // Fixed and short. A settling spring would leave an invisible page taking taps.
+    fun popExit(): ExitTransition =
+        if (reduced) ExitTransition.None
+        else
+            fadeOut(tween(CLOSE)) +
+                scaleOut(tween(CLOSE), targetScale = .88f) +
+                slideOutVertically(tween(CLOSE)) { it / 12 }
 
     /** Follows the finger. The page stays visible until late so the gesture never looks dead. */
     fun swipeExit(edge: Int): ExitTransition {
@@ -80,20 +72,27 @@ class ScreenMotion(private val reduced: Boolean) {
     }
 }
 
-/** Runs from 0 to 1 with overshoot when [play] is true on first composition. */
-@Composable
-fun rememberPop(play: Boolean): Animatable<Float, *> {
-    val pop = remember { Animatable(if (play) 0f else 1f) }
-    // Starts after the first frame, so a slow first frame cannot swallow the movement.
-    LaunchedEffect(pop) { if (pop.value != 1f) pop.animateTo(1f, spring(.45f, 420f)) }
-    return pop
+/**
+ * True for the first frames after Android rebuilt the screen, as when the phone turns. A settle
+ * that greets a returning screen must not replay then.
+ */
+object Rebuilt {
+    @Volatile
+    var now = false
+        private set
+
+    fun start(view: android.view.View) {
+        now = true
+        // Two frames: the first one composes, the second one draws what was composed.
+        view.postOnAnimation { view.postOnAnimation { now = false } }
+    }
 }
 
 /** A small settle for a screen that is shown again after the page above it closes. */
 @Composable
 fun rememberReveal(enabled: Boolean): Animatable<Float, *> {
     var seen by rememberSaveable { mutableStateOf(false) }
-    val reveal = remember { Animatable(if (seen && enabled) .965f else 1f) }
+    val reveal = remember { Animatable(if (seen && enabled && !Rebuilt.now) .965f else 1f) }
     LaunchedEffect(reveal) {
         seen = true
         if (reveal.value != 1f) reveal.animateTo(1f, spring(.5f, 420f))

@@ -25,6 +25,7 @@ import org.junit.Test
 class ProfileTest {
     private val state = MutableStateFlow(AppState())
     private var locked = false
+    private var failed: String? = null
     private val added = mutableListOf<Person>()
 
     private val profile =
@@ -74,7 +75,9 @@ class ProfileTest {
                 override suspend fun load() = added.toList().content()
             },
             reloadPeople = { state.value = state.value.copy(people = added.toList().content()) },
-        ) { a, b -> a == b }
+            same = { a, b -> a == b },
+            fail = { failed = it },
+        )
 
     @Test
     fun lockedSettingsCanBeOpenedLater() = runTest {
@@ -92,7 +95,8 @@ class ProfileTest {
         locked = true
         profile.change { it.copy(theme = "Dark") }
         assertEquals("System", state.value.prefs?.theme)
-        assertTrue(state.value.error != null)
+        // Told as a notice, since a settings switch has no form to show it in.
+        assertTrue(failed != null)
     }
 
     @Test
@@ -178,7 +182,7 @@ class ProfileTest {
         var changes = 0
         val bin = bin({ changes++ }) { TrashResult(listOf("t"), 2, 1) }
         assertEquals("Moved 2 to Trash. 1 still here." to listOf("t"), bin.move(events))
-        assertEquals(1, state.value.trash?.size)
+        assertEquals(1, (state.value.trash as app.chirl.Content.Ready).value.size)
         assertEquals(1, changes)
         assertEquals("Restored", bin.restore(listOf("t")))
         assertEquals("1 couldn’t be restored and stay in Trash.", bin.restore(listOf("t", "u")))

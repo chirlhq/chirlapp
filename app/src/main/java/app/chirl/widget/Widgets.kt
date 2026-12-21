@@ -57,20 +57,22 @@ object Widgets {
             manager.requestPinAppWidget(provider(context, dial), null, null)
     }
 
-    fun refresh(context: Context) {
-        update(context.applicationContext, null, null)
+    /** [people] and [prefs] come from the open app, so the contacts need not be read again. */
+    fun refresh(context: Context, people: List<Person>? = null, prefs: Preferences? = null) {
+        update(context.applicationContext, null, null, if (people != null && prefs != null) people to prefs else null)
     }
 
     internal fun update(
         context: Context,
         result: BroadcastReceiver.PendingResult?,
         dial: Boolean?,
+        known: Pair<List<Person>, Preferences>? = null,
     ) {
         scope.launch {
             try {
                 lock.withLock {
-                    if (dial != false) publish(context, true)
-                    if (dial != true) publish(context, false)
+                    if (dial != false) publish(context, true, known)
+                    if (dial != true) publish(context, false, known)
                 }
             } finally {
                 result?.finish()
@@ -78,11 +80,11 @@ object Widgets {
         }
     }
 
-    private suspend fun publish(context: Context, dial: Boolean) {
+    private suspend fun publish(context: Context, dial: Boolean, known: Pair<List<Person>, Preferences>?) {
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(provider(context, dial))
         if (ids.isEmpty()) return
-        val views = if (dial) quickDial(context) else reminder(context)
+        val views = if (dial) quickDial(context, known) else reminder(context)
         for (id in ids) {
             val options = manager.getAppWidgetOptions(id)
             val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 80)
@@ -117,13 +119,13 @@ private fun open(context: Context, action: String, uri: Uri? = null) =
 private suspend fun people(repos: Repositories) =
     (repos.contacts.load() as? Content.Ready)?.value.orEmpty()
 
-private suspend fun quickDial(context: Context): RemoteViews {
+private suspend fun quickDial(context: Context, known: Pair<List<Person>, Preferences>?): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.widget_dial)
     views.setOnClickPendingIntent(R.id.widget_action, open(context, Intent.ACTION_DIAL))
     val rows = runCatching {
-        val repos = deviceRepositories(context)
-        val prefs = repos.settings.preferences()
-        people(repos)
+        val repos by lazy { deviceRepositories(context) }
+        val prefs = known?.second ?: repos.settings.preferences()
+        (known?.first ?: people(repos))
             .filter { it.favorite(prefs) && it.preferred(prefs).isNotBlank() }
             .take(4)
             .map { personView(context, it, it.preferred(prefs)) }

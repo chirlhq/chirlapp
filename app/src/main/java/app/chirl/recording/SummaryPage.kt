@@ -206,7 +206,7 @@ private fun Ready(
                 { go(planReminder(who, plans[0])) },
                 Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text("Set reminder" + (plans[0].at?.let { " / " + momentLabel(context, it) } ?: ""))
+                Text("Set reminder" + (plans[0].at?.let { " for " + momentLabel(context, it) } ?: ""))
             }
         else if (plans.isNotEmpty()) {
             SmallTitle("Plans")

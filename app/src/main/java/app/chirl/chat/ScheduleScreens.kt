@@ -51,7 +51,7 @@ internal fun ScheduleScreen(
     back: () -> Unit,
 ) {
     if (state.planned == Content.Loading) {
-        CircularProgressIndicator(Modifier.padding(16.dp))
+        Loading()
         return
     }
     val context = LocalContext.current
@@ -80,11 +80,16 @@ internal fun ScheduleScreen(
     var problem by remember { mutableStateOf<String?>(null) }
     var dialog by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    val dirty = text != original || existing != null && chosen.time != start
-    BackHandler(dirty) { dialog = "Discard" }
+    // A new text counts as changed once its words or its time change.
+    val dirty = text != original || chosen.time != start
+    val guard = LocalLeaveGuard.current
+    UnsavedEdits(dirty) { dialog = "Discard" }
     if (dialog.isNotEmpty())
         AlertDialog(
-            onDismissRequest = { dialog = "" },
+            onDismissRequest = {
+                dialog = ""
+                guard.stay()
+            },
             title = { Text(if (dialog == "Discard") "Discard changes?" else "Cancel this text?") },
             text =
                 if (dialog == "Discard") null
@@ -99,7 +104,10 @@ internal fun ScheduleScreen(
                 }
             },
             dismissButton = {
-                TextButton({ dialog = "" }) {
+                TextButton({
+                    dialog = ""
+                    guard.stay()
+                }) {
                     Text(if (dialog == "Discard") "Keep editing" else "Keep it")
                 }
             },
@@ -178,7 +186,14 @@ internal fun ScheduleScreen(
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
         if (existing != null)
-            TextButton({ dialog = "Cancel" }, Modifier.align(Alignment.CenterHorizontally)) {
+            TextButton({
+                // Cancelling can be undone, so it happens at once with Undo.
+                val before = existing ?: return@TextButton
+                model.cancelPlanned(before.id) {
+                    back()
+                    model.notices.offer("Scheduled text cancelled", "Undo") { model.plan(before, clearDraft = false) {} }
+                }
+            }, Modifier.align(Alignment.CenterHorizontally)) {
                 Text("Cancel this text", color = MaterialTheme.colorScheme.error)
             }
         SpringButton(
@@ -213,7 +228,7 @@ internal fun ScheduleScreen(
 }
 
 @Composable
-internal fun ScheduledList(state: AppState, go: (Screen) -> Unit) {
+internal fun ScheduledList(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
     var choosing by remember { mutableStateOf(false) }
     if (choosing)
         PersonPicker(state, "Schedule a text to", { choosing = false }) { _, number ->
@@ -228,9 +243,8 @@ internal fun ScheduledList(state: AppState, go: (Screen) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when (state.planned) {
-                    Content.Loading -> item { CircularProgressIndicator(Modifier.padding(16.dp)) }
-                    Content.Retry ->
-                        item { EmptyState(Art.Unplugged, "Couldn’t read your scheduled texts") }
+                    Content.Loading -> item { Loading() }
+                    Content.Retry -> item { Failed("Couldn’t read your scheduled texts", retry) }
                     else ->
                         if (state.scheduled.isEmpty())
                             item {

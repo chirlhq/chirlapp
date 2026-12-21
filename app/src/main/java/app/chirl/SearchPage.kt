@@ -53,30 +53,25 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
             )
         }
     // Thousands of texts take a moment, so typing never waits for the result.
+    // Coming back from a result shows the last answer at once, then checks it again.
     val found by
-        produceState<Pair<String, Found>?>(null, query, library) {
+        produceState(lastFound?.takeIf { it.first == query }, query, library) {
             delay(120)
             value =
                 withContext(Dispatchers.Default) {
                     query to find(query, library, System.currentTimeMillis(), ZoneId.systemDefault())
                 }
+            lastFound = value
         }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (start.isEmpty()) runCatching { focus.requestFocus() } }
+    // The keyboard opens once, not again on coming back from a result.
+    var focused by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (start.isEmpty() && !focused) runCatching { focus.requestFocus() }
+        focused = true
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        OutlinedTextField(
-            query,
-            { query = it },
-            Modifier.fillMaxWidth().focusRequester(focus),
-            singleLine = true,
-            shape = CircleShape,
-            placeholder = { Text("Search people, calls, messages") },
-            leadingIcon = { Icon(Icons.Outlined.Search, null) },
-            trailingIcon = {
-                if (query.isNotEmpty())
-                    SpringIconButton({ query = "" }) { Icon(Icons.Outlined.Close, "Clear search") }
-            },
-        )
+        SearchField(query, { query = it }, "Search people, calls, messages", Modifier.fillMaxWidth().focusRequester(focus))
         if (query.isBlank()) {
             FlowRow(
                 Modifier.padding(top = 12.dp),
@@ -93,14 +88,9 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             when {
-                result == null ->
-                    item { CircularProgressIndicator(Modifier.padding(16.dp)) }
+                result == null -> item { Loading() }
                 state.people == Content.Retry || state.messages == Content.Retry || state.calls == Content.Retry ->
-                    item {
-                        EmptyState(Art.Unplugged, "Couldn’t search everything") {
-                            SpringButton(retry) { Text("Retry") }
-                        }
-                    }
+                    item { Failed("Couldn’t search everything", retry) }
                 result.empty && found?.first == query ->
                     item {
                         EmptyState(
@@ -149,7 +139,7 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
                         MenuRow(
                             Icons.Outlined.EditNote,
                             note.text.take(120),
-                            state.contacts.find { it.id == note.personId }?.name.orEmpty(),
+                            state.directory.person(note.personId)?.name.orEmpty(),
                         ) {
                             go(Screen(Page.Timeline, note.personId))
                         }
@@ -169,7 +159,7 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
 /** Opens a text in its conversation and a call in its timeline, so the source is one tap away. */
 @Composable
 private fun SearchEvent(event: Interaction, state: AppState, go: (Screen) -> Unit) {
-    val person = state.contacts.firstOrNull { it.id == event.personId }
+    val person = state.directory.person(event.personId)
     val label = event.number.ifBlank { "Private caller" }
     val day = dayOf(event.timestamp)
     PersonLine(
@@ -182,3 +172,6 @@ private fun SearchEvent(event: Interaction, state: AppState, go: (Screen) -> Uni
         else if (event.number.isNotBlank() || person != null) go(event.destination())
     }
 }
+
+/** The last answer, so coming back from a result shows it without a spinner. Memory only. */
+private var lastFound: Pair<String, Found>? = null

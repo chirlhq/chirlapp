@@ -35,7 +35,7 @@ class NudgeTest {
     fun onlyARealConversationEndsIt() {
         val tried = call("o", "Outgoing call", now - 10)
         assertEquals(Nudge.CallBack(missed), nudge(state(missed, tried), now))
-        val talked = tried.copy(label = "Outgoing call / 2m 4s")
+        val talked = tried.copy(label = "Outgoing call, 2m 4s")
         assertNull(nudge(state(missed, talked), now))
     }
 

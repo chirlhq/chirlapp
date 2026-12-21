@@ -159,6 +159,15 @@ fun interface Feed<T> {
     suspend fun load(): Content<List<T>>
 }
 
+/** A feed that can also read a few of its rows again, by their row in the phone's own table. */
+interface RowFeed<T> : Feed<T> {
+    /** Those of [ids] still there. Null when only a full read can tell. */
+    suspend fun rows(ids: Set<Long>): List<T>?
+
+    /** How many rows of this table a full read gives. Null when unknown. */
+    suspend fun count(): Int?
+}
+
 interface ContactsRepository : Feed<Person> {
     /** The one person with this number. Null when nobody or more than one person has it. */
     suspend fun find(number: String): Person?
@@ -212,13 +221,13 @@ private class LocalData(private val context: Context) : ContactsRepository, Sett
         withContext(Dispatchers.IO) {
             (store.read("preferences.v1")?.let { json.decodeFromString<Preferences>(it) }
                     ?: Preferences())
-                .also(app.chirl.phone.CallSettings::set)
+                .also { app.chirl.phone.CallSettings.set(context, it) }
         }
 
     override suspend fun update(value: Preferences) =
         withContext(Dispatchers.IO) {
             store.write("preferences.v1", json.encodeToString(value))
-            app.chirl.phone.CallSettings.set(value)
+            app.chirl.phone.CallSettings.set(context, value)
         }
 
     private fun local() =
@@ -331,7 +340,15 @@ fun deviceRepositories(context: Context): Repositories {
     return Repositories(
         calls = Feed { history(context, Access.Phone) },
         contacts = local,
-        messages = Feed { history(context, Access.Sms) },
+        messages =
+            object : RowFeed<Interaction> {
+                override suspend fun load() = history(context, Access.Sms)
+
+                override suspend fun rows(ids: Set<Long>) =
+                    (history(context, Access.Sms, ids) as? Content.Ready)?.value
+
+                override suspend fun count() = textCount(context)
+            },
         notes = LocalNotes(context),
         reminders = LocalReminders(context),
         settings = local,

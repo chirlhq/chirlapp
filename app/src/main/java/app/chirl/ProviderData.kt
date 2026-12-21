@@ -192,8 +192,7 @@ val AppState.contacts
  */
 fun AppState.withActivity(): AppState {
     val events =
-        ((calls as? Content.Ready)?.value.orEmpty() + (messages as? Content.Ready)?.value.orEmpty())
-            .sortedByDescending { it.timestamp }
+        newestFirst((calls as? Content.Ready)?.value.orEmpty(), (messages as? Content.Ready)?.value.orEmpty())
     val zone = ZoneId.systemDefault()
     val feed =
         events
@@ -202,11 +201,54 @@ fun AppState.withActivity(): AppState {
             .distinctBy { it.personId.ifEmpty { it.number.ifEmpty { it.id } } }
             .groupBy { Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate() }
             .toList()
-    val texts = (messages as? Content.Ready)?.value.orEmpty().sortedByDescending { it.timestamp }
+    // Each list is already newest first. Photo messages are sorted in when they are read.
+    val texts = (messages as? Content.Ready)?.value.orEmpty()
     val conversations = app.chirl.sms.conversations(texts)
     val payments = app.chirl.smart.ledger(texts, zone)
-    return copy(events = events, feed = feed, conversations = conversations, payments = payments)
+    val now = System.currentTimeMillis()
+    return copy(
+        events = events,
+        feed = feed,
+        conversations = conversations,
+        payments = payments,
+        lanes =
+            conversations.associate { c ->
+                c.address to
+                    // A group is always people.
+                    if (c.latest.members.isNotEmpty()) app.chirl.smart.Lane.Personal
+                    else app.chirl.smart.threadLane(c.latest.number, c.messages, saved = c.latest.personId.isNotEmpty())
+            },
+        parcels = app.chirl.smart.parcels(texts, now, zone),
+        journeys = app.chirl.smart.trips(texts, now, zone),
+        dues = app.chirl.smart.cardDues(payments, Instant.ofEpochMilli(now).atZone(zone).toLocalDate()),
+        codes = texts.filter { it.code != null },
+    )
 }
+
+/** Joins two lists that are each newest first, without sorting them again. */
+internal fun newestFirst(a: List<Interaction>, b: List<Interaction>): List<Interaction> {
+    val out = ArrayList<Interaction>(a.size + b.size)
+    var i = 0
+    var j = 0
+    while (i < a.size && j < b.size) out += if (a[i].timestamp >= b[j].timestamp) a[i++] else b[j++]
+    while (i < a.size) out += a[i++]
+    while (j < b.size) out += b[j++]
+    return out
+}
+
+/** Takes the lists [withActivity] built in [from]. */
+fun AppState.withLists(from: AppState) =
+    copy(
+        events = from.events,
+        feed = from.feed,
+        conversations = from.conversations,
+        payments = from.payments,
+        lanes = from.lanes,
+        parcels = from.parcels,
+        journeys = from.journeys,
+        dues = from.dues,
+        codes = from.codes,
+    )
 
 fun Person.preferred(prefs: Preferences?) =
     prefs?.preferred?.get(id)?.takeIf { it in numbers } ?: phone
@@ -249,7 +291,30 @@ fun localTime(epoch: Long, pattern: String = "HH:mm"): String =
         .atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern(pattern))
 
-suspend fun history(context: Context, access: Access): Content<List<Interaction>> =
+/** A text never changes, so the code in it is found once. Kept for the newest few thousand texts. */
+private val codes = android.util.LruCache<String, Any>(4000)
+private val noCode = Any()
+
+private fun codeOf(id: Long, date: Long, body: String): app.chirl.smart.Code? {
+    val key = "$id:$date"
+    codes.get(key)?.let { return it as? app.chirl.smart.Code }
+    val found = app.chirl.smart.findCode(body)
+    codes.put(key, found ?: noCode)
+    return found
+}
+
+/** How many texts [history] reads, photo messages aside. */
+suspend fun textCount(context: Context): Int? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver
+                .query(Sms.CONTENT_URI, arrayOf(Sms._ID), "type<>" + Sms.MESSAGE_TYPE_DRAFT, null, null)
+                ?.use { it.count }
+        }.getOrNull()
+    }
+
+/** With [only], reads just those texts and leaves out photo messages. */
+suspend fun history(context: Context, access: Access, only: Set<Long>? = null): Content<List<Interaction>> =
     withContext(Dispatchers.IO) {
         if (context.grants()[access] != Grant.Ready) return@withContext Content.Denied(access)
         val calls = access == Access.Phone
@@ -288,7 +353,8 @@ suspend fun history(context: Context, access: Access): Content<List<Interaction>
                 uri,
                 columns,
                 // Connect keeps its own drafts.
-                if (calls) null else "type<>" + Sms.MESSAGE_TYPE_DRAFT,
+                if (calls) null
+                else "type<>" + Sms.MESSAGE_TYPE_DRAFT + (only?.let { " AND _id IN (" + it.joinToString(",") + ")" } ?: ""),
                 null,
                 "date DESC, _id DESC",
             )
@@ -316,13 +382,13 @@ suspend fun history(context: Context, access: Access): Content<List<Interaction>
                     else it.getString(4).orEmpty()
                 val code =
                     if (calls || type != Sms.MESSAGE_TYPE_INBOX) null
-                    else app.chirl.smart.findCode(label)
+                    else codeOf(it.getLong(0), date, label)
                 val duration = if (calls) it.getLong(4) else 0
                 list +=
                     Interaction(
                         (if (calls) "call-" else "sms-") + it.getLong(0),
                         "",
-                        label + (if (duration > 0) " / ${duration/60}m ${duration%60}s" else ""),
+                        label + (if (duration > 0) ", ${duration/60}m ${duration%60}s" else ""),
                         localTime(date),
                         number,
                         date,
@@ -354,6 +420,7 @@ suspend fun history(context: Context, access: Access): Content<List<Interaction>
                     )
             }
         }
+        if (only != null) return@withContext Content.Ready(list)
         if (!calls) {
             list += app.chirl.sms.photoMessages(context)
             list.sortByDescending { it.timestamp }

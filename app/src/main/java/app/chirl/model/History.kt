@@ -7,11 +7,17 @@ import app.chirl.Feed
 import app.chirl.Grant
 import app.chirl.Interaction
 import app.chirl.Person
+import app.chirl.RowFeed
 import app.chirl.bindPeople
 import app.chirl.contacts
+import app.chirl.content
 import app.chirl.safeLoad
 import app.chirl.withActivity
+import app.chirl.withLists
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -27,7 +33,7 @@ internal enum class Part {
 
 /** Keeps people, calls and messages in [state] up to date, reading only what changed. */
 internal class History(
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val state: MutableStateFlow<AppState>,
     private val people: Feed<Person>,
     private val calls: Feed<Interaction>,
@@ -37,13 +43,56 @@ internal class History(
 ) {
     private val reloader = Reloader(scope, wait = 60, load = ::load)
 
-    fun changed(vararg parts: Part) = reloader.changed(parts.toSet())
+    fun changed(vararg parts: Part) = reloader.changed(parts.mapTo(HashSet(), Change::Whole))
 
-    fun reloadAll() = reloader.changed(Part.entries.toSet(), soon = true)
+    @Volatile private var lastRow = Long.MIN_VALUE / 2
+    private var hinted: Job? = null
 
-    suspend fun reload(vararg parts: Part) = reloader.now(parts.toSet())
+    fun changed(change: Change) {
+        when (change) {
+            is Change.Row -> {
+                lastRow = System.nanoTime()
+                reloader.changed(setOf(change))
+            }
+            // Android says "something changed" around each text it names. Only when no text is
+            // named close by, as when a whole chat is deleted, is everything read.
+            Change.Hint ->
+                if (hinted?.isActive != true)
+                    hinted =
+                        scope.launch {
+                            val at = System.nanoTime()
+                            delay(HINT_WAIT)
+                            if (lastRow < at - HINT_WAIT * 1_000_000) changed(Part.Messages)
+                        }
+            is Change.Whole -> reloader.changed(setOf(change))
+        }
+    }
 
-    private suspend fun load(parts: Set<Part>) {
+    fun reloadAll() = reloader.changed(Part.entries.mapTo(HashSet(), Change::Whole), soon = true)
+
+    suspend fun reload(vararg parts: Part) = reloader.now(parts.mapTo(HashSet(), Change::Whole))
+
+    /**
+     * Reads only [ids] and puts them in place. Then the phone's count of texts must match, or a
+     * change went unreported (a whole chat deleted, say), and everything is read.
+     */
+    private suspend fun rows(ids: Set<Long>, shown: Content<List<Interaction>>): Content<List<Interaction>> {
+        val feed = messages as? RowFeed<Interaction> ?: return safeLoad(messages)
+        val list =
+            when (shown) {
+                is Content.Ready -> shown.value
+                Content.Empty -> emptyList()
+                else -> return safeLoad(messages)
+            }
+        val fresh = runCatching { feed.rows(ids) }.getOrNull() ?: return safeLoad(messages)
+        val merged = mergeRows(list, ids, fresh)
+        val count = runCatching { feed.count() }.getOrNull()
+        return if (count == merged.count { it.id.startsWith("sms-") }) merged.content() else safeLoad(messages)
+    }
+
+    private suspend fun load(changes: Set<Change>) {
+        val parts = changes.filterIsInstance<Change.Whole>().mapTo(HashSet()) { it.part }
+        val ids = changes.filterIsInstance<Change.Row>().mapTo(HashSet()) { it.id }
         val before = state.value
         val next =
             withContext(Dispatchers.Default) {
@@ -53,7 +102,9 @@ internal class History(
                     }
                     val people = read(Part.People, people, before.people)
                     val calls = read(Part.Calls, calls, before.calls)
-                    val messages = read(Part.Messages, messages, before.messages)
+                    val messages =
+                        if (Part.Messages !in parts && ids.isNotEmpty()) async { rows(ids, before.messages) }
+                        else read(Part.Messages, messages, before.messages)
                     val known = AppState(people = people.await())
                     known
                         .copy(
@@ -64,24 +115,24 @@ internal class History(
                         .withActivity()
                 }
             }
-        state.update { now ->
-            // Access may have been taken away while this was loading.
-            fun allowed(access: Access, read: Content<List<Interaction>>) =
-                if (now.grants[access] == Grant.Ready) read else Content.Denied(access)
-            val calls = allowed(Access.Phone, next.calls)
-            val messages = allowed(Access.Sms, next.messages)
-            val all =
-                if (calls == next.calls && messages == next.messages) next
-                else next.copy(calls = calls, messages = messages).withActivity()
-            now.copy(
-                people = all.people,
-                calls = all.calls,
-                messages = all.messages,
-                events = all.events,
-                feed = all.feed,
-                conversations = all.conversations,
-                payments = all.payments,
-            )
+        // Access may have been taken away while this was loading. Then the lists are built again
+        // without that part, off the main thread, before anything is shown.
+        fun allowed(now: AppState, access: Access, read: Content<List<Interaction>>) =
+            if (now.grants[access] == Grant.Ready) read else Content.Denied(access)
+        var all = next
+        while (true) {
+            val now = state.value
+            val calls = allowed(now, Access.Phone, all.calls)
+            val messages = allowed(now, Access.Sms, all.messages)
+            if (calls != all.calls || messages != all.messages)
+                all = withContext(Dispatchers.Default) { all.copy(calls = calls, messages = messages).withActivity() }
+            // Contacts set back to loading since this began, after access changed, wait for the next load.
+            else if (state.compareAndSet(now, now.copy(people = if (now.people !== before.people) now.people else all.people, calls = calls, messages = messages).withLists(all)))
+                return
         }
+    }
+
+    private companion object {
+        const val HINT_WAIT = 400L
     }
 }

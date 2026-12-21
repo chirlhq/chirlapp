@@ -12,7 +12,7 @@ class RecordingTest {
     private val start = 1_800_000_000_000L
     private val same = { a: String, b: String -> a == b }
     private val call =
-        Interaction("call-1", "", "Incoming call / 4m 0s", "", "+15550100", start)
+        Interaction("call-1", "", "Incoming call, 4m 0s", "", "+15550100", start)
 
     private fun recording(after: Long, added: Boolean = false, number: String = "+15550100") =
         Recording("r", number, start + after, 1_000, "", added)

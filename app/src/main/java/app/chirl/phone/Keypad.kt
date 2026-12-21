@@ -230,8 +230,11 @@ internal fun DialPanel(
                             ({ openChat(context, number) })
                         else null,
                 ) { line ->
-                    if (number.isNotEmpty()) placeVoiceCall(context, number, line)
-                    else last?.let { typed.fill(it.number) }
+                    // A placed call is done with the digits. Closing the keypad keeps them.
+                    if (number.isNotEmpty()) {
+                        placeVoiceCall(context, number, line)
+                        typed.clear()
+                    } else last?.let { typed.fill(it.number) }
                 }
             else Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -243,8 +246,10 @@ internal fun DialPanel(
                 SpringButton(
                     {
                         // As on other phones, the first tap brings back the last number.
-                        if (number.isNotEmpty()) placeVoiceCall(context, number)
-                        else last?.let { typed.fill(it.number) }
+                        if (number.isNotEmpty()) {
+                            placeVoiceCall(context, number)
+                            typed.clear()
+                        } else last?.let { typed.fill(it.number) }
                     },
                     Modifier.weight(1f).heightIn(min = 52.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp),

@@ -12,6 +12,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,7 +24,7 @@ import app.chirl.sms.TRASH_DAYS
 import kotlinx.coroutines.launch
 
 internal fun AppState.owner(number: String) =
-    contacts.singleOrNull { p -> p.numbers.any { matchNumber(it, number) } }
+    directory.owner(number)
 
 internal fun AppState.names(numbers: List<String>) =
     numbers.joinToString(", ") { owner(it)?.name ?: it }
@@ -40,45 +41,10 @@ fun MessagingScreen(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val number = route.id.orEmpty()
-    val snackbars = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    var asking by remember { mutableStateOf<Pair<List<Interaction>, () -> Unit>?>(null) }
-    fun show(text: String, undo: List<String> = emptyList()) {
-        scope.launch {
-            snackbars.currentSnackbarData?.dismiss()
-            val result =
-                snackbars.showSnackbar(
-                    text,
-                    if (undo.isEmpty()) null else "Undo",
-                    duration = if (undo.isEmpty()) SnackbarDuration.Short else SnackbarDuration.Long,
-                )
-            if (result == SnackbarResult.ActionPerformed) model.restoreTrash(undo, ::show)
-        }
-    }
-    /** [accepted] runs once the person has agreed, so Cancel keeps their selection. */
+    /** [accepted] runs as the messages go. Trash keeps them, and the notice offers Undo. */
     fun trash(events: List<Interaction>, accepted: () -> Unit) {
-        // One message can be undone at a glance. More than one is worth a question.
-        if (events.size == 1) {
-            accepted()
-            model.moveToTrash(events, ::show)
-        } else asking = events to accepted
-    }
-    asking?.let { (events, accepted) ->
-        AlertDialog(
-            onDismissRequest = { asking = null },
-            title = { Text("Move ${events.size} messages to Trash?") },
-            text = { Text("You can restore them for $TRASH_DAYS days.") },
-            confirmButton = {
-                TextButton({
-                    asking = null
-                    accepted()
-                    model.moveToTrash(events, ::show)
-                }) {
-                    Text("Move to Trash")
-                }
-            },
-            dismissButton = { TextButton({ asking = null }) { Text("Cancel") } },
-        )
+        accepted()
+        model.moveToTrash(events)
     }
     Box(Modifier.fillMaxSize().imePadding()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -97,7 +63,7 @@ fun MessagingScreen(
             Text("Draft storage unavailable. Keep this screen open.", color = colors.error)
         when (route.page) {
             Page.Messages -> Inbox(state, go, model, covering, ::trash)
-            Page.Trash -> TrashList(state, model, ::show)
+            Page.Trash -> TrashList(state, model)
             Page.Codes -> CodesList(state, go, ::trash)
             Page.Archived -> 
                 Inbox(state, go, model, covering, ::trash, archive = true)
@@ -105,11 +71,10 @@ fun MessagingScreen(
             Page.Chat ->
                 if (state.grants[Access.Sms] == Grant.Ready) 
                     Thread(number, state, go, model, back, ::trash)
-                else Handoff(number, state, go, model::editDraft, back)
+                else Handoff(number, state, go, model::editDraft, model::draft, back)
             else -> Unit
         }
     }
-        SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp))
     }
 }
 
@@ -120,13 +85,16 @@ private fun ColumnScope.Handoff(
     state: AppState,
     go: (Screen) -> Unit,
     edit: (String, String) -> Unit,
+    draft: (String) -> String,
     back: () -> Unit,
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val person = state.owner(number)
-    val body = state.drafts?.find { it.number == number }?.body.orEmpty()
-    var photo by remember(number) { mutableStateOf<Uri?>(null) }
+    // The field keeps its own text, so the cursor never jumps while the draft is saved.
+    val loaded = state.drafts != null
+    var body by rememberSaveable(number, loaded) { mutableStateOf(draft(number)) }
+    var photo by rememberSaveable(number) { mutableStateOf<Uri?>(null) }
     var failed by remember { mutableStateOf(false) }
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
@@ -176,7 +144,10 @@ private fun ColumnScope.Handoff(
         }
         TextField(
             body,
-            { edit(number, it) },
+            {
+                body = it
+                edit(number, it)
+            },
             Modifier.weight(1f),
             enabled = state.drafts != null,
             placeholder = { Text("Message") },

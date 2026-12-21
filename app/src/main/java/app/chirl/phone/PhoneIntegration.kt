@@ -428,7 +428,7 @@ object CallRegistry {
                         else -> null
                     },
                 )
-                .joinToString(" · ")
+                .joinToString(", ")
         fun builder() =
             Notification.Builder(ctx, if (ringing && !showing && !silenced) CHANNEL else ONGOING)
                 .setSmallIcon(R.drawable.ic_stat_call)
@@ -599,8 +599,16 @@ class CallActivity : ComponentActivity() {
             ConnectTheme(prefs.theme, prefs.reducedMotion, prefs.haptics) {
                 val call = CallRegistry.current
                 val revision = CallRegistry.revision
-                if (call == null) LaunchedEffect(Unit) { finish() }
-                else VoiceScreen(call, revision) { finish() }
+                // Who the call was with, so its end can be shown for a moment before closing.
+                var last by remember { mutableStateOf<String?>(null) }
+                if (call != null) last = call.title()
+                if (call == null) {
+                    last?.let { CallEnded(it) }
+                    LaunchedEffect(Unit) {
+                        if (last != null) kotlinx.coroutines.delay(1200)
+                        finish()
+                    }
+                } else VoiceScreen(call, revision) { finish() }
             }
         }
     }

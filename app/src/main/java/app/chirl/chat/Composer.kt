@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -64,6 +65,7 @@ internal fun Composer(
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val address = remember(number) { addressKey(number) }
     val body = state.drafts?.find { addressKey(it.number) == address }?.body.orEmpty()
     var field by
@@ -99,6 +101,8 @@ internal fun Composer(
                     adding = false
                     if (null in kept) report("Couldn’t read one of these photos.")
                     else if (picked.size > room) report("You can send up to $MAX_PHOTOS photos.")
+                    // Back from the photo picker, ready to write a caption.
+                    runCatching { focus.requestFocus() }
                 }
         }
     fun edit(next: TextFieldValue) {
@@ -200,7 +204,7 @@ internal fun Composer(
         TextField(
             field,
             ::edit,
-            Modifier.weight(1f),
+            Modifier.weight(1f).focusRequester(focus),
             enabled = state.drafts != null,
             // Disabling the field would drop focus and close the keyboard after every send.
             readOnly = sending,

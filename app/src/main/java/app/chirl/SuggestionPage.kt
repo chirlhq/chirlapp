@@ -53,7 +53,7 @@ internal fun nudge(state: AppState, now: Long): Nudge? {
         val who = event.personId.ifEmpty { event.address.ifEmpty { event.number } }
         if (who.isEmpty() || who in seen) continue
         // A call out that was not answered settles nothing, so look at what came before it.
-        if (event.id.startsWith("call-") && event.label.startsWith("Outgoing") && " / " !in event.label)
+        if (event.id.startsWith("call-") && event.label.startsWith("Outgoing") && !TALK_TIME.containsMatchIn(event.label))
             continue
         seen += who
         if (event.missed && open(event)) return Nudge.CallBack(event)
@@ -123,7 +123,7 @@ internal fun SuggestionCard(
                     is Nudge.Reply -> next.message
                     is Nudge.Bill -> next.payment.message
                 }
-            val name = state.contacts.find { it.id == event.personId }?.name?.substringBefore(' ') ?: event.number
+            val name = state.directory.person(event.personId)?.name?.substringBefore(' ') ?: event.number
             val (title, detail) =
                 when (next) {
                     is Nudge.CallBack ->
@@ -296,7 +296,7 @@ internal fun SuggestionScreen(
         SmallTitle("How can I help?")
         Group {
             if (recent != null) {
-                val name = state.contacts.find { it.id == recent.personId }?.name ?: recent.number
+                val name = state.directory.person(recent.personId)?.name ?: recent.number
                 MenuRow(
                     Icons.Outlined.ChatBubbleOutline,
                     "Reply to " + name.substringBefore(' '),
@@ -306,7 +306,7 @@ internal fun SuggestionScreen(
                 }
             }
             busiest?.let { chat ->
-                val name = state.contacts.find { it.id == chat.personId }?.name ?: chat.number
+                val name = state.directory.person(chat.personId)?.name ?: chat.number
                 MenuRow(
                     Icons.AutoMirrored.Outlined.Notes,
                     "Sum up messages from " + name.substringBefore(' '),
@@ -353,3 +353,6 @@ internal fun SuggestionScreen(
             )
     }
 }
+
+/** The talk time a call label ends with when someone answered. */
+private val TALK_TIME = Regex(""", \d+m \d+s$""")

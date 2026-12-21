@@ -2,7 +2,7 @@ CHIRL · SMS ORGANIZER · 20 DEC 2026
 
 # ORGANIZER.md
 
-> how Chirl sorts texts, finds parcels and keeps offers quiet.
+> how Chirl sorts texts, finds parcels, trips and card dues, and keeps offers quiet.
 > built for India first. everything runs on the phone.
 > first shipped in version 0.9.17, build 32.
 
@@ -63,9 +63,24 @@ The rules, first match wins (`smart/Lanes.kt`, `laneOf`):
 - A parcel delivered more than a day ago leaves the card.
 - Shows the item or order number, the expected day, and the sender ID as written, such as `JM-SHOPIX-S`.
 
-### 6. test with made-up texts only
+### 6. show trips
 
-- Rules: `LanesTest` and `DeliveriesTest`, written test-first.
+- Updates lane → **Trips** card, from railway, airline and bus booking texts (`smart/Trips.kt`).
+- A booking always names its PNR. A ten-digit PNR with no other clue is a train.
+- Reads the train or flight number, from and to (`BCT-NDLS`, `DEL to BOM`, `Pune to Goa`), the day, the time, and the berth or seat.
+- One row per PNR. A later text, such as "chart prepared", fills in only what it says. The rest comes from the earlier ones.
+- Soonest first. A trip leaves the card once its day has passed. A cancelled one shows as cancelled until then.
+
+### 7. show card dues
+
+- Money lane → **Card dues** card, from credit card statements (`cardDues` in `smart/Ledger.kt`).
+- One row per card, from its newest statement: total, minimum, due day.
+- Payments to that card after the statement that add up to the total clear it.
+- An unpaid card stays three days past its due day, in the error colour.
+
+### 8. test with made-up texts only
+
+- Rules: `LanesTest`, `DeliveriesTest`, `TripsTest` and `CardDuesTest`, written test-first.
 - Screens: on the emulator, with `adb emu sms send` from made-up senders such as `AD-SHOPIX-P`, `JM-NOVABK-T`, `JM-SHOPIX-S`.
 - Never a real sender's text in a test, a screenshot or a log.
 
@@ -73,7 +88,7 @@ The rules, first match wins (`smart/Lanes.kt`, `laneOf`):
 
 | Version | What |
 | --- | --- |
-| 0.9.18 | trains, flights and buses from PNR texts, credit-card dues, spending by month |
+| 0.9.18 | spending by month, movie and event tickets, boarding gate and delay changes |
 | 0.9.19 | a scam check for texts: a +91 mobile claiming to be a bank, the electricity board or KYC, with a link. Plus a Today card on Activity |
 | later | senders outside India: names and short codes, "Reply STOP", other languages |
 

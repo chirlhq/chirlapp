@@ -89,8 +89,7 @@ private fun conversation(context: Context, message: SmsGateway.Received): String
             ?: message.number
 
 private fun muted(context: Context, message: SmsGateway.Received) =
-    addressKey(conversation(context, message)) in
-        app.chirl.phone.CallSettings.of(context).muted
+    app.chirl.phone.CallSettings.muted(context, addressKey(conversation(context, message)))
 
 /** Saves the notice first, so a failed download can be tried again. */
 class MmsPushReceiver : BroadcastReceiver() {

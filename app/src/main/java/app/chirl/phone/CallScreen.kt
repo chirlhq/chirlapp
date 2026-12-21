@@ -94,7 +94,7 @@ fun VoiceScreen(call: Call, revision: Int, minimize: () -> Unit) {
         }
     // Read through the revision, because the call object stays the same when its video changes.
     if (link != null && !ringing && remember(revision, call) { call.video }) {
-        VideoScreen(call, link, status, listOfNotNull(title, line).joinToString(" / "), minimize)
+        VideoScreen(call, link, status, listOfNotNull(title, line).joinToString(", "), minimize)
         return
     }
     if (replies && ringing)
@@ -467,8 +467,8 @@ private fun OtherCall(other: Call) {
             Text(
                 other.title() +
                     when (other.state) {
-                        Call.STATE_HOLDING -> " / On hold"
-                        Call.STATE_ACTIVE -> " / Active"
+                        Call.STATE_HOLDING -> ", on hold"
+                        Call.STATE_ACTIVE -> ", active"
                         else -> ""
                     },
                 Modifier.weight(1f),
@@ -836,6 +836,26 @@ internal fun RowScope.AudioControl(service: InCallService?) {
                     },
                 )
             }
+        }
+    }
+}
+
+/** Shown for a moment after a call ends, so the screen never just vanishes. */
+@Composable
+fun CallEnded(name: String) {
+    Surface(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                name,
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            Text("Call ended", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

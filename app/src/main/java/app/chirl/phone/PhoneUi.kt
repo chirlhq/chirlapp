@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.*
@@ -92,11 +93,21 @@ internal fun LinePicker(
 @Composable
 fun OngoingCall() {
     val context = LocalContext.current
-    val call = CallRegistry.current ?: return
-    SpringTonalButton({ openCall(context) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Icon(Icons.Outlined.Phone, null)
-        Spacer(Modifier.width(8.dp))
-        Text("Return to call / " + call.title(), maxLines = 1)
+    val call = CallRegistry.current
+    // The last title stays while the bar slides away.
+    var title by remember { mutableStateOf("") }
+    if (call != null) title = call.title()
+    val still = LocalReducedMotion.current
+    AnimatedVisibility(
+        call != null,
+        enter = if (still) EnterTransition.None else expandVertically(spring(.85f, 380f)) + fadeIn(tween(120)),
+        exit = if (still) ExitTransition.None else shrinkVertically(tween(180)) + fadeOut(tween(140)),
+    ) {
+        SpringTonalButton({ openCall(context) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Icon(Icons.Outlined.Phone, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Return to call with $title", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -113,7 +124,8 @@ fun CallsScreen(
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    var filter by rememberSaveable { mutableStateOf("") }
+    // Kept by the model, so the filter survives Android closing Chirl, and a link can choose it.
+    val filter by model.places.callFilter.collectAsStateWithLifecycle()
     val lines =
         remember(state.grants) { accounts(context).map { it.key to lineLabel(context, it) } }
     // Comes with the access already given, so Android answers without asking anyone.
@@ -140,12 +152,13 @@ fun CallsScreen(
             dialled()
         }
     }
+    // Closing keeps the digits, so opening the keypad again carries on. Placing a call clears them.
     fun close() {
         open = false
-        typed.clear()
     }
-    BackHandler(open, ::close)
-    LaunchedEffect(open) { covering(open) }
+    val active = LocalPageActive.current
+    BackHandler(open && active, ::close)
+    LaunchedEffect(open, active) { covering(open && active) }
     DisposableEffect(Unit) { onDispose { covering(false) } }
     val still = LocalReducedMotion.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -153,14 +166,26 @@ fun CallsScreen(
         val key = ((maxHeight * .82f - 208.dp) / 4).coerceIn(48.dp, 72.dp)
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                // Held above the keypad's matches, so clearing the digits finds the list where it was.
+                val list = rememberKeptList(model.places, "calls.$filter", state.calls is Content.Ready)
+                val groups =
+                    remember(state.calls, filter) {
+                        val calls = (state.calls as? Content.Ready)?.value.orEmpty()
+                        callGroups(calls.filter { filter.isEmpty() || (if (filter == "missed") it.missed else it.via == filter) })
+                            .groupBy { callDay(it.first().timestamp) }
+                            .toList()
+                    }
                 ListWithAction("Keypad", Icons.Outlined.Dialpad, { open = true }, show = !open) {
                     room ->
                     if (open && typed.number.isNotEmpty()) Matches(state, typed, { go(Screen(Page.Timeline, it.id)) }) { go(Screen(Page.NewNumber, it)) }
                     else
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
-                            item {
+                        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = room) {
+                            // Pinned under the header, like the lanes in Messages.
+                            stickyHeader(key = "filters", contentType = "filters") {
                                 Row(
-                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    Modifier.fillMaxWidth()
+                                        .background(MaterialTheme.colorScheme.background)
+                                        .horizontalScroll(rememberScrollState()),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
@@ -174,14 +199,14 @@ fun CallsScreen(
                                                 haptics.performHapticFeedback(
                                                     HapticFeedbackType.ContextClick
                                                 )
-                                                filter = key
+                                                model.places.callFilter(key)
                                             },
                                             { Text(label) },
                                         )
                                     }
                                 }
                             }
-                            history(state, model, go, filter)
+                            history(state, model, go, filter, groups)
                         }
                 }
             }
@@ -205,20 +230,16 @@ private fun LazyListScope.history(
     model: ConnectModel,
     go: (Screen) -> Unit,
     filter: String,
+    days: List<Pair<String, List<List<Interaction>>>>,
 ) {
-    when (val calls = state.calls) {
+    when (state.calls) {
         is Content.Ready -> {
-            val groups = callGroups(
-                    calls.value.filter {
-                        filter.isEmpty() || (if (filter == "missed") it.missed else it.via == filter)
-                    }
-                )
-            if (groups.isEmpty()) item { EmptyState(
+            if (days.isEmpty()) item { EmptyState(
                         Art.Cradle,
                         if (filter == "missed") "No missed calls" else "No calls with this SIM",
                     ) }
-            groups.groupBy { callDay(it.first().timestamp) }.forEach { (day, list) ->
-                item {
+            days.forEach { (day, list) ->
+                item(key = "day-$day", contentType = "day") {
                     Text(
                         day,
                         Modifier.padding(top = 8.dp, bottom = 4.dp),
@@ -226,19 +247,14 @@ private fun LazyListScope.history(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                items(list, key = { it.first().id }) { CallRow(it, state, model, go) }
+                items(list, key = { it.first().id }, contentType = { "call" }) {
+                    Box(if (LocalReducedMotion.current) Modifier else Modifier.animateItem()) { CallRow(it, state, model, go) }
+                }
             }
         }
-        Content.Loading -> item { CircularProgressIndicator() }
+        Content.Loading -> item { Loading() }
         Content.Empty -> item { EmptyState(Art.Cradle, "No recent calls") }
-        Content.Retry ->
-            item {
-                EmptyState(
-                    Art.Unplugged,
-                    "Couldn’t read call history",
-                    "Check phone access in Setup.",
-                )
-            }
+        Content.Retry -> item { Failed("Couldn’t read call history", model::retry, "Check phone access in Setup.") }
         is Content.Denied ->
             item {
                 EmptyState(
@@ -270,13 +286,16 @@ internal fun callGroups(calls: List<Interaction>): List<List<Interaction>> {
     return groups
 }
 
+private val dayFormat = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")
+
 private fun callDay(time: Long): String {
-    val date =
-        java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    val zone = java.time.ZoneId.systemDefault()
+    val date = java.time.Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
+    val today = java.time.LocalDate.now(zone)
     return when (date) {
-        java.time.LocalDate.now() -> "Today"
-        java.time.LocalDate.now().minusDays(1) -> "Yesterday"
-        else -> date.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> date.format(dayFormat)
     }
 }
 
@@ -290,11 +309,11 @@ private fun CallRow(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val call = calls.first()
-    val person = state.contacts.firstOrNull { it.id == call.personId }
+    val person = state.directory.person(call.personId)
     val kind = call.label.substringBefore(" /")
     val tint = if (call.missed) colors.error else colors.onSurfaceVariant
     val name = person?.name ?: call.number.ifBlank { "Private caller" }
-    val blocked = state.blocked.orEmpty().any { matchNumber(it, call.number) }
+    val blocked = state.directory.blocked(call.number)
     var menu by remember { mutableStateOf(false) }
     var blocking by remember { mutableStateOf(false) }
     if (blocking)

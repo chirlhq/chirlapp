@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -22,7 +23,11 @@ import app.chirl.Page
 import app.chirl.Screen
 import app.chirl.SpringIconButton
 import app.chirl.smart.Lane
+import app.chirl.smart.Journey
 import app.chirl.smart.Parcel
+import app.chirl.smart.Payment
+import app.chirl.smart.TripKind
+import app.chirl.smart.show
 import app.chirl.smart.Stage
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -75,61 +80,142 @@ internal fun Lanes(lane: Lane, unread: Map<Lane, Int>, choose: (Lane) -> Unit) {
     }
 }
 
-/** Parcels on their way, newest stage first. Tapping one opens the shop's texts. */
+/** A titled card of rows at the top of a lane. Deliveries, trips and card dues share it. */
 @Composable
-internal fun Deliveries(parcels: List<Parcel>, go: (Screen) -> Unit) {
-    val colors = MaterialTheme.colorScheme
+private fun Panel(title: String, rows: @Composable ColumnScope.() -> Unit) {
     Surface(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         shape = RoundedCornerShape(24.dp),
-        color = colors.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(Modifier.padding(vertical = 8.dp)) {
             Text(
-                "Deliveries",
+                title,
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.titleSmall,
-                color = colors.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            parcels.take(4).forEach { parcel ->
-                val d = parcel.delivery
-                val missed = d.stage == Stage.Missed
-                Row(
-                    Modifier.fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .selectable(false, role = Role.Button) { go(Screen(Page.Chat, parcel.message.number)) }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        when (d.stage) {
-                            Stage.Delivered -> Icons.Outlined.Inventory2
-                            Stage.Missed -> Icons.Outlined.ErrorOutline
-                            else -> Icons.Outlined.LocalShipping
-                        },
-                        null,
-                        tint = if (missed) colors.error else colors.primary,
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            d.item ?: d.order?.let { "Order $it" } ?: "Parcel",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            listOfNotNull(stageLine(d.stage, d.expected), parcel.message.number).joinToString(" · "),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (missed) colors.error else colors.onSurfaceVariant,
-                        )
-                    }
-                }
+            rows()
+        }
+    }
+}
+
+/** One thing in a [Panel]. [alert] marks what needs the person, in the error colour. */
+@Composable
+private fun PanelRow(icon: ImageVector, title: String, detail: String, alert: Boolean, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .selectable(false, role = Role.Button, onClick = open)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = if (alert) colors.error else colors.primary)
+        Column(Modifier.weight(1f)) {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+            Text(
+                detail,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (alert) colors.error else colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Parcels on their way, newest stage first. Tapping one opens the shop's texts. */
+@Composable
+internal fun Deliveries(parcels: List<Parcel>, go: (Screen) -> Unit) =
+    Panel("Deliveries") {
+        parcels.take(4).forEach { parcel ->
+            val d = parcel.delivery
+            PanelRow(
+                when (d.stage) {
+                    Stage.Delivered -> Icons.Outlined.Inventory2
+                    Stage.Missed -> Icons.Outlined.ErrorOutline
+                    else -> Icons.Outlined.LocalShipping
+                },
+                d.item ?: d.order?.let { "Order $it" } ?: "Parcel",
+                // A plain phrase, not facts glued together: "Arriving today, from JM-SHOPIX-S".
+                stageLine(d.stage, d.expected) + ", from " + parcel.message.number,
+                alert = d.stage == Stage.Missed,
+            ) {
+                go(Screen(Page.Chat, parcel.message.number))
             }
         }
     }
+
+/** Journeys ahead, soonest first. A cancelled one shows until its day passes. */
+@Composable
+internal fun Trips(journeys: List<Journey>, go: (Screen) -> Unit) =
+    Panel("Trips") {
+        journeys.take(4).forEach { journey ->
+            val t = journey.trip
+            val route = if (t.from != null && t.to != null) "${t.from} to ${t.to}" else null
+            PanelRow(
+                when (t.kind) {
+                    TripKind.Train -> Icons.Outlined.Train
+                    TripKind.Flight -> Icons.Outlined.Flight
+                    TripKind.Bus -> Icons.Outlined.DirectionsBus
+                },
+                listOfNotNull(route ?: t.kind.title, t.number).joinToString(", "),
+                listOfNotNull(
+                        if (t.cancelled) "Cancelled" else null,
+                        whenLine(t.day, t.time),
+                        t.seat?.let { if (t.kind == TripKind.Train) "berth $it" else "seat $it" },
+                        "PNR ${t.pnr}",
+                    )
+                    .joinToString(", ")
+                    .replaceFirstChar(Char::uppercase),
+                alert = t.cancelled,
+            ) {
+                go(Screen(Page.Chat, journey.message.number))
+            }
+        }
+    }
+
+/** Credit cards still to pay, the soonest first. Overdue ones show in the error colour. */
+@Composable
+internal fun CardDues(dues: List<Payment>, go: (Screen) -> Unit) =
+    Panel("Card dues") {
+        val today = LocalDate.now()
+        dues.take(4).forEach { due ->
+            val m = due.money
+            val day = m.due!!
+            val late = day < today
+            val digits = m.account?.filter(Char::isDigit)?.takeLast(4)
+            PanelRow(
+                Icons.Outlined.CreditCard,
+                listOfNotNull(m.amount?.show(), digits?.let { "card ending $it" }).joinToString(", ").ifEmpty { "Card bill" },
+                listOfNotNull(
+                        if (late) "Overdue since " + dayName(day)
+                        else if (day == today) "Due today"
+                        else "Due " + dayName(day),
+                        m.minimumDue?.let { "minimum ${it.show()}" },
+                        "from " + due.message.number,
+                    )
+                    .joinToString(", "),
+                alert = late || day == today,
+            ) {
+                go(Screen(Page.Chat, due.message.number))
+            }
+        }
+    }
+
+private fun dayName(day: LocalDate): String =
+    when (day) {
+        LocalDate.now() -> "today"
+        LocalDate.now().plusDays(1) -> "tomorrow"
+        else -> day.format(DateTimeFormatter.ofPattern("EEE d MMM"))
+    }
+
+private fun whenLine(day: LocalDate?, time: java.time.LocalTime?): String? {
+    val d = day?.let { dayName(it).replaceFirstChar(Char::uppercase) }
+    val t = time?.format(DateTimeFormatter.ofPattern("HH:mm"))
+    return listOfNotNull(d, t).joinToString(", ").ifEmpty { null }
 }
 
 private fun stageLine(stage: Stage, expected: LocalDate?): String {

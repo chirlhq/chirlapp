@@ -65,7 +65,7 @@ internal fun ColumnScope.NewMessage(
         }
     val address = query.trim()
     val typed =
-        address.matches(Regex("[+]?[0-9 ()-]+")) && address.count(Char::isDigit) >= 3
+        address.matches(PHONE_LIKE) && address.count(Char::isDigit) >= 3
     val found =
         remember(address, state.people) {
             state.contacts.filter { it.matches(address) }.flatMap { p -> p.numbers.map { p to it } }
@@ -179,3 +179,6 @@ internal fun GroupSheet(
         }
     }
 }
+
+/** Something typed that reads as a phone number. */
+private val PHONE_LIKE = Regex("[+]?[0-9 ()-]+")

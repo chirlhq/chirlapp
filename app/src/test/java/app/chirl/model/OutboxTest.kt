@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -90,6 +91,8 @@ class OutboxTest {
         val drafts = drafts()
         drafts.edit("1", "hello again")
         drafts.sent("1", "hello")
+        // Letters typed close together share one write.
+        advanceTimeBy(300)
         runCurrent()
         assertEquals("hello again", drafts.text("1"))
         assertEquals(Draft("1", "hello again"), store.saved.first())

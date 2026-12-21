@@ -48,7 +48,7 @@ internal fun dayLabel(date: LocalDate): String =
 /** Day and time as the person would say it. */
 internal fun momentLabel(context: Context, epoch: Long): String =
     dayLabel(Instant.ofEpochMilli(epoch).atZone(ZoneId.systemDefault()).toLocalDate()) +
-        " / " +
+        " at " +
         clock(context, epoch)
 
 /**

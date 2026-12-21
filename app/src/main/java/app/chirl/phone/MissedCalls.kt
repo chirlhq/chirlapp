@@ -140,7 +140,7 @@ class MissedCalls(private val context: Context) {
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setPublicVersion(builder().setContentTitle(title).build())
-                .setContentIntent(screen(Intent(Intent.ACTION_VIEW, Uri.parse("chirl://open/calls"))))
+                .setContentIntent(screen(Intent(Intent.ACTION_VIEW, Uri.parse("chirl://open/calls/missed"))))
                 .setDeleteIntent(broadcast(SEEN, key, last.number))
         if (last.number.isNotBlank()) {
             note.addAction(action("Call back", DialActivity.pending(context, last.number)))

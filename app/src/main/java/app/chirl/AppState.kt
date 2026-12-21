@@ -29,10 +29,17 @@ data class AppState(
     val conversations: List<Conversation> = emptyList(),
     /** What bank texts say about money, newest first. Built by [withActivity]. */
     val payments: List<app.chirl.smart.Payment> = emptyList(),
+    /** The lane each conversation reads as, before the person's own choice. Built by [withActivity]. */
+    val lanes: Map<String, app.chirl.smart.Lane> = emptyMap(),
+    /** Parcels, trips and card bills read from texts. Built by [withActivity]. */
+    val parcels: List<app.chirl.smart.Parcel> = emptyList(),
+    val journeys: List<app.chirl.smart.Journey> = emptyList(),
+    val dues: List<app.chirl.smart.Payment> = emptyList(),
+    /** Texts with a login or payment code, newest first. Built by [withActivity]. */
+    val codes: List<Interaction> = emptyList(),
     val planned: Content<List<app.chirl.sms.Planned>> = Content.Loading,
     val recordings: Content<List<app.chirl.recording.Recording>> = Content.Loading,
-    /** Null until loaded, or when it cannot be read. */
-    val trash: List<TrashEntry>? = null,
+    val trash: Content<List<TrashEntry>> = Content.Loading,
     /** Steps done and in total while messages move to Trash. */
     val moving: Pair<Int, Int>? = null,
     val restoring: Boolean = false,

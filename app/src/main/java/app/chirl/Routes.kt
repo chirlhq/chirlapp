@@ -58,6 +58,7 @@ fun linkTarget(path: String): Screen? =
     when (path) {
         "/activity" -> Screen(Page.Activity)
         "/calls" -> Screen(Page.Calls)
+        "/calls/missed" -> Screen(Page.Calls, item = "missed")
         "/messages" -> Screen(Page.Messages)
         "/contacts" -> Screen(Page.Contacts)
         "/contacts/new" -> Screen(Page.AddContact)

@@ -64,13 +64,13 @@ internal fun lockedLines(who: String, purpose: String?): Pair<String, String> =
     when {
         purpose == null -> "Code from $who" to "Unlock to see it"
         purpose.startsWith("Payment ₹") ->
-            "${purpose.removePrefix("Payment ")} payment code · $who" to
+            "${purpose.removePrefix("Payment ")} payment code from $who" to
                 "Use it only if you are paying ${purpose.removePrefix("Payment ")} right now"
-        purpose == "Payment" -> "Payment code · $who" to "Use it only if you are paying right now"
-        purpose == "Login" -> "Login code · $who" to "Not you logging in? Don't share it"
-        purpose == "Password reset" -> "Password reset code · $who" to "Didn't ask for a reset? Someone may be trying your account"
-        purpose == "Sign-up" -> "Sign-up code · $who" to "Didn't sign up? Ignore it"
-        purpose == "Delivery" -> "Delivery code · $who" to "Give it only once the parcel is in your hands"
+        purpose == "Payment" -> "Payment code from $who" to "Use it only if you are paying right now"
+        purpose == "Login" -> "Login code from $who" to "Not you logging in? Don't share it"
+        purpose == "Password reset" -> "Password reset code from $who" to "Didn't ask for a reset? Someone may be trying your account"
+        purpose == "Sign-up" -> "Sign-up code from $who" to "Didn't sign up? Ignore it"
+        purpose == "Delivery" -> "Delivery code from $who" to "Give it only once the parcel is in your hands"
         else -> "Code from $who" to "Unlock to see it"
     }
 
@@ -152,7 +152,7 @@ internal fun showCode(context: Context, message: SmsGateway.Received, code: Code
         builder()
             // Who sent it comes first. The code is on the line below and on the button.
             .setContentTitle(who)
-            .setContentText(listOfNotNull(purpose, code.spaced).joinToString(" · "))
+            .setContentText(listOfNotNull(purpose, code.spaced).joinToString(", "))
             // Pulled down, the whole text shows, so the person can see what the code is for.
             .setStyle(Notification.BigTextStyle().setBigContentTitle(who).bigText(marked(message.body, code.value)))
             .setVisibility(Notification.VISIBILITY_SECRET)

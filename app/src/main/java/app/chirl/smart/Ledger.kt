@@ -85,3 +85,30 @@ fun List<Payment>.corrected(fixes: Map<String, String>): List<Payment> =
 fun List<Payment>.bills(today: LocalDate, done: Set<String>): List<Payment> =
     filter { it.money.due?.let { due -> due >= today } == true && it.id !in done }
         .sortedBy { it.money.due }
+
+/**
+ * Credit cards still to pay, the soonest first: one per card, from its newest statement. Payments
+ * to that card after the statement that add up to the total clear it. An unpaid card stays three
+ * days past its due date, so a missed one is still seen.
+ */
+fun cardDues(payments: List<Payment>, today: LocalDate): List<Payment> {
+    val statements =
+        payments.filter { it.money.kind == MoneyKind.Bill && it.money.channel == Channel.Card && it.money.due != null }
+    return statements
+        .groupBy { it.money.account ?: it.message.number }
+        .mapNotNull { (card, same) ->
+            val newest = same.maxBy { it.message.timestamp }
+            val paid =
+                payments
+                    .filter {
+                        it.money.kind == MoneyKind.Received &&
+                            it.money.account == card &&
+                            it.message.timestamp > newest.message.timestamp
+                    }
+                    .sumOf { it.money.amount?.minor ?: 0 }
+            val total = newest.money.amount?.minor
+            newest.takeUnless { total != null && paid >= total || total == null && paid > 0 }
+        }
+        .filter { it.money.due!! >= today.minusDays(3) }
+        .sortedBy { it.money.due }
+}

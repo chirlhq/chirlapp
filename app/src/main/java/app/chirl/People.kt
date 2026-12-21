@@ -55,7 +55,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 fun launchExternal(context: Context, intent: Intent) {
@@ -92,37 +94,22 @@ fun videoHandoff(context: Context, number: String) {
 fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
-    val matches =
-        remember(query, state.people) { state.contacts.filter { it.matches(query.trim()) } }
-    val groups =
-        remember(matches, state.prefs) {
-            val (favourites, others) = matches.partition { it.favorite(state.prefs) }
-            listOfNotNull(favourites.takeIf { it.isNotEmpty() }?.let { "Favourites" to it }) +
-                others.byLetter()
-        }
+    // Filtering and grouping run off the main thread as the person types. The first frame is
+    // worked out at once, so the tab never opens empty.
+    fun sort(q: String): Pair<List<Person>, List<Pair<String, List<Person>>>> {
+        val matches = state.contacts.filter { it.matches(q) }
+        val (favourites, others) = matches.partition { it.favorite(state.prefs) }
+        return matches to
+            listOfNotNull(favourites.takeIf { it.isNotEmpty() }?.let { "Favourites" to it }) + others.byLetter()
+    }
+    var sorted by remember { mutableStateOf(sort(query.trim())) }
+    LaunchedEffect(query, state.people, state.prefs) {
+        val q = query.trim()
+        sorted = withContext(Dispatchers.Default) { sort(q) }
+    }
+    val (matches, groups) = sorted
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        OutlinedTextField(
-            query,
-            { query = it },
-            Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = CircleShape,
-            // Filled like the other boxes at the top of a tab, with an edge only while typing.
-            colors =
-                OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                ),
-            placeholder = {
-                Text("Search contacts", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            },
-            leadingIcon = { Icon(Icons.Outlined.Search, "Search") },
-            trailingIcon = {
-                if (query.isNotEmpty())
-                    SpringIconButton({ query = "" }) { Icon(Icons.Outlined.Close, "Clear search") }
-            },
-        )
+        SearchField(query, { query = it }, "Search contacts", Modifier.fillMaxWidth())
         ListWithAction(
             "Add contact",
             Icons.Outlined.PersonAdd,
@@ -149,13 +136,8 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
                     }
                 }
             when (state.people) {
-                Content.Loading -> item { CircularProgressIndicator() }
-                Content.Retry ->
-                    item {
-                        EmptyState(Art.Unplugged, "Couldn’t load contacts") {
-                            SpringButton(retry) { Text("Retry") }
-                        }
-                    }
+                Content.Loading -> item { Loading() }
+                Content.Retry -> item { Failed("Couldn’t load contacts", retry) }
                 else ->
                     if (matches.isEmpty())
                         item {
@@ -171,8 +153,8 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
                         SectionTitle(title, Modifier.semantics { heading() })
                     }
                 }
-                items(group, key = { it.id }) { person ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                items(group, key = { it.id }, contentType = { "person" }) { person ->
+                    Row(moving(), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
                             PersonLine(person, person.preferred(state.prefs)) {
                                 go(Screen(Page.Timeline, person.id))
@@ -229,7 +211,7 @@ internal fun day(date: LocalDate): String {
 
 @Composable
 fun EventRow(event: Interaction, state: AppState, go: (Screen) -> Unit) {
-    val person = state.contacts.firstOrNull { it.id == event.personId }
+    val person = state.directory.person(event.personId)
     val label = event.number.ifBlank { "Private caller" }
     val target = event.destination()
     PersonLine(person ?: Person("unknown", label, event.number, hue = 3), event.summary, event.time) {
@@ -263,14 +245,9 @@ fun ActivityFeed(
                     }
                 }
             when {
-                state.calls == Content.Loading || state.messages == Content.Loading ->
-                    item { CircularProgressIndicator() }
+                state.calls == Content.Loading || state.messages == Content.Loading -> item { Loading() }
                 state.calls == Content.Retry || state.messages == Content.Retry ->
-                    item {
-                        EmptyState(Art.Unplugged, "Couldn’t load activity") {
-                            SpringButton(retry) { Text("Retry") }
-                        }
-                    }
+                    item { Failed("Couldn’t load activity", retry) }
                 state.feed.isEmpty() ->
                     item {
                         EmptyState(
@@ -299,9 +276,9 @@ fun ActivityFeed(
                     }
                 else ->
                     state.feed.forEach { (date, list) ->
-                        item(contentType = "day") { SectionTitle(day(date)) }
+                        item(key = "day-$date", contentType = "day") { SectionTitle(day(date)) }
                         items(list, key = { it.id }, contentType = { "event" }) {
-                            EventRow(it, state, go)
+                            Box(moving()) { EventRow(it, state, go) }
                         }
                     }
             }
@@ -322,9 +299,9 @@ fun PersonScreen(
     val unknown = route.page == Page.Unknown
     val person =
         if (unknown) Person("", route.id.orEmpty(), route.id.orEmpty(), hue = 3)
-        else state.contacts.find { it.id == route.id }
+        else state.directory.person(route.id)
     if (person == null) {
-        if (state.people == Content.Loading) CircularProgressIndicator()
+        if (state.people == Content.Loading) Loading()
         else EmptyState(Art.CardFile, "Contact unavailable")
         return
     }
@@ -337,67 +314,20 @@ fun PersonScreen(
         DetailsScreen(person, state, model, go)
         return
     }
-    val history =
-        remember(state.calls, state.messages, state.notes, state.reminders, state.recordings, person) {
-            val address = addressKey(number)
-            val events =
-                state.events.filter {
-                    if (unknown)
-                        it.personId.isEmpty() && address.isNotEmpty() && it.address == address
-                    else it.personId == person.id
-                }
-            val notes =
-                (state.notes as? Content.Ready)?.value.orEmpty().filter {
-                    !unknown && it.personId == person.id
-                }
-            val reminders =
-                (state.reminders as? Content.Ready)?.value.orEmpty().filter {
-                    if (unknown) it.personId.isEmpty() && matchNumber(it.number, number)
-                    else it.personId == person.id
-                }
-            val recorded =
-                (state.recordings as? Content.Ready)?.value.orEmpty().filter { item ->
-                    if (unknown) matchNumber(item.number, number)
-                    else person.numbers.any { matchNumber(it, item.number) }
-                }
-            (events +
-                    reminders.map {
-                        Interaction(
-                            "reminder-" + it.id,
-                            person.id,
-                            it.text,
-                            localTime(it.dueAt),
-                            timestamp = it.dueAt,
-                            pending = it.pending,
-                        )
-                    } +
-                    recorded.map {
-                        Interaction(
-                            "rec-" + it.id,
-                            person.id,
-                            app.chirl.phone.callTime(it.length / 1000),
-                            localTime(it.at),
-                            timestamp = it.at,
-                        )
-                    } +
-                    notes.map {
-                        Interaction(
-                            "note-" + it.id,
-                            person.id,
-                            it.text,
-                            localTime(it.timestamp),
-                            timestamp = it.timestamp,
-                        )
-                    })
-                .sortedByDescending { it.timestamp }
-        }
-    var selected by remember { mutableStateOf<Interaction?>(null) }
+    // Gathered off the main thread when anything changes. The first frame is worked out at once.
+    var history by remember(person.id, unknown) { mutableStateOf(personHistory(state, person, number, unknown)) }
+    LaunchedEffect(state.events, state.notes, state.reminders, state.recordings, person, number) {
+        history = withContext(Dispatchers.Default) { personHistory(state, person, number, unknown) }
+    }
+    // Saved by id, so turning the phone keeps the details open.
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    val selected = chosen?.let { id -> history.find { it.id == id } }
     selected?.let { e ->
         AlertDialog(
-            onDismissRequest = { selected = null },
+            onDismissRequest = { chosen = null },
             title = { Text(e.label) },
             text = { Text(e.number + "\n" + localTime(e.timestamp, "d MMM yyyy, HH:mm")) },
-            confirmButton = { TextButton({ selected = null }) { Text("Done") } },
+            confirmButton = { TextButton({ chosen = null }) { Text("Done") } },
         )
     }
     val who: @Composable () -> Unit = {
@@ -506,8 +436,8 @@ fun PersonScreen(
             },
         ) { room ->
             HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-                HistoryList(HISTORY_TABS[page], history, person, route, state, room, go) {
-                    selected = it
+                HistoryList(HISTORY_TABS[page], history, person, route, state, room, go, model::retry) {
+                    chosen = it.id
                 }
             }
         }
@@ -596,6 +526,7 @@ private fun HistoryList(
     state: AppState,
     room: PaddingValues,
     go: (Screen) -> Unit,
+    retry: () -> Unit,
     select: (Interaction) -> Unit,
 ) {
     val shown =
@@ -609,6 +540,7 @@ private fun HistoryList(
                 }
             }
         }
+    val days = remember(shown) { shown.groupBy { day(it.timestamp) }.toList() }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding =
@@ -622,12 +554,17 @@ private fun HistoryList(
                     else "No " + filter.lowercase() + " yet",
                 )
             }
-        if (state.notes == Content.Retry) item { Text("Private notes couldn’t be opened.") }
-        shown
-            .groupBy { day(it.timestamp) }
-            .forEach { (date, rows) ->
-                item { SectionTitle(date) }
-                items(rows, key = { it.id }) { e ->
+        if (state.notes == Content.Retry)
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Private notes couldn’t be opened.", Modifier.weight(1f))
+                    TextButton(retry) { Text("Retry") }
+                }
+            }
+        days.forEach { (date, rows) ->
+                // Keyed, so a new event slides the list instead of making it jump.
+                item(key = "day-$date", contentType = "day") { SectionTitle(date) }
+                items(rows, key = { it.id }, contentType = { "event" }) { e ->
                     val note = e.id.startsWith("note-")
                     val call = e.id.startsWith("call-")
                     val reminder = e.id.startsWith("reminder-")
@@ -635,7 +572,8 @@ private fun HistoryList(
                     val rail = MaterialTheme.colorScheme.secondaryContainer
                     val last = e.id == rows.last().id
                     Row(
-                        Modifier.fillMaxWidth()
+                        moving()
+                            .fillMaxWidth()
                             // Joins the events of one day.
                             .drawBehind {
                                 if (!last)
@@ -728,20 +666,28 @@ fun NoteScreen(
     go: (Screen) -> Unit,
     back: () -> Unit,
 ) {
-    val person = state.contacts.find { it.id == route.id } ?: return
-    val existing =
+    val person = state.directory.person(route.id) ?: return
+    val found =
         (state.notes as? Content.Ready)?.value?.find {
             it.id == route.item && it.personId == person.id
         }
+    // A deleted note stays on screen for the moment it takes to go back.
+    var last by remember { mutableStateOf(found) }
+    if (found != null) last = found
+    val existing = found ?: last
     if (route.item != null && existing == null) return
     val original = existing?.text.orEmpty()
     var text by rememberSaveable { mutableStateOf(original) }
-    var confirm by remember { mutableStateOf("") }
+    var confirm by rememberSaveable { mutableStateOf("") }
+    val guard = LocalLeaveGuard.current
     // Only intercept unsaved text, so an unchanged note still follows the back gesture.
-    BackHandler(text != original) { confirm = "Discard" }
+    UnsavedEdits(text != original) { confirm = "Discard" }
     if (confirm.isNotEmpty())
         AlertDialog(
-            onDismissRequest = { confirm = "" },
+            onDismissRequest = {
+                confirm = ""
+                guard.stay()
+            },
             title = { Text(confirm + " note?") },
             confirmButton = {
                 TextButton({
@@ -753,7 +699,14 @@ fun NoteScreen(
                     Text(confirm)
                 }
             },
-            dismissButton = { TextButton({ confirm = "" }) { Text("Cancel") } },
+            dismissButton = {
+                TextButton({
+                    confirm = ""
+                    guard.stay()
+                }) {
+                    Text(if (confirm == "Discard") "Keep editing" else "Cancel")
+                }
+            },
         )
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         PersonLine(person, "Only visible to you")
@@ -793,3 +746,63 @@ fun NoteScreen(
         }
     }
 }
+
+/** Everything with one person, newest first: calls, texts, reminders, recordings and notes. */
+private fun personHistory(state: AppState, person: Person, number: String, unknown: Boolean): List<Interaction> {
+        val address = addressKey(number)
+        val events =
+            state.events.filter {
+                if (unknown)
+                    it.personId.isEmpty() && address.isNotEmpty() && it.address == address
+                else it.personId == person.id
+            }
+        val notes =
+            (state.notes as? Content.Ready)?.value.orEmpty().filter {
+                !unknown && it.personId == person.id
+            }
+        val reminders =
+            (state.reminders as? Content.Ready)?.value.orEmpty().filter {
+                if (unknown) it.personId.isEmpty() && matchNumber(it.number, number)
+                else it.personId == person.id
+            }
+        val recorded =
+            (state.recordings as? Content.Ready)?.value.orEmpty().filter { item ->
+                if (unknown) matchNumber(item.number, number)
+                else person.numbers.any { matchNumber(it, item.number) }
+            }
+        return (events +
+                reminders.map {
+                    Interaction(
+                        "reminder-" + it.id,
+                        person.id,
+                        it.text,
+                        localTime(it.dueAt),
+                        timestamp = it.dueAt,
+                        pending = it.pending,
+                    )
+                } +
+                recorded.map {
+                    Interaction(
+                        "rec-" + it.id,
+                        person.id,
+                        app.chirl.phone.callTime(it.length / 1000),
+                        localTime(it.at),
+                        timestamp = it.at,
+                    )
+                } +
+                notes.map {
+                    Interaction(
+                        "note-" + it.id,
+                        person.id,
+                        it.text,
+                        localTime(it.timestamp),
+                        timestamp = it.timestamp,
+                    )
+                })
+            .sortedByDescending { it.timestamp }
+}
+
+/** Rows slide to their new place when a list changes, as they do in Messages and Calls. */
+@Composable
+private fun androidx.compose.foundation.lazy.LazyItemScope.moving(): Modifier =
+    if (LocalReducedMotion.current) Modifier else Modifier.animateItem()

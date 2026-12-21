@@ -271,13 +271,9 @@ internal fun Selectable(
 }
 
 @Composable
-internal fun ColumnScope.TrashList(
-    state: AppState,
-    model: ConnectModel,
-    show: (String, List<String>) -> Unit,
-) {
+internal fun ColumnScope.TrashList(state: AppState, model: ConnectModel) {
     var erasing by remember { mutableStateOf<List<TrashEntry>?>(null) }
-    val entries = state.trash
+    val entries = (state.trash as? Content.Ready)?.value
     erasing?.let { list ->
         val count = list.sumOf { it.count }
         AlertDialog(
@@ -287,7 +283,7 @@ internal fun ColumnScope.TrashList(
             confirmButton = {
                 TextButton({
                     erasing = null
-                    model.deleteForever(list.map { it.id }) { show(it, emptyList()) }
+                    model.deleteForever(list.map { it.id })
                 }) {
                     Text("Delete forever", color = MaterialTheme.colorScheme.error)
                 }
@@ -304,12 +300,13 @@ internal fun ColumnScope.TrashList(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (entries == null) item { EmptyState(Art.Unplugged, "Couldn’t read Trash") }
+        if (state.trash == Content.Loading) item { Loading() }
+        else if (entries == null) item { Failed("Couldn’t read Trash", model::retry) }
         else if (entries.isEmpty()) item { EmptyState(Art.Bin, "Trash is empty") }
         else
             items(entries, key = { it.id }) { entry ->
                 TrashRow(entry, state, { erasing = listOf(entry) }) {
-                    model.restoreTrash(listOf(entry.id)) { show(it, emptyList()) }
+                    model.restoreTrash(listOf(entry.id))
                 }
             }
     }
@@ -346,7 +343,7 @@ private fun TrashRow(entry: TrashEntry, state: AppState, erase: () -> Unit, rest
             )
             Text(
                 (if (entry.count == 1) "1 message" else "${entry.count} messages") +
-                    if (days == 1) " / 1 day left" else " / $days days left",
+                    if (days == 1) ", 1 day left" else ", $days days left",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

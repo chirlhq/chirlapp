@@ -12,7 +12,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import app.chirl.smart.findLinks
 import app.chirl.smart.Lane
+import app.chirl.smart.Journey
 import app.chirl.smart.Parcel
+import app.chirl.smart.cardDues
+import app.chirl.smart.trips
 import app.chirl.smart.parcels
 import app.chirl.smart.threadLane
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.chirl.*
 import app.chirl.art.Art
 import app.chirl.art.EmptyState
@@ -81,21 +85,19 @@ internal fun ColumnScope.Inbox(
             state.conversations.sortedByDescending { it.address in prefs.pinned }
                 .partition { it.shelved(prefs) }
         }
-    var lane by rememberSaveable { mutableStateOf(Lane.Personal) }
-    // Reading every conversation takes a moment, so it runs off the main thread. Until it is done,
-    // and for a conversation that is new since, the sender alone decides.
-    val sorted by
-        produceState(emptyMap<String, Lane>(), state.conversations, prefs.lanes) {
-            value = withContext(Dispatchers.Default) { state.conversations.associate { it.address to it.lane(prefs) } }
-        }
-    fun laneOf(c: Conversation) = sorted[c.address] ?: c.quickLane(prefs)
-    val counts = remember(open, sorted) { open.filter { it.unread > 0 }.groupingBy(::laneOf).eachCount() }
-    val shown = if (archive) shelf else open.filter { laneOf(it) == lane }
-    val parcels by
-        produceState(emptyList<Parcel>(), state.messages) {
-            val texts = (state.messages as? Content.Ready)?.value.orEmpty()
-            value = withContext(Dispatchers.Default) { parcels(texts, System.currentTimeMillis(), ZoneId.systemDefault()) }
-        }
+    // Kept by the model, so the lane survives Android closing Chirl in the background.
+    val laneName by model.places.lane.collectAsStateWithLifecycle()
+    val lane = Lane.entries.find { it.name == laneName } ?: Lane.Personal
+    // The model reads every conversation off the main thread. A conversation newer than that
+    // reading goes by its sender until the next one.
+    fun laneOf(c: Conversation) = c.chosenLane(prefs) ?: state.lanes[c.address] ?: c.quickLane(prefs)
+    val counts =
+        remember(open, state.lanes, prefs.lanes) { open.filter { it.unread > 0 }.groupingBy(::laneOf).eachCount() }
+    val shown = remember(open, shelf, lane, archive, state.lanes, prefs.lanes) { if (archive) shelf else open.filter { laneOf(it) == lane } }
+    val parcels = state.parcels
+    val journeys = state.journeys
+    val dues = state.dues
+    val draftFor = remember(state.drafts) { state.drafts.orEmpty().associateBy { addressKey(it.number) } }
     var moving by remember { mutableStateOf(false) }
     var keeping by remember { mutableStateOf(false) }
     // Anything still waiting here was given up on.
@@ -109,10 +111,15 @@ internal fun ColumnScope.Inbox(
     val handled = access == Grant.Ready
     val picked = rememberSaveable(saver = Selection.Saver) { Selection() }
     val selected = shown.filter { it.address in picked.ids }
-    val selecting = picked.active && handled
+    // A tab out of sight lets its selection go, so it never hides the bars of another tab.
+    val active = LocalPageActive.current
+    LaunchedEffect(active) { if (!active) picked.close() }
+    val selecting = picked.active && handled && active
     LaunchedEffect(selecting) { covering(selecting) }
     DisposableEffect(Unit) { onDispose { covering(false) } }
     BackHandler(selecting) { picked.close() }
+    val list =
+        rememberKeptList(model.places, if (archive) "archived" else "inbox." + lane.name, state.messages is Content.Ready)
     if (selecting)
         SelectionTop(selected.size, shown.size, picked::close) { all ->
             picked.choose(if (all) shown.map { it.address } else emptyList())
@@ -138,18 +145,26 @@ internal fun ColumnScope.Inbox(
             }
         },
     ) { room ->
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = room) {
         if (handled && !selecting && !archive) {
-            item { Lanes(lane, counts) { lane = it } }
+            // Pinned under the header, so another lane is one tap away from anywhere in the list.
+            stickyHeader(key = "lanes", contentType = "lanes") {
+                Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+                    Lanes(lane, counts) { model.places.lane(it.name) }
+                }
+            }
             when (lane) {
                 Lane.Personal -> {}
-                Lane.Money ->
+                Lane.Money -> {
+                    if (dues.isNotEmpty()) item { CardDues(dues, go) }
                     item {
                         MenuRow(Icons.Outlined.AccountBalanceWallet, "Bills and spending", "What your bank texts say") {
                             go(Screen(Page.Finance))
                         }
                     }
+                }
                 Lane.Updates -> {
+                    if (journeys.isNotEmpty()) item { Trips(journeys, go) }
                     if (parcels.isNotEmpty()) item { Deliveries(parcels, go) }
                     item {
                         MenuRow(Icons.Outlined.Password, "Codes", "Login and payment codes, cleared after a day") {
@@ -196,9 +211,8 @@ internal fun ColumnScope.Inbox(
         }
         if (handled)
             when (state.messages) {
-                Content.Loading -> item { CircularProgressIndicator(Modifier.padding(16.dp)) }
-                Content.Retry ->
-                    item { EmptyState(Art.Unplugged, "Couldn’t read your messages") }
+                Content.Loading -> item { Loading() }
+                Content.Retry -> item { Failed("Couldn’t read your messages", model::retry) }
                 else -> {
                     if (!selecting)
                         item {
@@ -231,7 +245,7 @@ internal fun ColumnScope.Inbox(
                             ConversationRow(
                                 conversation,
                                 state,
-                                drafts.find { addressKey(it.number) == conversation.address },
+                                draftFor[conversation.address],
                                 selecting,
                                 selected = conversation.address in picked.ids,
                                 hold = { picked.toggle(conversation.address) },
@@ -273,12 +287,16 @@ internal fun ColumnScope.Inbox(
     }
     }
     if (moving)
-        MoveDialog(selected.map { it.lane(prefs) }.distinct().singleOrNull(), { moving = false }) { to ->
+        MoveDialog(selected.map { laneOf(it) }.distinct().singleOrNull(), { moving = false }) { to ->
             val keys = selected.map { it.address }
+            val before = prefs.lanes
             model.change { it.copy(lanes = it.lanes + keys.associateWith { to.name }) }
             moving = false
             picked.close()
-            lane = to
+            model.places.lane(to.name)
+            model.notices.offer(moved(keys.size, "to ${to.title}"), "Undo") {
+                model.change { it.copy(lanes = it.lanes - keys.toSet() + before.filterKeys { k -> k in keys }) }
+            }
         }
     if (keeping)
         KeepDialog(prefs.offersFor, { keeping = false }) { days ->
@@ -291,10 +309,10 @@ internal fun ColumnScope.Inbox(
             val some = keys.isNotEmpty()
             val unpin = some && prefs.pinned.containsAll(keys)
             SelectionAction(Icons.Outlined.PushPin, if (unpin) "Unpin" else "Pin", some) {
-                model.change {
-                    it.copy(pinned = if (unpin) it.pinned - keys else it.pinned + keys)
-                }
+                val flip = { on: Boolean -> model.change { it.copy(pinned = if (on) it.pinned + keys else it.pinned - keys) } }
+                flip(!unpin)
                 picked.close()
+                model.notices.offer(if (unpin) "Unpinned" else "Pinned", "Undo") { flip(unpin) }
             }
             val unmute = some && prefs.muted.containsAll(keys)
             SelectionAction(
@@ -302,24 +320,23 @@ internal fun ColumnScope.Inbox(
                 if (unmute) "Unmute" else "Mute",
                 some,
             ) {
-                model.change { it.copy(muted = if (unmute) it.muted - keys else it.muted + keys) }
+                val flip = { on: Boolean -> model.change { it.copy(muted = if (on) it.muted + keys else it.muted - keys) } }
+                flip(!unmute)
                 picked.close()
+                model.notices.offer(if (unmute) "Notifications on" else "Muted", "Undo") { flip(unmute) }
             }
             SelectionAction(
                 if (archive) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
                 if (archive) "Restore" else "Archive",
                 some,
             ) {
-                model.change {
-                    if (archive) it.copy(shelved = it.shelved - keys)
-                    else
-                        it.copy(
-                            shelved =
-                                it.shelved +
-                                    selected.associate { c -> c.address to c.latest.timestamp }
-                        )
+                val stamps = selected.associate { c -> c.address to c.latest.timestamp }
+                val shelve = { on: Boolean ->
+                    model.change { if (on) it.copy(shelved = it.shelved + stamps) else it.copy(shelved = it.shelved - keys) }
                 }
+                shelve(!archive)
                 picked.close()
+                model.notices.offer(moved(keys.size, if (archive) "back" else "to Archived"), "Undo") { shelve(archive) }
             }
             SelectionAction(Icons.Outlined.SwapHoriz, "Move", some && selected.none { it.latest.members.isNotEmpty() }) {
                 moving = true
@@ -331,12 +348,17 @@ internal fun ColumnScope.Inbox(
             ) {
                 model.markRead(selected.flatMap { it.messages }.filter { it.unread })
                 picked.close()
+                model.notices.tell(if (keys.size == 1) "Marked as read" else "${keys.size} marked as read")
             }
             SelectionAction(Icons.Outlined.Delete, "Delete", selected.isNotEmpty(), danger = true) {
                 trash(selected.flatMap { it.messages }, picked::close)
             }
         }
 }
+
+/** "Moved 3 conversations to Money", in the words the notices use. */
+private fun moved(count: Int, where: String) =
+    if (count == 1) "Moved $where" else "Moved $count conversations $where"
 
 /** A newer message brings an archived conversation back. */
 internal fun Conversation.chosenLane(prefs: Preferences): Lane? =
@@ -390,7 +412,7 @@ private fun ConversationRow(
 ) {
     val latest = conversation.latest
     val colors = MaterialTheme.colorScheme
-    val person = state.contacts.find { it.id == latest.personId }
+    val person = state.directory.person(latest.personId)
     val group = latest.members.isNotEmpty()
     val name =
         if (group) state.names(latest.members)
@@ -509,10 +531,13 @@ internal fun ColumnScope.Thread(
         ) {
             showGroup = false
         }
-    var lines by remember { mutableStateOf(smsLines(context)) }
+    // Android answers slowly about SIMs, so they are read off the main thread each time the chat shows.
+    var lines by remember { mutableStateOf(emptyList<SmsLine>()) }
     var resumed by remember { mutableStateOf(false) }
+    LaunchedEffect(resumed) {
+        if (resumed) lines = withContext(Dispatchers.IO) { smsLines(context) }
+    }
     LifecycleResumeEffect(address) {
-        lines = smsLines(context)
         OpenChat.address = address
         resumed = true
         onPauseOrDispose {
@@ -520,14 +545,27 @@ internal fun ColumnScope.Thread(
             resumed = false
         }
     }
-    LaunchedEffect(messages, resumed) {
+    val list = rememberLazyListState()
+    val atEnd by remember { derivedStateOf { list.firstVisibleItemIndex == 0 } }
+    // A text counts as read once the newest messages are in view, not while scrolled up.
+    LaunchedEffect(messages, resumed, atEnd) {
         val unread = messages.filter { it.unread }
-        if (resumed && unread.isNotEmpty()) model.markRead(unread)
+        if (resumed && atEnd && unread.isNotEmpty()) model.markRead(unread)
     }
     val chosen = state.prefs?.lines?.get(address)
     val choice = remember(lines, chosen) { smsLine(context, chosen) }
     var picking by remember { mutableStateOf(false) }
+    // Problems are told the way every other failure is, at the bottom of the app.
     var problem by remember(number) { mutableStateOf<String?>(null) }
+    LaunchedEffect(problem) {
+        problem?.let {
+            model.notices.fail(it)
+            problem = null
+        }
+    }
+    /** A text that may have gone out already, waiting for a yes before it is sent again. */
+    var resend by remember(number) { mutableStateOf<Interaction?>(null) }
+    var retrying by remember(number) { mutableStateOf(emptySet<String>()) }
     /** The message opened in Select text, if any. */
     var reading by remember(number) { mutableStateOf<String?>(null) }
     var sending by remember(number) { mutableStateOf(false) }
@@ -545,6 +583,18 @@ internal fun ColumnScope.Thread(
                     problem = "The SIM for this conversation is missing. Choose another."
                     picking = true
                 }
+            }
+        }
+    }
+
+    /** Sends a failed text again. A second tap waits for the first one. */
+    fun again(message: Interaction) {
+        if (message.id in retrying) return
+        withLine { line ->
+            retrying = retrying + message.id
+            model.retryMessage(message, line) {
+                retrying = retrying - message.id
+                if (!it) problem = "Couldn’t retry this message."
             }
         }
     }
@@ -581,7 +631,11 @@ internal fun ColumnScope.Thread(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    if (group) "${members.size} people" else "View timeline",
+                    when {
+                        group -> "${members.size} people"
+                        person == null && app.chirl.smart.isService(number) -> "Business sender"
+                        else -> "View timeline"
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall,
@@ -597,10 +651,10 @@ internal fun ColumnScope.Thread(
         }
     }
 
-    val list = rememberLazyListState()
     val newest = messages.firstOrNull()
-    var seen by remember(address) { mutableStateOf(newest?.id) }
-    var waiting by remember(address) { mutableStateOf(false) }
+    // Saved, so a photo opened from the chat or a turn of the phone keeps the New message button.
+    var seen by rememberSaveable(address) { mutableStateOf(newest?.id) }
+    var waiting by rememberSaveable(address) { mutableStateOf(false) }
     LaunchedEffect(newest?.id) {
         if (newest != null && newest.id != seen) {
             // The list is reversed, so the old newest message is now at index 1.
@@ -609,11 +663,9 @@ internal fun ColumnScope.Thread(
             seen = newest.id
         }
     }
-    val atEnd by remember { derivedStateOf { list.firstVisibleItemIndex == 0 } }
     LaunchedEffect(atEnd) { if (atEnd) waiting = false }
     Box(Modifier.weight(1f).fillMaxWidth()) {
-        if (messages.isEmpty() && state.messages == Content.Loading)
-            CircularProgressIndicator(Modifier.align(Alignment.Center))
+        if (messages.isEmpty() && state.messages == Content.Loading) Loading(Modifier.align(Alignment.Center))
         LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true) {
             itemsIndexed(
                 messages,
@@ -657,12 +709,10 @@ internal fun ColumnScope.Thread(
                             },
                             { problem = it },
                             go,
+                            busy = message.id in retrying,
                         ) {
-                            withLine { line ->
-                                model.retryMessage(message, line) {
-                                    if (!it) problem = "Couldn’t retry this message."
-                                }
-                            }
+                            if (message.unconfirmed) resend = message
+                            else again(message)
                         }
                     }
                 }
@@ -677,7 +727,22 @@ internal fun ColumnScope.Thread(
                 Text("New message")
             }
     }
-    problem?.let { Text(it, Modifier.padding(8.dp), color = colors.error) }
+    resend?.let { message ->
+        AlertDialog(
+            onDismissRequest = { resend = null },
+            title = { Text("Send this text again?") },
+            text = { Text("It may have gone out already. Sending again could give them two.") },
+            confirmButton = {
+                TextButton({
+                    resend = null
+                    again(message)
+                }) {
+                    Text("Send again")
+                }
+            },
+            dismissButton = { TextButton({ resend = null }) { Text("Cancel") } },
+        )
+    }
     reading?.let { words ->
         AlertDialog(
             onDismissRequest = { reading = null },
@@ -742,7 +807,10 @@ internal fun ColumnScope.Thread(
                 }
             }
             SelectionAction(Icons.Outlined.Delete, "Delete", selected.isNotEmpty(), danger = true) {
+                // An empty chat has nothing to show, so deleting all of it goes back too.
+                val everything = selected.size == messages.size
                 trash(selected, picked::close)
+                if (everything) back()
             }
         }
         return
@@ -832,6 +900,7 @@ private fun Bubble(
     download: () -> Unit,
     report: (String) -> Unit,
     go: (Screen) -> Unit,
+    busy: Boolean,
     retry: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -865,7 +934,7 @@ private fun Bubble(
             }
         if (message.code != null) CopyCode(message)
         if (message.failed)
-            TextButton(retry) {
+            TextButton(retry, enabled = !busy) {
                 Icon(
                     Icons.Outlined.ErrorOutline,
                     null,
@@ -883,9 +952,9 @@ private fun Bubble(
                 message.time +
                     when {
                         !mine -> ""
-                        message.pending -> " / Sending"
-                        message.delivered -> " / Delivered"
-                        else -> " / Sent"
+                        message.pending -> ", sending"
+                        message.delivered -> ", delivered"
+                        else -> ", sent"
                     },
                 Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.bodySmall,

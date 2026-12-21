@@ -111,15 +111,43 @@ object CallSettings {
         known = prefs
     }
 
+    /** Also keeps who is muted as hashes, so a muted chat stays quiet if the settings can't be read. */
+    fun set(context: Context, prefs: Preferences) {
+        set(prefs)
+        runCatching {
+            backup(context).edit().putStringSet(MUTED, prefs.muted.mapTo(HashSet(), ::mutedHash)).apply()
+        }
+    }
+
     fun of(context: Context): Preferences =
+        try {
+            read(context)
+        } catch (_: Exception) {
+            // Locked storage must not stop a call.
+            Preferences()
+        }
+
+    /** Whether the chat at [key] is muted. Without the settings, the hashed copy answers. */
+    fun muted(context: Context, key: String): Boolean =
+        try {
+            key in read(context).muted
+        } catch (_: Exception) {
+            mutedHash(key) in runCatching { backup(context).getStringSet(MUTED, null) }.getOrNull().orEmpty()
+        }
+
+    private fun read(context: Context): Preferences =
         known
-            ?: try {
-                (PrivateStore(context).read("preferences.v1")?.let {
-                        json.decodeFromString<Preferences>(it)
-                    } ?: Preferences())
-                    .also { known = it }
-            } catch (_: Exception) {
-                // Locked storage must not stop a call.
-                Preferences()
-            }
+            ?: (PrivateStore(context).read("preferences.v1")?.let { json.decodeFromString<Preferences>(it) }
+                    ?: Preferences())
+                .also { known = it }
+
+    private fun backup(context: Context) = context.getSharedPreferences("chirl.muted", Context.MODE_PRIVATE)
+
+    private const val MUTED = "muted.hashes"
 }
+
+/** A muted chat's address, hashed, so the copy names no numbers. */
+internal fun mutedHash(key: String): String =
+    java.security.MessageDigest.getInstance("SHA-256")
+        .digest(("chirl.muted:" + key).toByteArray())
+        .joinToString("") { "%02x".format(it) }

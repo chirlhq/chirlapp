@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.*
 import androidx.navigation.toRoute
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 
 /** The four tabs are pages of one screen, so opening a tab goes back to it and turns to that page. */
@@ -38,12 +39,45 @@ private fun NavHostController.open(target: Screen, turn: (Page) -> Unit) {
         return
     }
     if (currentBackStackEntry?.toRoute<Screen>() == target) return
-    navigate(target)
+    // A page that is already open further back is gone back to, so Chat and Timeline never pile up.
+    val below = runCatching { getBackStackEntry(target) }.isSuccess
+    if (below) popBackStack(target, inclusive = false) else navigate(target)
+}
+
+/** False for a tab that is out of sight, so it lets go of the bars and of Back. */
+val LocalPageActive = compositionLocalOf { true }
+
+/**
+ * [value] while this page is in sight. A page beside it stays built, so a swipe is smooth, but keeps
+ * the value it last had: changes elsewhere do not redraw it until it is turned to.
+ */
+@Composable
+private fun <T> heldAway(value: T): T {
+    val active = LocalPageActive.current
+    val last = remember { arrayOf<Any?>(value) }
+    if (active) last[0] = value
+    @Suppress("UNCHECKED_CAST")
+    return if (active) value else last[0] as T
 }
 
 @Composable
-fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
+fun ConnectApp(model: ConnectModel) {
     val state by model.ui.collectAsStateWithLifecycle()
+    val launch by model.places.link().collectAsStateWithLifecycle(null)
+    val snackbars = remember { SnackbarHostState() }
+    LaunchedEffect(model) {
+        model.notices.all.collectLatest { notice ->
+            snackbars.currentSnackbarData?.dismiss()
+            val answer =
+                snackbars.showSnackbar(
+                    notice.text,
+                    notice.action,
+                    duration = if (notice.long) SnackbarDuration.Long else SnackbarDuration.Short,
+                )
+            if (answer == SnackbarResult.ActionPerformed) notice.act?.invoke()
+        }
+    }
+    var onTabs by remember { mutableStateOf(true) }
     val prefs = state.prefs
     val request = accessRequester(model::refresh)
     ConnectTheme(prefs?.theme ?: "System", prefs?.reducedMotion == true, prefs?.haptics != false) {
@@ -57,8 +91,9 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
             }
         }
         Surface(Modifier.fillMaxSize()) {
+          Box(Modifier.fillMaxSize()) {
             when {
-                prefs == null -> CenterMessage(state.error, model::refresh)
+                prefs == null -> CenterMessage(state.error, model::retry)
                 !prefs.onboarded -> {
                     val finish = { model.change { it.copy(onboarded = true) } }
                     BackHandler { finish() }
@@ -77,18 +112,29 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                     var tab by rememberSaveable { mutableStateOf(Page.Activity) }
                     val motion = remember(prefs.reducedMotion) { ScreenMotion(prefs.reducedMotion) }
                     val back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+                    val guard = remember { LeaveGuard() }
                     val go: (Screen) -> Unit = {
                         model.clearError()
                         // The keypad is part of Calls, not a screen of its own.
                         if (it.page == Page.Dial) dial = it.id.orEmpty()
+                        // A link can open Calls on one filter, as the missed call alert does.
+                        if (it.page == Page.Calls) it.item?.let(model.places::callFilter)
                         nav.open(if (it.page == Page.Dial) Screen(Page.Calls) else it) { page -> tab = page }
                     }
+                    // A link from outside asks a screen with unsaved edits first.
                     LaunchedEffect(launch, active != null) {
-                        if (active != null && launch != null) {
-                            go(launch)
-                            consumed()
-                        }
+                        val target = launch ?: return@LaunchedEffect
+                        if (active == null) return@LaunchedEffect
+                        model.places.opened()
+                        if (!guard.ask(target)) go(target)
                     }
+                    LaunchedEffect(guard) {
+                        snapshotFlow { guard.take() }.collect { it?.let(go) }
+                    }
+                    LaunchedEffect(active) {
+                        onTabs = active?.toRoute<Screen>()?.page?.let { it in tabs } ?: true
+                    }
+                    CompositionLocalProvider(LocalLeaveGuard provides guard) {
                     Column(Modifier.statusBarsPadding()) {
                         app.chirl.phone.OngoingCall()
                         NavHost(
@@ -96,14 +142,14 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                             startDestination = Screen(Page.Activity),
                             modifier = Modifier.weight(1f),
                             enterTransition = {
-                                motion.enter(targetState.toRoute<Screen>().page)
+                                motion.enter()
                             },
                             exitTransition = {
-                                motion.exit(targetState.toRoute<Screen>().page)
+                                motion.exit()
                             },
                             popEnterTransition = { EnterTransition.None },
                             popExitTransition = {
-                                motion.popExit(initialState.toRoute<Screen>().page)
+                                motion.popExit()
                             },
                             predictivePopEnterTransition = { EnterTransition.None },
                             predictivePopExitTransition = { edge -> motion.swipeExit(edge) },
@@ -113,7 +159,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                 // Selecting messages uses the whole screen, with its own bars.
                                 var covered by remember { mutableStateOf(false) }
                                 var dialling by remember { mutableStateOf(false) }
-                                val body: @Composable (Screen) -> Unit = { route ->
+                                val body: @Composable (Screen, AppState) -> Unit = { route, state ->
                                     when (route.page) {
                                         Page.Setup -> Setup(state, request) { nav.popBackStack() }
                                         Page.Calls,
@@ -185,7 +231,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                                     nav.popBackStack()
                                             }
                                         Page.Scheduled ->
-                                            app.chirl.chat.ScheduledList(state, go)
+                                            app.chirl.chat.ScheduledList(state, go, model::retry)
                                         Page.Schedule ->
                                             app.chirl.chat.ScheduleScreen(
                                                 route,
@@ -233,10 +279,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                         Page.EditContact,
                                         Page.AddContact -> {
                                             val original =
-                                                state.contacts.find {
-                                                    it.id == route.id &&
-                                                        route.page == Page.EditContact
-                                                }
+                                                if (route.page == Page.EditContact) state.directory.person(route.id) else null
                                             if (route.page == Page.EditContact && original == null)
                                                 Text("Contact unavailable")
                                             else
@@ -275,7 +318,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                                 route,
                                                 state,
                                                 go,
-                                                model::refresh,
+                                                model::retry,
                                                 model::change,
                                                 model::dismiss,
                                                 model::changeReminders,
@@ -291,7 +334,7 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                         bars = !covered && !dialling,
                                         go = go,
                                     ) { page ->
-                                        holder.SaveableStateProvider(page.name) { body(Screen(page)) }
+                                        holder.SaveableStateProvider(page.name) { body(Screen(page), heldAway(state)) }
                                     }
                                 else {
                                     val reveal = rememberReveal(!prefs.reducedMotion)
@@ -311,15 +354,26 @@ fun ConnectApp(model: ConnectModel, launch: Screen?, consumed: () -> Unit) {
                                                     scaleY = reveal.value
                                                 }
                                         ) {
-                                            body(screen)
+                                            body(screen, state)
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                    }
                 }
             }
+          }
+            // One place for every notice, above the tab bar, so an Undo outlives its screen.
+            SnackbarHost(
+                snackbars,
+                Modifier.fillMaxSize()
+                    .wrapContentHeight(androidx.compose.ui.Alignment.Bottom)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(bottom = if (onTabs) 152.dp else 72.dp),
+            )
         }
     }
 }
@@ -339,26 +393,30 @@ private fun Tabs(
     page: @Composable (Page) -> Unit,
 ) {
     val pager = rememberPagerState(tabs.indexOf(tab).coerceAtLeast(0)) { tabs.size }
-    // A tab chosen elsewhere, by the tab bar or a link, turns the pager.
+    // A tab chosen elsewhere, by the tab bar or a link, turns the pager. Only a neighbour slides
+    // in. A tab further away appears at once, so no page flashes past on the way.
     LaunchedEffect(tab) {
         val wanted = tabs.indexOf(tab)
         if (wanted >= 0 && pager.targetPage != wanted)
-            if (reduced) pager.scrollToPage(wanted) else pager.animateScrollToPage(wanted)
+            if (reduced || kotlin.math.abs(wanted - pager.currentPage) > 1) pager.scrollToPage(wanted)
+            else pager.animateScrollToPage(wanted)
     }
     // A swipe that settles on another page chooses that tab. The first value is only where the
     // pager started, and a link may have chosen another tab since.
     LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.drop(1).collect { turn(tabs[it]) } }
     // Back from Calls, Messages or Contacts goes to Activity first, as it did before.
     BackHandler(bars && tab != Page.Activity) { turn(Page.Activity) }
+    // The icon pops as the tab bar moves to it, mid-swipe included.
     val pop = remember { Animatable(1f) }
-    var shown by remember { mutableStateOf(tab) }
-    LaunchedEffect(tab) {
-        if (tab != shown && !reduced) {
+    var shown by remember { mutableIntStateOf(pager.targetPage) }
+    LaunchedEffect(pager.targetPage) {
+        if (pager.targetPage != shown && !reduced) {
             pop.snapTo(.5f)
             pop.animateTo(1f, spring(.45f, 420f))
         }
-        shown = tab
+        shown = pager.targetPage
     }
+    val reveal = rememberReveal(!reduced)
     Scaffold(
         bottomBar = {
             if (bars)
@@ -367,7 +425,10 @@ private fun Tabs(
     ) { padding ->
         HorizontalPager(
             pager,
-            Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
+            Modifier.padding(padding).consumeWindowInsets(padding).imePadding().graphicsLayer {
+                scaleX = reveal.value
+                scaleY = reveal.value
+            },
             // Selecting messages or dialling owns the whole screen until it ends.
             userScrollEnabled = bars,
             beyondViewportPageCount = 1,
@@ -375,7 +436,10 @@ private fun Tabs(
         ) { i ->
             Column(Modifier.fillMaxSize()) {
                 if (bars) Header(tabs[i], null, go)
-                Box(Modifier.weight(1f)) { page(tabs[i]) }
+                // A page out of sight lets go of the bars and of Back.
+                CompositionLocalProvider(LocalPageActive provides (i == pager.targetPage)) {
+                    Box(Modifier.weight(1f)) { page(tabs[i]) }
+                }
             }
         }
     }

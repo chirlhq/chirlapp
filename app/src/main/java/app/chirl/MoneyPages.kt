@@ -70,13 +70,13 @@ internal fun Payment.title(): String {
     val party = money.party
     return when (money.kind) {
         MoneyKind.Spent ->
-            if (party != null) listOfNotNull(party, amount).joinToString(" / ")
+            if (party != null) listOfNotNull(party, amount).joinToString(", ")
             else if (amount != null) "$amount spent"
             else "Payment, amount unknown"
         MoneyKind.Received ->
             if (amount != null) "$amount received" else "Money received, amount unknown"
-        MoneyKind.Bill -> listOf(billName(), amount ?: "amount unknown").joinToString(" / ")
-        MoneyKind.Reminder -> listOf("Upcoming payment", amount ?: "amount unknown").joinToString(" / ")
+        MoneyKind.Bill -> listOf(billName(), amount ?: "amount unknown").joinToString(", ")
+        MoneyKind.Reminder -> listOf("Upcoming payment", amount ?: "amount unknown").joinToString(", ")
     }
 }
 
@@ -106,7 +106,7 @@ internal fun PaymentRow(payment: Payment, go: (Screen) -> Unit) {
                 payment.money.channel.label,
                 shortDay(dayOf(payment.message.timestamp)),
             )
-            .joinToString(" / "),
+            .joinToString(", "),
     ) {
         go(Screen(Page.Transaction, payment.id))
     }
@@ -135,7 +135,7 @@ internal fun FinanceScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (state.messages == Content.Loading) {
-            item { CircularProgressIndicator(Modifier.padding(16.dp)) }
+            item { Loading() }
             return@LazyColumn
         }
         if (all.isEmpty()) {
@@ -200,7 +200,7 @@ private fun BillCard(bill: Payment, reminding: Boolean, go: (Screen) -> Unit, do
         color = MaterialTheme.colorScheme.primaryContainer,
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text(bill.billName() + " / " + bill.sender, style = MaterialTheme.typography.bodyMedium)
+            Text(bill.billName() + ", from " + bill.sender, style = MaterialTheme.typography.bodyMedium)
             Text(
                 bill.money.amount?.show() ?: "Amount unknown",
                 style = MaterialTheme.typography.headlineSmall,

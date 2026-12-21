@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -50,7 +51,11 @@ internal class Drafts(
                 // Writing now would replace drafts that may still be readable later.
                 return@launch
             }
-            for (edit in edits) save()
+            for (edit in edits) {
+                // Letters typed close together share one write of the encrypted file.
+                delay(WRITE_AFTER)
+                save()
+            }
         }
     }
 
@@ -89,6 +94,10 @@ internal class Drafts(
             combine(all, failed) { list, failed -> list != null || failed }.first { it }
             if (text(number).isEmpty()) edit(number, body)
         }
+    }
+
+    private companion object {
+        const val WRITE_AFTER = 250L
     }
 
     /** Removes a draft once its message is stored. Returns when that is on disk. */

@@ -67,12 +67,10 @@ internal fun ColumnScope.CodesList(
     go: (Screen) -> Unit,
     trash: (List<Interaction>, () -> Unit) -> Unit,
 ) {
-    val all =
-        remember(state.messages) {
-            (state.messages as? Content.Ready)?.value.orEmpty().filter { it.code != null }
-        }
+    // Found with the rest of the history, off the main thread.
+    val all = state.codes
     val start = System.currentTimeMillis() - CODE_LIFE
-    val (recent, earlier) = all.partition { it.timestamp > start }
+    val (recent, earlier) = remember(all) { all.partition { it.timestamp > start } }
     // A code from someone you know may be part of a conversation.
     val old = earlier.filter { it.personId.isEmpty() }
     LazyColumn(Modifier.weight(1f)) {
@@ -84,7 +82,8 @@ internal fun ColumnScope.CodesList(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (all.isEmpty()) item { EmptyState(Art.Wheels, "No codes") }
+        if (state.messages == Content.Loading) item { Loading() }
+        else if (all.isEmpty()) item { EmptyState(Art.Wheels, "No codes") }
         items(recent, key = { it.id }) { CodeRow(it, state, go) }
         if (earlier.isNotEmpty()) {
             item {
@@ -121,7 +120,7 @@ private fun CodeRow(message: Interaction, state: AppState, go: (Screen) -> Unit)
             val name = state.owner(message.number)?.name ?: message.number
             Text(
                 listOfNotNull(name, localTime(message.timestamp, "d MMM, HH:mm"), left)
-                    .joinToString(" / "),
+                    .joinToString(", "),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,

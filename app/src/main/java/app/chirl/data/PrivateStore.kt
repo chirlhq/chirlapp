@@ -39,7 +39,7 @@ internal class PrivateFileStore(
     fun write(key: String, value: String) = writeBytes(key, value.toByteArray(Charsets.UTF_8))
 
     fun readBytes(key: String): ByteArray? {
-        synchronized(LOCK) {
+        synchronized(lockFor(key)) {
             requireKey(key)
             val bytes =
                 try {
@@ -52,7 +52,7 @@ internal class PrivateFileStore(
     }
 
     fun writeBytes(key: String, value: ByteArray) {
-        synchronized(LOCK) {
+        synchronized(lockFor(key)) {
             requireKey(key)
             directory.mkdirs()
             val encrypted = cipher.encrypt(key.toByteArray(Charsets.UTF_8), value)
@@ -70,7 +70,7 @@ internal class PrivateFileStore(
     }
 
     fun remove(key: String) {
-        synchronized(LOCK) {
+        synchronized(lockFor(key)) {
             requireKey(key)
             atomicFile(key).delete()
         }
@@ -87,8 +87,11 @@ internal class PrivateFileStore(
         require(key.isNotEmpty()) { "Key must not be empty" }
     }
 
+    /** One lock per value, so reading settings never waits for a draft being written. */
+    private fun lockFor(key: String): Any = LOCKS.computeIfAbsent(key) { Any() }
+
     private companion object {
-        val LOCK = Any()
+        val LOCKS = java.util.concurrent.ConcurrentHashMap<String, Any>()
     }
 }
 
@@ -102,15 +105,24 @@ internal interface PrivateValueCipher {
 internal class AndroidKeystoreCipher : PrivateValueCipher {
     private val aesGcm = PrivateAesGcmCipher(::getOrCreateKey)
 
-    override fun encrypt(associatedData: ByteArray, plaintext: ByteArray): ByteArray {
-        return aesGcm.encrypt(associatedData, plaintext)
-    }
+    override fun encrypt(associatedData: ByteArray, plaintext: ByteArray): ByteArray =
+        forgetOnFailure { aesGcm.encrypt(associatedData, plaintext) }
 
-    override fun decrypt(associatedData: ByteArray, ciphertext: ByteArray): ByteArray {
-        return aesGcm.decrypt(associatedData, ciphertext)
-    }
+    override fun decrypt(associatedData: ByteArray, ciphertext: ByteArray): ByteArray =
+        forgetOnFailure { aesGcm.decrypt(associatedData, ciphertext) }
 
-    private fun getOrCreateKey(): SecretKey {
+    /** A failure may mean the key changed, so it is looked up again next time. */
+    private inline fun <T> forgetOnFailure(work: () -> T): T =
+        try {
+            work()
+        } catch (failure: Exception) {
+            cached = null
+            throw failure
+        }
+
+    private fun getOrCreateKey(): SecretKey = cached ?: findOrCreateKey().also { cached = it }
+
+    private fun findOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let {
             return it
@@ -165,3 +177,9 @@ internal class PrivateAesGcmCipher(private val key: () -> SecretKey) : PrivateVa
         const val VERSION: Byte = 1
     }
 }
+
+/**
+ * Opening the Android Keystore is slow, so the key is found once for the whole app. Android still
+ * checks every use of it, so a locked phone still refuses.
+ */
+@Volatile private var cached: SecretKey? = null
