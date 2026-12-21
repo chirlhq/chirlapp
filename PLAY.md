@@ -226,17 +226,17 @@ Who: dev builds, you upload.
 4. Upload the `.aab`, paste the release notes, **Save**, **Review release**, **Start rollout**.
 5. Testers get the update from the Play Store. The 14 days keep counting.
 
-Release notes for 0.9.17 (build 32), under 500 characters:
+Release notes for 0.9.17 (build 33), under 500 characters:
 
 ```
 Messages now sorts itself: Personal, Money, Updates and Offers.
 Trips: trains, flights and buses from your booking texts, with PNR and berth.
 Card dues: what each credit card owes and when, cleared once you pay.
 Deliveries: on the way, arriving today, or missed.
-Offers arrive quietly and can clear themselves.
-Move any sender to another lane.
-Swipe between tabs. Links open with a tap.
-Clearer code alerts and call controls.
+Undo for delete, archive, pin, mute and block.
+Chirl keeps your tab, filter and place when you come back.
+Faster lists, and new texts show at once.
+Swipe between tabs. Clearer code alerts and call controls.
 ```
 
 ## what still needs making
