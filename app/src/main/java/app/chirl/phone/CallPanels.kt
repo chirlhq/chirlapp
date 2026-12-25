@@ -13,7 +13,14 @@ import android.content.Context
 import android.os.Build
 import android.telecom.Call
 import android.telephony.TelephonyManager
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.keyframes
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -97,33 +104,76 @@ internal fun LineChip(words: String, sim: Boolean) {
     }
 }
 
+/** Whether letting go here answers: past half the way, or a quick flick towards the end. Speed is in dp a second. */
+internal fun slidOver(part: Float, speed: Float): Boolean = if (speed < -300f) false else part >= .5f || part >= .12f && speed >= 600f
+
 /** Slide the button across, or tap anywhere. Screen readers get one plain Answer button. */
 @Composable
-internal fun AnswerBar(knob: Modifier, video: Boolean, answer: () -> Unit) {
+internal fun AnswerBar(video: Boolean, answer: () -> Unit) {
     val tone = LocalCallTone.current ?: return
     val still = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
-    val place = remember { Animatable(0f) }
     val height = LocalCallSizes.current.answer
+    val density = LocalDensity.current
+    // Set at once by the finger, so the key is never behind it. Only a released key is animated.
+    var place by remember { mutableFloatStateOf(0f) }
+    var moving by remember { mutableStateOf<Job?>(null) }
+    var held by remember { mutableStateOf(false) }
+    var touched by remember { mutableStateOf(false) }
+    fun glide(to: Float) {
+        moving?.cancel()
+        moving = scope.launch {
+            if (still) place = to else animate(place, to, animationSpec = Springs.fold()) { at, _ -> place = at }
+        }
+    }
+    // It leans the way it slides, and rests after five times or once it was touched.
+    if (!touched && !still)
+        LaunchedEffect(Unit) {
+            val lean = with(density) { 16.dp.toPx() }
+            repeat(5) {
+                delay(1400)
+                animate(0f, 0f, animationSpec = keyframes {
+                    durationMillis = 1200
+                    lean at 400 using EaseInOut
+                    0f at 700 using EaseInOut
+                    lean * .4f at 950 using EaseInOut
+                }) { at, _ -> place = at }
+            }
+        }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val far = with(LocalDensity.current) { (maxWidth - height).toPx() }.coerceAtLeast(1f)
+        val far = with(density) { (maxWidth - height).toPx() }.coerceAtLeast(1f)
+        fun finish() {
+            // The call is answered at once. The key only shows it.
+            answer()
+            glide(far)
+            scope.launch {
+                // Still here means that it did not connect, so the key comes back for another try.
+                delay(2_500)
+                if (!held) glide(0f)
+            }
+        }
         Surface(
-            answer,
+            {
+                touched = true
+                finish()
+            },
             Modifier.fillMaxWidth()
+                // The key starts near the edge, where a swipe would otherwise go back.
+                .systemGestureExclusion()
                 .draggable(
-                    rememberDraggableState { by ->
-                        scope.launch { place.snapTo((place.value + by).coerceIn(0f, far)) }
-                    },
+                    rememberDraggableState { by -> place = (place + by).coerceIn(0f, far) },
                     Orientation.Horizontal,
-                    onDragStopped = {
-                        if (place.value > far * .5f) {
-                            // It finishes the way by itself, so the answer is seen.
-                            if (still) place.snapTo(far) else place.animateTo(far, Springs.fold())
-                            answer()
-                        }
-                        else if (still) place.snapTo(0f)
-                        else place.animateTo(0f, Springs.fold())
+                    startDragImmediately = false,
+                    onDragStarted = {
+                        touched = true
+                        held = true
+                        moving?.cancel()
                     },
+                    onDragStopped = { speed ->
+                        held = false
+                        if (slidOver(place / far, speed / density.density)) finish() else glide(0f)
+                    },
+                    reverseDirection = LocalLayoutDirection.current == LayoutDirection.Rtl,
                 ),
             shape = Corners.button(height),
             color = tone.strong,
@@ -137,7 +187,7 @@ internal fun AnswerBar(knob: Modifier, video: Boolean, answer: () -> Unit) {
                     Modifier.fillMaxWidth()
                         .padding(start = height + 4.dp, end = height * .26f)
                         // The words give way to the button as it passes.
-                        .graphicsLayer { alpha = (1f - place.value / far * 1.6f).coerceIn(0f, 1f) },
+                        .graphicsLayer { alpha = (1f - place / far * 1.6f).coerceIn(0f, 1f) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Capped {
@@ -151,9 +201,8 @@ internal fun AnswerBar(knob: Modifier, video: Boolean, answer: () -> Unit) {
                     Icon(Glyph.Right, null, Modifier.size(20.dp))
                 }
                 Box(
-                    Modifier.offset { androidx.compose.ui.unit.IntOffset(place.value.roundToInt(), 0) }
+                    Modifier.offset { androidx.compose.ui.unit.IntOffset(place.coerceIn(0f, far).roundToInt(), 0) }
                         .padding(6.dp)
-                        .then(knob)
                         .size(height - 12.dp)
                         .background(tone.onStrong, Corners.button(48.dp)),
                     contentAlignment = Alignment.Center,

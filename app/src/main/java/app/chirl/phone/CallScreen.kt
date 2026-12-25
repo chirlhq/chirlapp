@@ -674,7 +674,7 @@ private fun Incoming(call: Call, reply: () -> Unit) {
     fun voice() {
         if (call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
     }
-    AnswerBar(Modifier.nudging(), call.video) {
+    AnswerBar(call.video) {
         if (!call.video) voice()
         else
             // Without the camera they can still be seen, and only our picture is missing.
@@ -697,32 +697,6 @@ private fun Incoming(call: Call, reply: () -> Unit) {
         Silence(call, Modifier.weight(1f))
         if (texts) Tile("Text back", Glyph.Message, Modifier.weight(1f), tap = reply)
     }
-}
-
-/** Only the answer key moves: it leans the way it slides. It rests after five times, while the phone rings on. */
-@Composable
-private fun Modifier.nudging(): Modifier {
-    val lean = remember { Animatable(0f) }
-    val still = LocalReducedMotion.current
-    LaunchedEffect(still) {
-        if (still) {
-            lean.snapTo(0f)
-            return@LaunchedEffect
-        }
-        repeat(5) {
-            delay(1400)
-            lean.animateTo(
-                0f,
-                keyframes {
-                    durationMillis = 1200
-                    16f at 400 using EaseInOut
-                    0f at 700 using EaseInOut
-                    6f at 950 using EaseInOut
-                },
-            )
-        }
-    }
-    return graphicsLayer { translationX = lean.value * density }
 }
 
 @Composable

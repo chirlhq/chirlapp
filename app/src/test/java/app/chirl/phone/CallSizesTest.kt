@@ -40,3 +40,18 @@ class CallExtrasTest {
         assertTrue("hidden number", extrasOf(active = true, number = false, video = false, record = false).isEmpty())
     }
 }
+
+class SlideToAnswerTest {
+    @Test
+    fun halfTheWayOrAQuickFlickAnswers() {
+        assertTrue("slow, past half", slidOver(.5f, 0f))
+        assertTrue("quick flick", slidOver(.2f, 1200f))
+    }
+
+    @Test
+    fun aTouchOrASecondThoughtDoesNot() {
+        assertFalse("slow and short", slidOver(.4f, 100f))
+        assertFalse("a brush in a pocket", slidOver(.05f, 3000f))
+        assertFalse("pulled back at the end", slidOver(.8f, -900f))
+    }
+}
