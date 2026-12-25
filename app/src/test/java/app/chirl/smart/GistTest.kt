@@ -19,6 +19,10 @@ class GistTest {
     @Test fun evening() = checkTime("6 pm", "2026-12-16T18:00")
     @Test fun military() = checkTime("18:30", "2026-12-16T18:30")
     @Test fun hinglish() = checkTime("kal 5 baje", "2026-12-17T17:00")
+    @Test fun shortWeekdays() {
+        checkTime("on Tues", "2026-12-22T09:00")
+        checkTime("on Thurs", "2026-12-17T09:00")
+    }
     @Test fun weekday() = checkTime("on Friday", "2026-12-18T09:00")
     @Test fun month() = checkTime("20 Dec", "2026-12-20T09:00")
     @Test fun duration() = checkTime("in 2 hours", "2026-12-16T16:00")

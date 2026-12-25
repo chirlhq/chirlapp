@@ -213,6 +213,8 @@ private fun NotePage(note: Note, kept: Boolean, person: Person?, state: AppState
             when {
                 failed && unsaved -> "Not saved"
                 empty && kept -> "An empty note is deleted"
+                // Only what is on the phone is called saved.
+                unsaved -> "Saving"
                 // With Undo beside it there is no room for more.
                 opened != text && opened.isNotBlank() -> "Saved"
                 kept || changed && !empty -> "Saved. Only you see this."

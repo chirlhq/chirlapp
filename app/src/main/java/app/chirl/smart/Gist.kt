@@ -16,7 +16,7 @@ data class Gist(val sentences: List<String>, val plans: List<Plan>, val question
 private val weekdays = "monday tuesday wednesday thursday friday saturday sunday".split(" ")
 private val months = "january february march april may june july august september october november december".split(" ")
 private val hours = "zero one two three four five six seven eight nine ten eleven twelve".split(" ")
-private val dayWord = Regex("""\b(today|tomorrow|kal|aaj|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b""")
+private val dayWord = Regex("""\b(today|tomorrow|kal|aaj|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b""")
 private val calendar = Regex("""(?<![₹$£€.+/-])\b(\d{1,2}) (\w{3,9})\b(?: (\d{4})\b)?""")
 private val delay = Regex("""\bin (\d{1,8}) (minutes?|mins?|hours?|hrs?|days?)\b""")
 private val past = Regex("""\b(yesterday|last night|last week|ago|last (?:mon|tue|wed|thu|fri|sat|sun)\w*)\b""")
@@ -82,8 +82,8 @@ internal fun namesTime(text: String): Boolean {
 // "Sat" and "sun" are also plain words, so a short name counts only where a day would stand.
 private val fullDay = Regex(
     """\b(?:today|tomorrow|kal|aaj|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b""" +
-        """|(?<=\b(?:on|this|next|by|till|until|coming) )(?:mon|tue|wed|thu|fri|sat|sun)\b""" +
-        """|\b(?:mon|tue|wed|thu|fri|sat|sun)\b(?= (?:at |\d))""",
+        """|(?<=\b(?:on|this|next|by|till|until|coming) )(?:mon|tues?|wed|thu(?:rs)?|fri|sat|sun)\b""" +
+        """|\b(?:mon|tues?|wed|thu(?:rs)?|fri|sat|sun)\b(?= (?:at |\d))""",
     RegexOption.IGNORE_CASE,
 )
 private val anyDate = Regex(calendar.pattern, RegexOption.IGNORE_CASE)
