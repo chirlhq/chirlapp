@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -236,4 +238,23 @@ fun SpringFilledIconButton(
         interactionSource = touches,
         content = content,
     )
+}
+
+/** Back on every page: a filled circle, so it is easy to find with a thumb. */
+@Composable
+fun BackButton(back: () -> Unit) {
+    if (LocalPaneRoot.current) return
+    val touches = remember { MutableInteractionSource() }
+    FilledIconButton(
+        back,
+        Modifier.squish(touches, .8f).size(48.dp),
+        colors =
+            IconButtonDefaults.filledIconButtonColors(
+                MaterialTheme.colorScheme.surfaceContainer,
+                MaterialTheme.colorScheme.onSurface,
+            ),
+        interactionSource = touches,
+    ) {
+        Icon(Glyph.Back, "Back")
+    }
 }

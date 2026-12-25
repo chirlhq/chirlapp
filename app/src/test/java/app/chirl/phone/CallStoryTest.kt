@@ -7,30 +7,82 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CallStoryTest {
-    private fun missed(at: Long) = Moment.Talk("Missed call", true, at)
+    private val now = java.time.Instant.parse("2026-12-24T15:00:00Z").toEpochMilli()
 
-    private fun text(at: Long) = Moment.Text("t$at", false, at)
+    private fun at(time: String) = java.time.Instant.parse(time + ":00Z").toEpochMilli()
+
+    private fun missed(time: String) = Moment.Talk("Missed call", End.Missed, at(time))
+
+    private fun tried(time: String) = Moment.Talk("You called, no answer", End.Tried, at(time))
+
+    private fun talked(time: String) = Moment.Talk("You talked for 15 minutes", End.Other, at(time))
+
+    private fun text(time: String, mine: Boolean = false) = Moment.Text("Call me later", mine, at(time))
+
+    private fun why(
+        vararg events: Moment,
+        note: Moment.Memo? = null,
+        incoming: Boolean = true,
+        saved: Boolean = true,
+        known: Boolean = true,
+    ) = reasons(story(events.toList(), note, 0, known), incoming, saved, now, ZoneOffset.UTC)
 
     @Test
-    fun newestIsLastAndTheNoteStaysNextToTheCall() {
-        val note = Moment.Memo("Ask about the rent", 1)
-        assertEquals(listOf(text(5), text(9), note), story(listOf(text(9), text(5)), note, 0).moments)
+    fun aCallAfterAMissedOneIsAnotherTry() {
+        assertEquals(
+            listOf(
+                Reason(Mark.Missed, "Trying again", "You missed them at 12:32"),
+                Reason(Mark.Text, "“Call me later”", "Texted today, 07:46"),
+            ),
+            why(text("2026-12-24T07:46"), missed("2026-12-24T12:32"), talked("2026-12-20T10:57")),
+        )
+        assertEquals("You missed them yesterday, 21:10", why(missed("2026-12-23T21:10"))[0].detail)
     }
 
     @Test
-    fun onlyTheLatestAreKept() =
-        assertEquals((8L..10L).map(::text), story((1L..10L).map(::text), null, 0).moments)
+    fun missedCallsInARowAreCountedAcrossTexts() =
+        assertEquals(
+            Reason(Mark.Missed, "Trying again", "You missed 3 calls, the last at 14:00"),
+            why(
+                missed("2026-12-24T14:00"), text("2026-12-24T13:00"), missed("2026-12-24T12:00"),
+                missed("2026-12-24T11:00"), talked("2026-12-24T10:00"), missed("2026-12-24T09:00"),
+            )[0],
+        )
 
     @Test
-    fun theLastTextStaysWhenManyCallsFollowedIt() {
-        val calls = (5L..9L).map { Moment.Talk("You talked for a minute", false, it) }
-        assertEquals(listOf(text(2), calls[3], calls[4]), story(calls + text(1) + text(2), null, 0).moments)
+    fun aCallAfterYoursIsACallBack() =
+        assertEquals(
+            Reason(Mark.Call, "Calling you back", "You tried them at 11:05"),
+            why(missed("2026-12-24T09:00"), tried("2026-12-24T11:05"))[0],
+        )
+
+    @Test
+    fun anOldCallOrYourOwnCallIsOnlyHistory() {
+        assertEquals(Reason(Mark.Missed, "Missed call", "Monday, 12:32"), why(missed("2026-12-21T12:32"))[0])
+        assertEquals(
+            Reason(Mark.Missed, "Missed call", "Today, 12:32"),
+            why(missed("2026-12-24T12:32"), incoming = false)[0],
+        )
+        assertEquals("1 Dec 2026", why(talked("2026-12-01T10:57"))[0].detail)
     }
 
     @Test
-    fun missedCallsInARowAreOneLine() {
-        val result = story(listOf(missed(1), text(2), missed(3), missed(4), missed(5)), null, 0)
-        assertEquals(listOf(missed(1), text(2), Moment.Talk("3 missed calls", true, 5)), result.moments)
+    fun aNoteComesBeforeTheLastText() =
+        assertEquals(
+            listOf(Mark.Call, Mark.Note, Mark.Text),
+            why(
+                    talked("2026-12-20T10:57"), text("2026-12-24T07:46", true),
+                    note = Moment.Memo("Ask about the keys", at("2026-12-20T11:00")),
+                )
+                .map { it.mark },
+        )
+
+    @Test
+    fun newIsSaidOnlyWhenTheHistoryWasRead() {
+        assertEquals("New number", why(saved = false).single().title)
+        assertEquals(emptyList<Reason>(), why(saved = false, known = false))
+        assertEquals(emptyList<Reason>(), why())
+        assertEquals(emptyList<Reason>(), why(saved = false, incoming = false))
     }
 
     @Test

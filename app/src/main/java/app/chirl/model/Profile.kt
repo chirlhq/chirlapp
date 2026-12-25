@@ -28,7 +28,7 @@ internal class Profile(
     /** Reports a failure that has no form to show it in. */
     private val fail: (String) -> Unit = {},
 ) {
-    private val lock = Mutex()
+    private val lock = settingsLock
 
     /** Saves wait for each other instead of being dropped. */
     private val saves = Mutex()
@@ -55,8 +55,8 @@ internal class Profile(
     suspend fun change(transform: (Preferences) -> Preferences) =
         lock.withLock {
             try {
-                val now = state.value.prefs ?: settings.preferences()
-                val prefs = transform(now)
+                // What is stored, not what this window shows: another one may have changed it.
+                val prefs = transform(settings.preferences())
                 settings.update(prefs)
                 state.update { it.copy(prefs = prefs) }
             } catch (e: CancellationException) {
@@ -167,3 +167,6 @@ internal class Profile(
         loadNotes()
     }
 }
+
+/** Settings are read, changed and written as a whole, so everyone who does that waits here. */
+internal val settingsLock = Mutex()

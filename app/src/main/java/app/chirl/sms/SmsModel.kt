@@ -18,6 +18,8 @@ data class SendAttempt(
     val delivered: Set<Int> = emptySet(),
     val failed: Boolean = false,
     val undelivered: Boolean = false,
+    /** Marked as failed only because no result came. A late one still counts. */
+    val unheard: Boolean = false,
 ) {
     val allSent
         get() = !failed && sent.size == parts
@@ -27,18 +29,25 @@ data class SendAttempt(
 
     fun sentPart(part: Int, ok: Boolean) =
         when {
-            part !in 0 until parts || failed || part in sent -> this
-            ok -> copy(sent = sent + part)
-            else -> copy(failed = true)
+            part !in 0 until parts || (failed && !unheard) || part in sent -> this
+            !ok -> copy(failed = true, unheard = false)
+            unheard && sent.size + 1 == parts -> copy(sent = sent + part, failed = false, unheard = false)
+            else -> copy(sent = sent + part)
         }
 
     fun deliveredPart(part: Int) =
         if (part in 0 until parts) copy(delivered = delivered + part) else this
 
-    /** No result can still be on its way after a restart or a long wait. */
-    fun lost(now: Long, restarted: Boolean) =
-        !failed && !allSent && (restarted || now - startedAt > 10 * 60_000)
+    /**
+     * No result can still be on its way after a restart or a long wait. A send that began after the
+     * phone started, at [booted], is still under way.
+     */
+    fun lost(now: Long, restarted: Boolean, booted: Long = Long.MAX_VALUE) =
+        !failed && !allSent && ((restarted && startedAt < booted) || now - startedAt > 10 * 60_000)
 }
+
+/** When the phone last started, on the same clock as the saved times. */
+internal fun bootedAt() = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
 
 enum class Delivery {
     Delivered,
@@ -134,13 +143,25 @@ fun emojiOnly(text: String): Boolean {
 
 data class ComposeRequest(val number: String, val body: String)
 
-/** Reads the part after `sms:` or `smsto:`. Returns null unless there is exactly one recipient. */
-fun composeRequest(address: String, extraBody: String?): ComposeRequest? {
-    val recipients =
-        address.substringBefore('?').split(',', ';').map(String::trim).filter(String::isNotEmpty)
-    val number = recipients.singleOrNull()?.takeIf { it.length <= 80 } ?: return null
-    val query =
-        address.substringAfter('?', "").split('&').firstOrNull { it.startsWith("body=") }
-    val body = extraBody ?: query?.removePrefix("body=").orEmpty()
-    return ComposeRequest(number, body.take(5000))
+/** Who an `sms:` link writes to, which can be nobody yet, and its words. */
+data class SmsLink(val numbers: List<String>, val body: String)
+
+/** Reads the part after `sms:` or `smsto:` as it stands in the link, before anything is decoded. */
+fun smsLink(encoded: String, extraBody: String?): SmsLink {
+    val numbers =
+        encoded.substringBefore('?').split(Regex("[,;]|%2C|%3B", RegexOption.IGNORE_CASE))
+            .map { decoded(it).trim() }
+            .filter { it.isNotEmpty() && it.length <= 80 }
+    val query = encoded.substringAfter('?', "").split('&').firstOrNull { it.startsWith("body=") }
+    // Decoded after the split, so an & inside the words does not end them.
+    val body = extraBody ?: query?.removePrefix("body=")?.let(::decoded).orEmpty()
+    return SmsLink(numbers, body.take(5000))
 }
+
+/** A plus sign stays a plus sign, as in a phone number. */
+private fun decoded(value: String) =
+    runCatching { java.net.URLDecoder.decode(value.replace("+", "%2B"), "UTF-8") }.getOrDefault(value)
+
+/** Returns null unless there is exactly one recipient. */
+fun composeRequest(encoded: String, extraBody: String?): ComposeRequest? =
+    smsLink(encoded, extraBody).let { link -> link.numbers.singleOrNull()?.let { ComposeRequest(it, link.body) } }

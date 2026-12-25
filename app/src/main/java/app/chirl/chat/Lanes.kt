@@ -1,33 +1,33 @@
 package app.chirl.chat
 
-import androidx.compose.foundation.horizontalScroll
+import java.util.Locale
+import androidx.annotation.RequiresApi
+import android.provider.Settings
+import android.os.Build
+import android.net.Uri
+import android.content.Intent
+import android.content.Context
+import android.app.LocaleManager
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import app.chirl.Page
-import app.chirl.Screen
-import app.chirl.SpringIconButton
-import app.chirl.smart.Lane
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import app.chirl.*
 import app.chirl.smart.Journey
+import app.chirl.smart.Lane
+import app.chirl.smart.Offer
 import app.chirl.smart.Parcel
-import app.chirl.smart.Payment
-import app.chirl.smart.TripKind
-import app.chirl.smart.show
 import app.chirl.smart.Stage
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -35,282 +35,281 @@ import java.time.format.DateTimeFormatter
 /** Personal, Money, Updates and Offers, each with how many conversations wait unread. */
 @Composable
 internal fun Lanes(lane: Lane, unread: Map<Lane, Int>, choose: (Lane) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    // Each button is as wide as its words, and the row scrolls when large text needs more room.
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp).horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Lane.entries.forEach { each ->
-            val on = each == lane
-            val count = unread[each] ?: 0
-            Surface(
-                selected = on,
-                onClick = { choose(each) },
-                modifier = Modifier.heightIn(min = 48.dp)
-                    .semantics {
-                        contentDescription = each.title + if (count > 0) ", $count unread" else ""
-                    },
-                shape = CircleShape,
-                color = if (on) colors.secondaryContainer else colors.surfaceContainer,
+    PickRow(Modifier.padding(vertical = 8.dp)) {
+        Lane.entries.forEach { PickChip(it.title, it == lane, unread[it] ?: 0) { choose(it) } }
+    }
+}
+
+/** What waits in the Money lane above its senders. */
+@Composable
+internal fun MoneyTop(go: (Screen) -> Unit) =
+    MenuRow(Glyph.Wallet, "Bills and spending", "What your bank texts say") { go(Screen(Page.Finance)) }
+
+/** The code of this moment, then what is on its way to the person, then where the rest is. */
+@Composable
+internal fun UpdatesTop(state: AppState, go: (Screen) -> Unit) {
+    val live = remember(state.codes) { liveCode(state.codes, System.currentTimeMillis()) }
+    Column(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(12.dp)) {
+        live?.let { LiveCode(it, state, large = false) }
+        if (state.journeys.isNotEmpty() || state.parcels.isNotEmpty())
+            Group {
+                state.journeys.take(3).forEach { TripRow(it, go) }
+                state.parcels.take(4).forEach { ParcelRow(it, go) }
+            }
+        Group {
+            MenuRow(Glyph.Calendar, "Coming up", "Everything your texts mention, by day") { go(Screen(Page.Upcoming)) }
+            MenuRow(
+                Glyph.Key,
+                "Codes",
+                when (val days = state.prefs?.codesFor ?: 1) {
+                    0 -> "Kept until you delete them"
+                    1 -> "Cleared after a day"
+                    else -> "Cleared after $days days"
+                },
             ) {
-                Row(
-                    Modifier.padding(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        each.title,
-                        maxLines = 1,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                go(Screen(Page.Codes))
+            }
+        }
+    }
+}
+
+/** A journey ahead. A cancelled one shows until its day passes. */
+@Composable
+private fun TripRow(journey: Journey, go: (Screen) -> Unit) {
+    val t = journey.trip
+    val (coach, seat) = t.place()
+    val at = listOfNotNull(t.day?.let { nextDay(it) }, t.time?.format(DateTimeFormatter.ofPattern("HH:mm"))).joinToString(" ")
+    MenuRow(
+        t.kind.icon(),
+        t.route() ?: listOfNotNull(t.kind.title, t.number).joinToString(" "),
+        listOfNotNull(
+                if (t.cancelled) "Cancelled" else null,
+                at.ifEmpty { null },
+                coach?.let { "coach $it" },
+                seat?.let { "seat $it" },
+                if (seat == null) "PNR ${t.pnr}" else null,
+            )
+            .joinToString(", "),
+        alert = t.cancelled,
+    ) {
+        go(Screen(Page.Trip, t.pnr))
+    }
+}
+
+/** A parcel on its way. Tapping it opens the shop's texts. */
+@Composable
+private fun ParcelRow(parcel: Parcel, go: (Screen) -> Unit) {
+    val d = parcel.delivery
+    MenuRow(
+        if (d.stage == Stage.Missed) Glyph.Warn else Glyph.Box,
+        (d.item ?: d.order?.let { "Order $it" } ?: "Parcel").replaceFirstChar(Char::uppercase),
+        // A plain phrase, not facts glued together: "Arriving today, from JM-SHOPIX-S".
+        stageLine(d.stage, d.expected) + ", from " + parcel.message.number,
+        alert = d.stage == Stage.Missed,
+    ) {
+        go(Screen(Page.Chat, parcel.message.number))
+    }
+}
+
+private fun stageLine(stage: Stage, expected: LocalDate?): String =
+    if (stage != Stage.Shipped || expected == null) stage.title else "Arriving " + nextInline(expected)
+
+/** Coupons that still work, then the rule that clears old ones. */
+@Composable
+internal fun OffersTop(state: AppState, keep: () -> Unit) {
+    val context = LocalContext.current
+    val days = state.prefs?.offersFor ?: 0
+    Column(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
+        state.offers.take(4).forEach { offer -> Coupon(offer) { copyText(context, offer.code) } }
+        Group {
+            MenuRow(
+                Glyph.Bin,
+                "Clear old offers",
+                if (days == 0) "Off. Offers stay until you delete them" else "Older than $days days go to Trash",
+                click = keep,
+            )
+        }
+    }
+}
+
+/** One coupon, with its code where scissors would cut. */
+@Composable
+private fun Coupon(offer: Offer, copy: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    SpeakCard(
+        color = colors.surfaceContainer,
+        ink = colors.onSurface,
+        shape = Corners.SmallCard,
+        padding = PaddingValues(horizontal = 16.dp, vertical = 15.dp),
+        gap = 12.dp,
+    ) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+            Text(offer.message.number, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            offer.ends?.let { Text("Ends " + nextInline(it), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+        }
+        Text(offer.title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val line = colors.outline
+            Box(
+                Modifier.weight(1f).heightIn(min = 48.dp).drawBehind {
+                    val width = 2.dp.toPx()
+                    drawRoundRect(
+                        line,
+                        Offset(width / 2, width / 2),
+                        Size(size.width - width, size.height - width),
+                        CornerRadius(14.dp.toPx()),
+                        Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))),
                     )
-                    if (count > 0) {
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            "$count",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.primary,
-                        )
-                    }
                 }
-            }
-        }
-    }
-}
-
-/** A titled card of rows at the top of a lane. Deliveries, trips and card dues share it. */
-@Composable
-private fun Panel(title: String, rows: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Column(Modifier.padding(vertical = 8.dp)) {
-            Text(
-                title,
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            rows()
-        }
-    }
-}
-
-/** One thing in a [Panel]. [alert] marks what needs the person, in the error colour. */
-@Composable
-private fun PanelRow(icon: ImageVector, title: String, detail: String, alert: Boolean, open: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .selectable(false, role = Role.Button, onClick = open)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = if (alert) colors.error else colors.primary)
-        Column(Modifier.weight(1f)) {
-            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-            Text(
-                detail,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (alert) colors.error else colors.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/** Parcels on their way, newest stage first. Tapping one opens the shop's texts. */
-@Composable
-internal fun Deliveries(parcels: List<Parcel>, go: (Screen) -> Unit) =
-    Panel("Deliveries") {
-        parcels.take(4).forEach { parcel ->
-            val d = parcel.delivery
-            PanelRow(
-                when (d.stage) {
-                    Stage.Delivered -> Icons.Outlined.Inventory2
-                    Stage.Missed -> Icons.Outlined.ErrorOutline
-                    else -> Icons.Outlined.LocalShipping
-                },
-                d.item ?: d.order?.let { "Order $it" } ?: "Parcel",
-                // A plain phrase, not facts glued together: "Arriving today, from JM-SHOPIX-S".
-                stageLine(d.stage, d.expected) + ", from " + parcel.message.number,
-                alert = d.stage == Stage.Missed,
+                    .padding(horizontal = 14.dp),
+                Alignment.CenterStart,
             ) {
-                go(Screen(Page.Chat, parcel.message.number))
+                Text(offer.code, style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, letterSpacing = .05.em))
             }
+            CopyDot("Copy " + offer.code, colors.secondaryContainer, copy)
         }
-    }
-
-/** Journeys ahead, soonest first. A cancelled one shows until its day passes. */
-@Composable
-internal fun Trips(journeys: List<Journey>, go: (Screen) -> Unit) =
-    Panel("Trips") {
-        journeys.take(4).forEach { journey ->
-            val t = journey.trip
-            val route = if (t.from != null && t.to != null) "${t.from} to ${t.to}" else null
-            PanelRow(
-                when (t.kind) {
-                    TripKind.Train -> Icons.Outlined.Train
-                    TripKind.Flight -> Icons.Outlined.Flight
-                    TripKind.Bus -> Icons.Outlined.DirectionsBus
-                },
-                listOfNotNull(route ?: t.kind.title, t.number).joinToString(", "),
-                listOfNotNull(
-                        if (t.cancelled) "Cancelled" else null,
-                        whenLine(t.day, t.time),
-                        t.seat?.let { if (t.kind == TripKind.Train) "berth $it" else "seat $it" },
-                        "PNR ${t.pnr}",
-                    )
-                    .joinToString(", ")
-                    .replaceFirstChar(Char::uppercase),
-                alert = t.cancelled,
-            ) {
-                go(Screen(Page.Chat, journey.message.number))
-            }
-        }
-    }
-
-/** Credit cards still to pay, the soonest first. Overdue ones show in the error colour. */
-@Composable
-internal fun CardDues(dues: List<Payment>, go: (Screen) -> Unit) =
-    Panel("Card dues") {
-        val today = LocalDate.now()
-        dues.take(4).forEach { due ->
-            val m = due.money
-            val day = m.due!!
-            val late = day < today
-            val digits = m.account?.filter(Char::isDigit)?.takeLast(4)
-            PanelRow(
-                Icons.Outlined.CreditCard,
-                listOfNotNull(m.amount?.show(), digits?.let { "card ending $it" }).joinToString(", ").ifEmpty { "Card bill" },
-                listOfNotNull(
-                        if (late) "Overdue since " + dayName(day)
-                        else if (day == today) "Due today"
-                        else "Due " + dayName(day),
-                        m.minimumDue?.let { "minimum ${it.show()}" },
-                        "from " + due.message.number,
-                    )
-                    .joinToString(", "),
-                alert = late || day == today,
-            ) {
-                go(Screen(Page.Chat, due.message.number))
-            }
-        }
-    }
-
-private fun dayName(day: LocalDate): String =
-    when (day) {
-        LocalDate.now() -> "today"
-        LocalDate.now().plusDays(1) -> "tomorrow"
-        else -> day.format(DateTimeFormatter.ofPattern("EEE d MMM"))
-    }
-
-private fun whenLine(day: LocalDate?, time: java.time.LocalTime?): String? {
-    val d = day?.let { dayName(it).replaceFirstChar(Char::uppercase) }
-    val t = time?.format(DateTimeFormatter.ofPattern("HH:mm"))
-    return listOfNotNull(d, t).joinToString(", ").ifEmpty { null }
-}
-
-private fun stageLine(stage: Stage, expected: LocalDate?): String {
-    val today = LocalDate.now()
-    return when {
-        stage != Stage.Shipped || expected == null -> stage.title
-        expected == today -> "Arriving today"
-        expected == today.plusDays(1) -> "Arriving tomorrow"
-        else -> "Arriving " + expected.format(DateTimeFormatter.ofPattern("EEE d MMM"))
     }
 }
 
-/** Trash and Spam, which no longer need a place of their own at the top. */
+/** Select, Trash and Spam, which do not need a place of their own at the top. */
 @Composable
-internal fun MoreMenu(go: (Screen) -> Unit) {
+internal fun MoreMenu(go: (Screen) -> Unit, select: (() -> Unit)?) {
     var open by remember { mutableStateOf(false) }
     Box {
-        SpringIconButton({ open = true }) { Icon(Icons.Outlined.MoreVert, "More") }
+        SpringIconButton({ open = true }) { Icon(Glyph.More, "More") }
         DropdownMenu(open, { open = false }) {
+            if (select != null)
+                DropdownMenuItem(
+                    { Text("Select") },
+                    { open = false; select() },
+                    leadingIcon = { Icon(Glyph.Done, null) },
+                )
+            DropdownMenuItem(
+                { Text("Inbox rules") },
+                { open = false; go(Screen(Page.Rules)) },
+                leadingIcon = { Icon(Glyph.Tune, null) },
+            )
+            DropdownMenuItem(
+                { Text("Scheduled texts") },
+                { open = false; go(Screen(Page.Scheduled)) },
+                leadingIcon = { Icon(Glyph.Clock, null) },
+            )
             DropdownMenuItem(
                 { Text("Trash") },
                 { open = false; go(Screen(Page.Trash)) },
-                leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) },
+                leadingIcon = { Icon(Glyph.Bin, null) },
             )
             DropdownMenuItem(
                 { Text("Spam protection") },
                 { open = false; go(Screen(Page.Protection)) },
-                leadingIcon = { Icon(Icons.Outlined.Shield, null) },
+                leadingIcon = { Icon(Glyph.Shield, null) },
             )
         }
     }
 }
 
-/** Where the chosen conversations go from now on. */
+/** What each lane holds, in the words of the person who chooses one. */
+private val Lane.holds
+    get() =
+        when (this) {
+            Lane.Personal -> "People you know"
+            Lane.Money -> "Payments, bills, banks"
+            Lane.Updates -> "Codes, parcels, trips, tickets"
+            Lane.Offers -> "Quiet, no sound"
+        }
+
+/** Where the chosen conversations go from now on. [who] is the sender when there is only one. */
 @Composable
-internal fun MoveDialog(now: Lane?, cancel: () -> Unit, move: (Lane) -> Unit) {
-    AlertDialog(
-        onDismissRequest = cancel,
-        confirmButton = {},
-        dismissButton = { TextButton(cancel) { Text("Cancel") } },
-        title = { Text("Move to") },
-        text = {
-            Column {
-                Text(
-                    "New texts from this sender will go there too.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                Lane.entries.forEach { lane ->
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(lane == now, role = Role.RadioButton) { move(lane) },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(lane == now, null)
-                        Spacer(Modifier.width(12.dp))
-                        Text(lane.title)
-                    }
-                }
-            }
-        },
-    )
+internal fun MoveSheet(who: String?, now: Lane?, cancel: () -> Unit, block: (() -> Unit)?, move: (Lane) -> Unit) {
+    var chosen by remember { mutableStateOf(now) }
+    ChirlSheet(
+        if (who != null) "Move $who" else "Move to",
+        cancel,
+        "New texts from this sender will go there too. Your choice always beats Chirl’s.",
+    ) {
+        LanePicks(chosen) { chosen = it }
+        Joined(
+            listOfNotNull(
+                block?.let { Part("Block sender", Glyph.Shield, tap = it) },
+                Part("Move", Glyph.Swap, enabled = chosen != null && chosen != now) { chosen?.let(move) },
+            ),
+            main = if (block != null) 1 else 0,
+            height = 60.dp,
+            round = 28.dp,
+        )
+    }
 }
+
+@Composable
+private fun LanePicks(chosen: Lane?, choose: (Lane) -> Unit) = Group {
+    Lane.entries.forEach { AnswerRow(it.title, it.holds, it == chosen) { choose(it) } }
+}
+
+private val OFFER_DAYS = listOf(0 to "Never", 7 to "7 days", 30 to "30 days")
 
 /** How long offers stay before they go to Trash. */
 @Composable
-internal fun KeepDialog(days: Int, cancel: () -> Unit, keep: (Int) -> Unit) {
-    AlertDialog(
-        onDismissRequest = cancel,
-        confirmButton = {},
-        dismissButton = { TextButton(cancel) { Text("Cancel") } },
-        title = { Text("Clear old offers") },
-        text = {
-            Column {
-                Text(
-                    "Older offers move to Trash once a day, and you can restore them from there.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                listOf(0 to "Never", 7 to "After 7 days", 30 to "After 30 days").forEach { (value, label) ->
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(value == days, role = Role.RadioButton) { keep(value) },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(value == days, null)
-                        Spacer(Modifier.width(12.dp))
-                        Text(label)
-                    }
+internal fun KeepSheet(days: Int, cancel: () -> Unit, keep: (Int) -> Unit) =
+    ChirlSheet("Clear old offers", cancel, "Older offers move to Trash once a day, and you can restore them from there.") {
+        Group { OFFER_DAYS.forEach { (value, label) -> AnswerRow(if (value == 0) label else "After $label", chosen = value == days) { keep(value) } } }
+    }
+
+/** What Messages does on its own: what it clears, where it opens and what it adds to a text. */
+@Composable
+internal fun RulesScreen(state: AppState, change: ((Preferences) -> Preferences) -> Unit) {
+    val prefs = state.prefs ?: return
+    var opening by remember { mutableStateOf(false) }
+    var signing by remember { mutableStateOf(false) }
+    PageBody(0.dp) {
+        app.chirl.SectionHead("Clear old texts")
+        Group {
+            SegmentRow("Codes", "Used or expired login codes", listOf(0 to "Never", 1 to "1 day", 7 to "7 days"), prefs.codesFor) { days ->
+                change { it.copy(codesFor = days) }
+            }
+            SegmentRow("Offers", "Sales texts from businesses", OFFER_DAYS, prefs.offersFor) { days -> change { it.copy(offersFor = days) } }
+            SegmentRow("Blocked senders", "Texts from numbers you blocked", OFFER_DAYS, prefs.blockedFor) { days ->
+                change { it.copy(blockedFor = days) }
+            }
+        }
+        Footnote("Cleared texts wait in Trash for 30 days. Texts from people and starred texts are never cleared.")
+        app.chirl.SectionHead("Your inbox", Modifier.padding(top = 8.dp))
+        Group {
+            MenuRow(Glyph.Message, "Open Messages on", prefs.firstLane) { opening = true }
+            SwitchRow(Glyph.Swap, "Swipe a conversation", if (prefs.rowSwipes) "Right to call, left to archive" else "Off. A swipe moves between tabs", prefs.rowSwipes) { on ->
+                change { it.copy(rowSwipes = on) }
+            }
+            MenuRow(Glyph.Edit, "Signature", prefs.signature.ifEmpty { "Off" }) { signing = true }
+            // Android 13 and newer keep a language for each app.
+            if (Build.VERSION.SDK_INT >= 33) {
+                val context = LocalContext.current
+                MenuRow(Glyph.Letters, "Language", language(context)) {
+                    launchExternal(context, Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", context.packageName, null)))
                 }
             }
-        },
-    )
+        }
+    }
+    if (opening)
+        ChirlSheet("Open Messages on", { opening = false }) {
+            LanePicks(Lane.entries.find { it.name == prefs.firstLane }) { lane ->
+                change { it.copy(firstLane = lane.name) }
+                opening = false
+            }
+        }
+    if (signing) {
+        var words by remember { mutableStateOf(prefs.signature) }
+        ChirlSheet("Signature", { signing = false }, "Added under each text you send. It counts towards the length of the text.") {
+            OutlinedTextField(words, { words = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Signature") }, singleLine = true, shape = Corners.Field)
+            BigButton("Save", height = 60.dp) {
+                change { it.copy(signature = words.trim()) }
+                signing = false
+            }
+        }
+    }
+}
+
+/** "English", or "English (India)" once the person chose a region for Chirl. */
+@RequiresApi(33)
+private fun language(context: Context): String {
+    val chosen = context.getSystemService(LocaleManager::class.java).applicationLocales
+    return if (chosen.isEmpty) "English" else chosen[0].getDisplayName(Locale.ENGLISH)
 }

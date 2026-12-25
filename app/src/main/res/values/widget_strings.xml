@@ -10,5 +10,6 @@
     <string name="widget_none">No reminders</string>
     <string name="widget_unlock">Unlock to see reminders</string>
     <string name="widget_add">Add a reminder</string>
-    <string name="widget_plus">+</string>
+    <string name="widget_done">Mark done</string>
+    <string name="tile_silence">Silence unknown</string>
 </resources>

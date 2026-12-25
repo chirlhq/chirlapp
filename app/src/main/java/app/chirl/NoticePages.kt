@@ -5,10 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.PhoneMissed
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -62,7 +58,7 @@ internal fun NotificationsScreen(
         if (state.grants[Access.Notifications] != Grant.Ready)
             Group {
                 MenuRow(
-                    Icons.Outlined.NotificationsOff,
+                    Glyph.BellOff,
                     "Alerts are off",
                     "Calls and texts arrive without a sound or banner.",
                 ) {
@@ -75,7 +71,7 @@ internal fun NotificationsScreen(
             }
         else if (missed.isEmpty() && !updates) EmptyState(Art.Bell, "You’re all caught up")
         if (missed.isNotEmpty()) {
-            SmallTitle("Calls")
+            SectionHead("Calls")
             Group {
                 missed.forEach { calls ->
                     val last = calls.first()
@@ -93,23 +89,23 @@ internal fun NotificationsScreen(
                 }
             }
         }
-        if (updates) SmallTitle("Updates")
+        if (updates) SectionHead("Updates")
         if (updates)
             Group {
                 held.forEach { plan ->
-                    MenuRow(Icons.Outlined.ErrorOutline, "Scheduled text not sent", plan.hold.why) {
+                    MenuRow(Glyph.Warn, "Scheduled text not sent", plan.hold.why) {
                         go(editPlanned(plan))
                     }
                 }
                 due.forEach { reminder ->
-                    MenuRow(Icons.Outlined.Alarm, reminder.text, dueLabel(context, reminder)) {
+                    MenuRow(Glyph.Clock, reminder.text, dueLabel(context, reminder)) {
                         go(editReminder(reminder))
                     }
                 }
                 bills.forEach { bill ->
                     Notice({ change { it.copy(dismissed = it.dismissed + bill.id) } }, flush = true) {
                         MenuRow(
-                            Icons.AutoMirrored.Outlined.ReceiptLong,
+                            Glyph.Receipt,
                             bill.billName() + ", " + (bill.money.amount?.show() ?: "amount unknown"),
                             "Due " + inline(bill.money.due!!),
                         ) {
@@ -125,11 +121,11 @@ internal fun NotificationsScreen(
                     Notice({ dismiss(list) }, flush = code != null || payment != null) {
                         when {
                             code != null ->
-                                MenuRow(Icons.Outlined.Password, "Login code", code.spaced + ", tap to copy") {
+                                MenuRow(Glyph.Key, "Login code", code.spaced + ", tap to copy") {
                                     copyCode(context, code.value)
                                 }
                             payment != null ->
-                                MenuRow(Icons.Outlined.AccountBalance, payment.sender, payment.title()) {
+                                MenuRow(Glyph.Bank, payment.sender, payment.title()) {
                                     go(Screen(Page.Transaction, payment.id))
                                 }
                             else -> {
@@ -151,10 +147,10 @@ internal fun NotificationsScreen(
                 Text("Clear all")
             }
         Group {
-            MenuRow(Icons.Outlined.Notifications, "Reminders", "Follow-ups, birthdays and bills") {
+            MenuRow(Glyph.Bell, "Reminders", "Follow-ups, birthdays and bills") {
                 go(Screen(Page.Reminders))
             }
-            MenuRow(Icons.Outlined.Tune, "Alert settings", "Sound, pop-ups and lock screen") {
+            MenuRow(Glyph.Sliders, "Alert settings", "Sound, pop-ups and lock screen") {
                 go(Screen(Page.Alerts))
             }
         }
@@ -170,7 +166,7 @@ private fun Notice(dismiss: () -> Unit, flush: Boolean = false, content: @Compos
         Box(Modifier.weight(1f)) { content() }
         SpringIconButton(dismiss) {
             Icon(
-                Icons.Outlined.Close,
+                Glyph.Close,
                 "Dismiss",
                 Modifier.size(20.dp),
                 MaterialTheme.colorScheme.onSurfaceVariant,
@@ -183,13 +179,13 @@ private class AlertKind(val id: String, val title: String, val icon: ImageVector
 
 private val alertKinds =
     listOf(
-        AlertKind("voice_calls", "Incoming calls", Icons.Outlined.Phone),
-        AlertKind("missed_calls", "Missed calls", Icons.AutoMirrored.Outlined.PhoneMissed),
-        AlertKind("silenced_calls", "Silenced calls", Icons.Outlined.PhoneDisabled),
-        AlertKind("messages", "Messages", Icons.Outlined.ChatBubbleOutline),
-        AlertKind("codes", "Login codes", Icons.Outlined.Password),
-        AlertKind("reminders", "Reminders", Icons.Outlined.Notifications),
-        AlertKind("scheduled", "Scheduled texts", Icons.Outlined.Schedule),
+        AlertKind("voice_calls", "Incoming calls", Glyph.Phone),
+        AlertKind("missed_calls", "Missed calls", Glyph.Missed),
+        AlertKind("silenced_calls", "Silenced calls", Glyph.PhoneOff),
+        AlertKind("messages", "Messages", Glyph.Message),
+        AlertKind("codes", "Login codes", Glyph.Key),
+        AlertKind("reminders", "Reminders", Glyph.Bell),
+        AlertKind("scheduled", "Scheduled texts", Glyph.Clock),
     )
 
 /** Android owns these choices, so Chirl shows the real state and opens the right page. */
@@ -237,7 +233,7 @@ internal fun AlertsScreen() {
         }
         Group {
             MenuRow(
-                Icons.Outlined.Lock,
+                Glyph.Lock,
                 "Lock screen",
                 "Codes, notes and message text stay hidden there until you unlock.",
             ) {

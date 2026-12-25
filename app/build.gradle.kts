@@ -42,6 +42,10 @@ android {
             buildConfigField("boolean", "CALL_RECORDING", "false")
             signingConfig = signingConfigs.findByName("upload")
         }
+        // The screen gallery uses made-up people, so it is a separate app with its own storage:
+        // ./gradlew -Pgallery :app:assembleDebug :app:assembleDebugAndroidTest
+        if (providers.gradleProperty("gallery").isPresent)
+            getByName("debug") { applicationIdSuffix = ".gallery" }
         // Optimised like a release but signed with the debug key, so it installs over a debug
         // build and keeps its data. Use this to judge speed and motion. Not for distribution.
         create("preview") {
@@ -73,7 +77,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     debugImplementation("androidx.compose.ui:ui-tooling")

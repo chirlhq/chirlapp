@@ -44,10 +44,17 @@ internal fun chooseLine(general: String, person: String, available: List<String>
 val PhoneAccountHandle.key: String
     get() = componentName.flattenToShortString() + "/" + id
 
+/** Newer Android tells only the phone app about a SIM. Anyone else gets no details instead of a crash. */
+private fun account(context: Context, line: PhoneAccountHandle): PhoneAccount? =
+    try {
+        context.getSystemService(TelecomManager::class.java).getPhoneAccount(line)
+    } catch (_: SecurityException) {
+        null
+    }
+
 /** Some phones only say "SIM1", and the carrier is easier to recognise. A name someone typed is kept. */
 fun lineLabel(context: Context, line: PhoneAccountHandle): String {
-    val label =
-        context.getSystemService(TelecomManager::class.java).getPhoneAccount(line)?.label?.toString()
+    val label = account(context, line)?.label?.toString()
     return if (plain(label)) carrier(context, line) ?: label?.ifBlank { null } ?: "SIM" else label!!
 }
 
@@ -93,9 +100,8 @@ internal fun callLines(context: Context): List<CallLine> {
 
 /** Whether a SIM can make video calls over the mobile network. Most carriers do not offer it. */
 fun videoLines(context: Context): List<PhoneAccountHandle> {
-    val manager = context.getSystemService(TelecomManager::class.java)
     return accounts(context).filter {
-        manager.getPhoneAccount(it)?.hasCapabilities(PhoneAccount.CAPABILITY_VIDEO_CALLING) == true
+        account(context, it)?.hasCapabilities(PhoneAccount.CAPABILITY_VIDEO_CALLING) == true
     }
 }
 
@@ -119,6 +125,9 @@ object CallSettings {
         }
     }
 
+    /** Counts changes made outside the open app, such as from a Quick Settings tile. */
+    val outside = kotlinx.coroutines.flow.MutableStateFlow(0)
+
     fun of(context: Context): Preferences =
         try {
             read(context)
@@ -126,6 +135,9 @@ object CallSettings {
             // Locked storage must not stop a call.
             Preferences()
         }
+
+    /** Null while the settings cannot be read, for a rule that must not guess. */
+    fun orNull(context: Context): Preferences? = runCatching { read(context) }.getOrNull()
 
     /** Whether the chat at [key] is muted. Without the settings, the hashed copy answers. */
     fun muted(context: Context, key: String): Boolean =

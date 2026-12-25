@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,23 +21,46 @@ import app.chirl.reminders.editReminder
 import app.chirl.smart.Found
 import app.chirl.smart.Library
 import app.chirl.smart.find
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.vector.ImageVector
+import app.chirl.smart.heard
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private val ideas =
-    listOf(
-        "UPI payments today",
-        "Missed calls",
-        "Unread messages",
-        "Calls yesterday",
-        "Payments this month",
-        "Photos",
+/** Questions about people this person really texts and talks to. */
+private fun ideas(state: AppState): List<Pair<ImageVector, String>> {
+    fun first(id: String?) = id?.let(state.directory::person)?.name?.substringBefore(' ')
+    val texts = first(state.conversations.firstOrNull { it.latest.personId.isNotEmpty() }?.latest?.personId)
+    val calls = first(state.events.filter { it.personId.isNotEmpty() }.maxByOrNull { talkSeconds(it.label) ?: 0 }?.personId)
+    return listOfNotNull(
+        Glyph.Wallet to "UPI payments today",
+        texts?.let { Glyph.Image to "texts from $it with photos" } ?: (Glyph.Missed to "missed calls this week"),
+        Glyph.Note to "notes about birthdays",
+        calls?.let { Glyph.Phone to "long calls with $it" } ?: (Glyph.Receipt to "bills this month"),
     )
+}
+
+/** Questions that Chirl understands. Tapping one asks it. */
+@Composable
+private fun Ideas(state: AppState, ask: (String) -> Unit) {
+    val ideas = remember(state.conversations, state.events) { ideas(state) }
+    Column {
+        SectionHead("Try asking")
+        Group { ideas.forEach { (icon, words) -> MenuRow(icon, words, "") { ask(words) } } }
+    }
+}
 
 @Composable
-internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
+internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, retry: () -> Unit, back: () -> Unit) {
     var query by rememberSaveable { mutableStateOf(start) }
     val context = LocalContext.current
     val library =
@@ -71,16 +92,22 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
         focused = true
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        SearchField(query, { query = it }, "Search people, calls, messages", Modifier.fillMaxWidth().focusRequester(focus))
+        SearchField(
+            query,
+            { query = it },
+            "Search or ask",
+            Modifier.padding(top = 6.dp).fillMaxWidth().focusRequester(focus),
+            back,
+        )
         if (query.isBlank()) {
-            FlowRow(
-                Modifier.padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ideas.forEach { SuggestionChip({ query = it }, { Text(it) }, shape = CircleShape) }
-            }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp)) { Ideas(state) { query = it } }
             return@Column
         }
+        val heard =
+            remember(query) {
+                val now = System.currentTimeMillis()
+                app.chirl.smart.readQuery(query, now, ZoneId.systemDefault()).heard(now, ZoneId.systemDefault())
+            }
         val result = found?.second
         LazyColumn(
             Modifier.weight(1f),
@@ -88,7 +115,8 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             when {
-                result == null -> item { Loading() }
+                result == null || result.empty && (state.people == Content.Loading || state.calls == Content.Loading || state.messages == Content.Loading) ->
+                    item { Loading() }
                 state.people == Content.Retry || state.messages == Content.Retry || state.calls == Content.Retry ->
                     item { Failed("Couldn’t search everything", retry) }
                 result.empty && found?.first == query ->
@@ -103,41 +131,43 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
                     }
             }
             if (result == null) return@LazyColumn
+            if (heard != null && !result.empty) item(key = "heard") { Understood(heard) }
             if (result.people.isNotEmpty()) {
-                item { SmallTitle("People") }
-                items(result.people, key = { "p-" + it.id }) { person ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {
-                            PersonLine(person, person.preferred(state.prefs)) {
-                                go(Screen(Page.Timeline, person.id))
-                            }
-                        }
-                        RowCall("Call " + person.name) {
-                            placeVoiceCall(context, person.preferred(state.prefs))
+                item { SectionHead("People") }
+                items(result.people.size, key = { "p-" + result.people[it].id }) { i ->
+                    val person = result.people[i]
+                    ListRow(i, result.people.size) {
+                        ChirlRow(
+                            AnnotatedString(person.name),
+                            detail = AnnotatedString(app.chirl.phone.displayNumber(person.preferred(state.prefs))),
+                            lead = { Face(person) },
+                            trail = { RowCall("Call " + person.name) { placeVoiceCall(context, person.preferred(state.prefs)) } },
+                        ) {
+                            go(Screen(Page.Timeline, person.id))
                         }
                     }
                 }
             }
             if (result.payments.isNotEmpty()) {
-                item { SmallTitle("Payments") }
-                items(result.payments, key = { "m-" + it.id }) { Group { PaymentRow(it, go) } }
+                item { SectionHead("Payments") }
+                items(result.payments.size, key = { "m-" + result.payments[it].id }) { ListRow(it, result.payments.size) { PaymentRow(result.payments[it], go) } }
             }
             if (result.reminders.isNotEmpty()) {
-                item { SmallTitle("Reminders") }
+                item { SectionHead("Reminders") }
                 items(result.reminders, key = { "r-" + it.id }) { reminder ->
                     Group {
-                        MenuRow(Icons.Outlined.Notifications, reminder.text, dueLabel(context, reminder)) {
+                        MenuRow(Glyph.Bell, reminder.text, dueLabel(context, reminder)) {
                             go(editReminder(reminder))
                         }
                     }
                 }
             }
             if (result.notes.isNotEmpty()) {
-                item { SmallTitle("Private notes") }
+                item { SectionHead("Private notes") }
                 items(result.notes, key = { "n-" + it.id }) { note ->
                     Group {
                         MenuRow(
-                            Icons.Outlined.EditNote,
+                            Glyph.Note,
                             note.text.take(120),
                             state.directory.person(note.personId)?.name.orEmpty(),
                         ) {
@@ -147,28 +177,63 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
                 }
             }
             if (result.events.isNotEmpty()) {
-                item { SmallTitle("Calls and messages") }
-                items(result.events, key = { "e-" + it.id }) { event ->
-                    SearchEvent(event, state, go)
-                }
+                if (heard == null || result.people.isNotEmpty() || result.payments.isNotEmpty()) item { SectionHead("Calls and messages") }
+                items(result.events.size, key = { "e-" + result.events[it].id }) { ListRow(it, result.events.size) { SearchEvent(result.events[it], state, go) } }
             }
+            // After a question, a few more it understands.
+            if (heard != null || result.empty) item(key = "ideas") { Ideas(state) { query = it } }
         }
+    }
+}
+
+/** "Showing missed calls since Monday", so a wrong guess is easy to see. */
+@Composable
+private fun Understood(heard: app.chirl.smart.Heard) {
+    Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Bird(Modifier.size(28.dp), Pose.Attentive)
+        val strong = SpanStyle(fontWeight = FontWeight.Bold)
+        Text(
+            buildAnnotatedString {
+                append("Showing ")
+                withStyle(strong) { append(heard.what) }
+                heard.days?.let {
+                    append(" ")
+                    // "since" is a joining word. What follows is what was understood.
+                    val at = it.lastIndexOf("since ").let { i -> if (i == 0) 6 else 0 }
+                    append(it.take(at))
+                    withStyle(strong) { append(it.drop(at)) }
+                }
+            },
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Normal, lineHeight = 21.sp),
+        )
     }
 }
 
 /** Opens a text in its conversation and a call in its timeline, so the source is one tap away. */
 @Composable
 private fun SearchEvent(event: Interaction, state: AppState, go: (Screen) -> Unit) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
     val person = state.directory.person(event.personId)
-    val label = event.number.ifBlank { "Private caller" }
-    val day = dayOf(event.timestamp)
-    PersonLine(
-        person ?: Person("unknown", label, event.number, hue = 3),
-        event.summary,
-        if (day == java.time.LocalDate.now()) event.time else localTime(event.timestamp, "d MMM"),
+    val call = event.id.startsWith("call-")
+    ChirlRow(
+        AnnotatedString(person?.name ?: event.number.ifBlank { "Private caller" }),
+        detail =
+            if (call)
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = if (event.missed) colors.error else colors.onSurfaceVariant)) { append(if (event.missed) "Missed" else callWords(event.label)) }
+                    append(" · " + lastDay(dayOf(event.timestamp)) + " " + event.time)
+                }
+            else AnnotatedString(eventWords(event)),
+        mark = if (call) callIcon(event) else null,
+        markTint = if (event.missed) colors.error else colors.onSurfaceVariant,
+        lead = { Face(person, number = event.number) },
+        trail = {
+            if (call && event.number.isNotBlank()) RowCall("Call " + (person?.name ?: event.number)) { placeVoiceCall(context, event.number) }
+            else When(rowTime(event.timestamp))
+        },
     ) {
-        if (event.number.isNotBlank() && !event.id.startsWith("call-"))
-            go(Screen(Page.Chat, event.number))
+        if (event.number.isNotBlank() && !call) go(Screen(Page.Chat, event.number, event.id))
         else if (event.number.isNotBlank() || person != null) go(event.destination())
     }
 }

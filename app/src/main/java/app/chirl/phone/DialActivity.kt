@@ -1,5 +1,6 @@
 package app.chirl.phone
 
+import app.chirl.Glyph
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -10,8 +11,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.SimCard
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -29,17 +28,23 @@ class DialActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Chirl draws its own colour under the system buttons.
+        window.isNavigationBarContrastEnforced = false
         val number = intent.data?.schemeSpecificPart.orEmpty()
         val video = intent.getBooleanExtra(VIDEO, false)
         if (!intent.getBooleanExtra(CHOOSE, false)) {
-            if (savedInstanceState == null) placeVoiceCall(this, number, video = video)
+            if (savedInstanceState == null) {
+                // Calling back answers the missed call, so its alert goes.
+                if (intent.getBooleanExtra(MISSED, false)) answered(this, number)
+                placeVoiceCall(this, number, video = video)
+            }
             finish()
             return
         }
         val gone = intent.getBooleanExtra(GONE, false)
         val prefs = CallSettings.of(this)
         setContent {
-            ConnectTheme(prefs.theme, prefs.reducedMotion, prefs.haptics) {
+            ConnectTheme(prefs.theme, prefs.reducedMotion, prefs.haptics, prefs.wallpaper, prefs.black) {
                 ModalBottomSheet({ finish() }) {
                     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
                         Text(
@@ -57,7 +62,7 @@ class DialActivity : ComponentActivity() {
                             remember { if (video) videoLines(this@DialActivity) else accounts(this@DialActivity) }
                         Group {
                             lines.forEach { line ->
-                                MenuRow(Icons.Outlined.SimCard, lineLabel(this@DialActivity, line), "") {
+                                MenuRow(Glyph.Sim, lineLabel(this@DialActivity, line), "") {
                                     placeVoiceCall(this@DialActivity, number, line, video)
                                     finish()
                                 }
@@ -73,18 +78,23 @@ class DialActivity : ComponentActivity() {
         private const val VIDEO = "video"
         private const val CHOOSE = "choose"
         private const val GONE = "gone"
+        private const val MISSED = "missed"
+
+        internal fun answered(context: Context, number: String) =
+            app.chirl.model.AppGraph.of(context).background { MissedCalls(context.applicationContext).handled(number) }
 
         private fun intent(context: Context, number: String) =
             Intent(context, DialActivity::class.java)
                 .setData(Uri.fromParts("tel", number, null))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
 
-        fun pending(context: Context, number: String): PendingIntent =
+        /** [missed] is for the alert of a missed call, which this ends. */
+        fun pending(context: Context, number: String, missed: Boolean = false): PendingIntent =
             PendingIntent.getActivity(
                 context,
-                0,
-                intent(context, number),
-                PendingIntent.FLAG_IMMUTABLE,
+                if (missed) 1 else 0,
+                intent(context, number).putExtra(MISSED, missed),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
 
         internal fun choose(context: Context, number: String, video: Boolean, gone: Boolean) =

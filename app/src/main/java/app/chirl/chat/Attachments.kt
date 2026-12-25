@@ -8,8 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -65,7 +63,7 @@ internal fun MediaTile(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Outlined.AttachFile, null)
+                Icon(Glyph.Attach, null)
                 Column {
                     Text(label)
                     Text(
@@ -163,8 +161,8 @@ private fun PickedCard(file: File, remove: () -> Unit) {
         true,
         remove,
         { Text(name, maxLines = 1) },
-        leadingIcon = { Icon(Icons.Outlined.Person, null, Modifier.size(18.dp)) },
-        trailingIcon = { Icon(Icons.Outlined.Close, "Remove contact", Modifier.size(18.dp)) },
+        leadingIcon = { Icon(Glyph.Person, null, Modifier.size(18.dp)) },
+        trailingIcon = { Icon(Glyph.Close, "Remove contact", Modifier.size(18.dp)) },
     )
 }
 
@@ -185,7 +183,7 @@ internal fun DownloadCard(
         ) {
             if (state == Download.Running)
                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-            else Icon(Icons.Outlined.Photo, null)
+            else Icon(Glyph.Image, null)
             Column {
                 Text("Photo message")
                 val size = if (message.size > 0) ", ${(message.size + 1023) / 1024} KB" else ""
@@ -236,7 +234,7 @@ internal fun PickedPhoto(file: File, remove: () -> Unit) {
         }
         SpringIconButton(remove, Modifier.align(Alignment.TopEnd)) {
             Icon(
-                Icons.Outlined.Close,
+                Glyph.Close,
                 "Remove photo",
                 Modifier.background(MaterialTheme.colorScheme.surface, CircleShape)
                     .padding(4.dp)

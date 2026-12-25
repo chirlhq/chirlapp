@@ -1,9 +1,6 @@
 package app.chirl
 
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -16,7 +13,7 @@ import androidx.compose.ui.text.style.TextOverflow
 
 /** The one search box: filled like the other boxes at the top of a tab, with an edge only while typing. */
 @Composable
-fun SearchField(query: String, change: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+fun SearchField(query: String, change: (String) -> Unit, hint: String, modifier: Modifier = Modifier, back: (() -> Unit)? = null) {
     OutlinedTextField(
         query,
         change,
@@ -30,9 +27,11 @@ fun SearchField(query: String, change: (String) -> Unit, hint: String, modifier:
                 unfocusedBorderColor = Color.Transparent,
             ),
         placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = { Icon(Icons.Outlined.Search, "Search") },
+        leadingIcon = {
+            if (back != null) SpringIconButton(back) { Icon(Glyph.Back, "Back") } else Icon(Glyph.Search, "Search")
+        },
         trailingIcon = {
-            if (query.isNotEmpty()) SpringIconButton({ change("") }) { Icon(Icons.Outlined.Close, "Clear search") }
+            if (query.isNotEmpty()) SpringIconButton({ change("") }) { Icon(Glyph.Close, "Clear search") }
         },
     )
 }

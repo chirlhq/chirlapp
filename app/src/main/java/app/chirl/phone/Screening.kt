@@ -153,6 +153,9 @@ class ScreeningService : CallScreeningService() {
         }
         scope.launch {
             val prefs = CallSettings.of(applicationContext)
+            // The last call from this number may have been silenced. This one is judged anew.
+            quiet.remove(details.handle?.schemeSpecificPart.orEmpty())
+            if (details.handlePresentation != TelecomManager.PRESENTATION_ALLOWED) quiet.remove("")
             if (!prefs.filterSpam && !prefs.silenceUnknown && !prefs.silencePrivate) {
                 respondToCall(details, ring)
                 return@launch

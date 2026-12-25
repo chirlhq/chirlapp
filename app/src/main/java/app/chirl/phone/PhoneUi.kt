@@ -2,16 +2,15 @@
 
 package app.chirl.phone
 
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.unit.sp
 import android.telecom.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.CallMade
-import androidx.compose.material.icons.automirrored.outlined.CallMissed
-import androidx.compose.material.icons.automirrored.outlined.CallReceived
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,6 +28,8 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import app.chirl.*
 import app.chirl.art.Art
 import app.chirl.art.EmptyState
@@ -43,6 +44,7 @@ internal fun LinePicker(
     change: ((Preferences) -> Preferences) -> Unit,
     numbers: List<String> = emptyList(),
     compact: Boolean = false,
+    ink: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
 ) {
     val context = LocalContext.current
     val lines = remember(state.grants) { accounts(context).map { it.key to lineLabel(context, it) } }
@@ -58,16 +60,16 @@ internal fun LinePicker(
         if (compact) {
             val label = options.find { it.first == current }?.second ?: "Choose SIM"
             FilledTonalIconButton({ expanded = true }) {
-                Icon(Icons.Outlined.SimCard, "Choose SIM, $label")
+                Icon(Glyph.Sim, "Choose SIM, $label")
             }
-        } else TextButton({ expanded = true }) {
+        } else TextButton({ expanded = true }, contentPadding = PaddingValues(0.dp), colors = ButtonDefaults.textButtonColors(contentColor = ink)) {
             Text(
                 options.find { it.first == current }?.second ?: "Choose SIM",
                 Modifier.widthIn(max = 88.dp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Icon(Icons.Outlined.KeyboardArrowDown, "Choose SIM")
+            Icon(Glyph.Down, "Choose SIM")
         }
         DropdownMenu(expanded, { expanded = false }) {
             options.forEach { (key, label) ->
@@ -83,30 +85,66 @@ internal fun LinePicker(
                         }
                         expanded = false
                     },
-                    trailingIcon = { if (key == current) Icon(Icons.Outlined.Check, "Selected") },
+                    trailingIcon = { if (key == current) Icon(Glyph.Check, "Selected") },
                 )
             }
         }
     }
 }
 
+/** The call that was minimized, folded into its clock at the top of every page. */
 @Composable
 fun OngoingCall() {
     val context = LocalContext.current
+    CallRegistry.revision
     val call = CallRegistry.current
-    // The last title stays while the bar slides away.
+    // The last words stay while the pill folds away.
     var title by remember { mutableStateOf("") }
+    var seconds by remember { mutableLongStateOf(0L) }
+    val state = call?.state
     if (call != null) title = call.title()
+    LaunchedEffect(call, state) {
+        while (call != null && state == Call.STATE_ACTIVE) {
+            seconds = ((System.currentTimeMillis() - call.details.connectTimeMillis) / 1000).coerceAtLeast(0)
+            kotlinx.coroutines.delay(1000)
+        }
+    }
     val still = LocalReducedMotion.current
     AnimatedVisibility(
         call != null,
-        enter = if (still) EnterTransition.None else expandVertically(spring(.85f, 380f)) + fadeIn(tween(120)),
-        exit = if (still) ExitTransition.None else shrinkVertically(tween(180)) + fadeOut(tween(140)),
+        enter = if (still) EnterTransition.None else expandVertically(Springs.drop()) + scaleIn(Springs.shrink(), .6f) + fadeIn(tween(120)),
+        exit = if (still) ExitTransition.None else shrinkVertically(Springs.shrink()) + fadeOut(tween(140)),
     ) {
-        SpringTonalButton({ openCall(context) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            Icon(Icons.Outlined.Phone, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Return to call with $title", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val colors = MaterialTheme.colorScheme
+        val touches = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), Alignment.Center) {
+            Surface(
+                { openCall(context) },
+                Modifier.squish(touches, .94f).semantics { contentDescription = "Return to call with $title" },
+                shape = CircleShape,
+                color = colors.primary,
+                contentColor = colors.onPrimary,
+                interactionSource = touches,
+            ) {
+                Row(
+                    Modifier.heightIn(min = 48.dp).padding(horizontal = 20.dp),
+                    Arrangement.spacedBy(10.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    Icon(Glyph.Phone, null, Modifier.size(20.dp))
+                    Text(title, Modifier.weight(1f, false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        when (state) {
+                            Call.STATE_HOLDING -> "On hold"
+                            Call.STATE_RINGING -> "Ringing"
+                            Call.STATE_ACTIVE, null -> callTime(seconds)
+                            else -> "Calling"
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp, fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
         }
     }
 }
@@ -135,7 +173,10 @@ fun CallsScreen(
         ) {
             model.seenCalls()
         }
-    LaunchedEffect(state.calls) {
+    val inSight = LocalPageActive.current
+    LaunchedEffect(state.calls, inSight) {
+        // This page also stands ready beside the others. Only looking at it makes a call seen.
+        if (!inSight) return@LaunchedEffect
         if ((state.calls as? Content.Ready)?.value?.any { it.unread } != true) return@LaunchedEffect
         val allowed =
             context.checkSelfPermission(android.Manifest.permission.WRITE_CALL_LOG) ==
@@ -147,7 +188,8 @@ fun CallsScreen(
     val typed = rememberDialled()
     LaunchedEffect(dial) {
         if (dial != null) {
-            typed.fill(dial)
+            // The button alone brings back what was typed. Only a link has a number of its own.
+            if (dial.isNotEmpty()) typed.fill(android.telephony.PhoneNumberUtils.convertKeypadLettersToDigits(dial))
             open = true
             dialled()
         }
@@ -163,7 +205,7 @@ fun CallsScreen(
     val still = LocalReducedMotion.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Roomy keys, but the list they filter keeps about a third.
-        val key = ((maxHeight * .82f - 208.dp) / 4).coerceIn(48.dp, 72.dp)
+        val key = ((maxHeight * .78f - 246.dp) / 4).coerceIn(48.dp, 74.dp)
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                 // Held above the keypad's matches, so clearing the digits finds the list where it was.
@@ -175,34 +217,52 @@ fun CallsScreen(
                             .groupBy { callDay(it.first().timestamp) }
                             .toList()
                     }
-                ListWithAction("Keypad", Icons.Outlined.Dialpad, { open = true }, show = !open) {
+                val missed =
+                    remember(state.calls) {
+                        val week = System.currentTimeMillis() - 7 * 24 * 3_600_000L
+                        (state.calls as? Content.Ready)?.value.orEmpty().count { it.missed && it.timestamp > week }
+                    }
+                if (open)
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(min = 52.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        FilledIconButton(
+                            ::close,
+                            Modifier.size(48.dp),
+                            colors =
+                                IconButtonDefaults.filledIconButtonColors(
+                                    MaterialTheme.colorScheme.surfaceContainer,
+                                    MaterialTheme.colorScheme.onSurface,
+                                ),
+                        ) {
+                            Icon(Glyph.Down, "Hide keypad")
+                        }
+                        Text(
+                            "Keypad",
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp, lineHeight = 32.sp),
+                        )
+                    }
+                ListWithAction("Keypad", Glyph.Dial, { open = true }, show = false) {
                     room ->
                     if (open && typed.number.isNotEmpty()) Matches(state, typed, { go(Screen(Page.Timeline, it.id)) }) { go(Screen(Page.NewNumber, it)) }
                     else
                         LazyColumn(Modifier.fillMaxSize(), list, contentPadding = room) {
                             // Pinned under the header, like the lanes in Messages.
-                            stickyHeader(key = "filters", contentType = "filters") {
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .background(MaterialTheme.colorScheme.background)
-                                        .horizontalScroll(rememberScrollState()),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            if (!open) stickyHeader(key = "filters", contentType = "filters") {
+                                PickRow(
+                                    Modifier.background(MaterialTheme.colorScheme.background)
+                                        .padding(vertical = 8.dp)
                                 ) {
                                     val filters =
                                         listOf("" to "All", "missed" to "Missed") +
                                             if (lines.size > 1) lines else emptyList()
                                     filters.forEach { (key, label) ->
-                                        FilterChip(
-                                            filter == key,
-                                            {
-                                                haptics.performHapticFeedback(
-                                                    HapticFeedbackType.ContextClick
-                                                )
-                                                model.places.callFilter(key)
-                                            },
-                                            { Text(label) },
-                                        )
+                                        PickChip(label, filter == key, if (key == "missed") missed else 0, "this week") {
+                                            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                            model.places.callFilter(key)
+                                        }
                                     }
                                 }
                             }
@@ -242,13 +302,15 @@ private fun LazyListScope.history(
                 item(key = "day-$day", contentType = "day") {
                     Text(
                         day,
-                        Modifier.padding(top = 8.dp, bottom = 4.dp),
+                        Modifier.padding(start = 6.dp, top = 12.dp, bottom = 12.dp),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                items(list, key = { it.first().id }, contentType = { "call" }) {
-                    Box(if (LocalReducedMotion.current) Modifier else Modifier.animateItem()) { CallRow(it, state, model, go) }
+                itemsIndexed(list, { _, it -> it.first().id }, { _, _ -> "call" }) { i, calls ->
+                    ListRow(i, list.size, if (LocalReducedMotion.current) Modifier else Modifier.animateItem()) {
+                        CallRow(calls, state, model, go)
+                    }
                 }
             }
         }
@@ -286,18 +348,7 @@ internal fun callGroups(calls: List<Interaction>): List<List<Interaction>> {
     return groups
 }
 
-private val dayFormat = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")
-
-private fun callDay(time: Long): String {
-    val zone = java.time.ZoneId.systemDefault()
-    val date = java.time.Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
-    val today = java.time.LocalDate.now(zone)
-    return when (date) {
-        today -> "Today"
-        today.minusDays(1) -> "Yesterday"
-        else -> date.format(dayFormat)
-    }
-}
+private fun callDay(time: Long): String = day(dayOf(time))
 
 @Composable
 private fun CallRow(
@@ -324,55 +375,54 @@ private fun CallRow(
     Box {
         Row(
             Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
                 .combinedClickable(
                     onLongClickLabel = "More actions",
                     onLongClick = { menu = true },
                 ) {
                     if (call.number.isNotBlank() || person != null) go(call.destination()) else menu = true
                 }
-                .padding(vertical = 6.dp),
+                .heightIn(min = 72.dp)
+                .padding(start = 14.dp, end = if (call.number.isNotBlank()) 4.dp else 14.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Face(person, number = call.number)
-            Column(Modifier.weight(1f)) {
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 CallMenu(menu, call, blocked, { menu = false }, { blocking = true }, model, go, calls)
                 Text(
-                    name +
-                        if (calls.size > 1) " (${calls.size})" else "",
+                    name + if (calls.size > 1) " (${calls.size})" else "",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.Medium,
-                    color = if (call.missed) colors.error else colors.onSurface,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp),
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
+                    Icon(callIcon(call), null, Modifier.size(17.dp), tint = tint)
+                    val talked = talkSeconds(kind)
+                    val what =
                         when {
-                            call.missed -> Icons.AutoMirrored.Outlined.CallMissed
-                            kind.startsWith("Outgoing") -> Icons.AutoMirrored.Outlined.CallMade
-                            kind.startsWith("Incoming") -> Icons.AutoMirrored.Outlined.CallReceived
-                            else -> Icons.Outlined.Block
-                        },
-                        null,
-                        Modifier.size(16.dp),
-                        tint = tint,
-                    )
+                            talked == null -> if (kind.startsWith("Outgoing")) callWords(kind) else kind.removeSuffix(" call")
+                            talked >= 60 -> "${(talked + 30) / 60} min"
+                            else -> "$talked sec"
+                        } + if (talked != null && "video" in kind) ", video" else ""
                     Text(
-                        kind.removeSuffix(" call") + call.label.substringAfter(" /", "").let {
-                            if (it.isBlank()) "" else " /" + it.replace(" 0m ", " ")
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(tint, fontWeight = if (call.missed) FontWeight.SemiBold else null)) {
+                                append(what)
+                            }
+                            append(", " + call.time)
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = tint,
+                        color = colors.onSurfaceVariant,
                     )
                 }
             }
-            Text(call.time, style = MaterialTheme.typography.bodySmall)
-            if (call.number.isNotBlank())
-                RowCall("Call back") { placeVoiceCall(context, call.number) }
+            if (call.number.isNotBlank()) {
+                Spacer(Modifier.width(6.dp))
+                RowCall("Call $name") { placeVoiceCall(context, call.number) }
+            }
         }
     }
 }
@@ -401,8 +451,8 @@ private fun CallMenu(
         )
     DropdownMenu(open, close) {
         if (call.number.isNotBlank()) {
-            Item(Icons.Outlined.ChatBubbleOutline, "Message") { go(Screen(Page.Chat, call.number)) }
-            Item(Icons.Outlined.ContentCopy, "Copy number") {
+            Item(Glyph.Message, "Message") { go(Screen(Page.Chat, call.number)) }
+            Item(Glyph.Copy, "Copy number") {
                 context
                     .getSystemService(android.content.ClipboardManager::class.java)
                     .setPrimaryClip(
@@ -410,14 +460,14 @@ private fun CallMenu(
                     )
             }
             if (call.personId.isEmpty())
-                Item(Icons.Outlined.PersonAdd, "Add contact") {
+                Item(Glyph.AddPerson, "Add contact") {
                     go(Screen(Page.NewNumber, call.number))
                 }
-            if (blocked) Item(Icons.Outlined.Block, "Unblock") { model.block(call.number, false) }
-            else Item(Icons.Outlined.Block, "Block", block)
+            if (blocked) Item(Glyph.Block, "Unblock") { model.block(call.number, false) }
+            else Item(Glyph.Block, "Block", block)
         }
         Item(
-            Icons.Outlined.Delete,
+            Glyph.Bin,
             if (calls.size == 1) "Delete call" else "Delete ${calls.size} calls",
         ) {
             model.deleteCalls(calls.map { it.id }) {

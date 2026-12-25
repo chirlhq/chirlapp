@@ -2,13 +2,13 @@ package app.chirl.widget
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import app.chirl.*
 import app.chirl.reminders.dueLabel
 import app.chirl.reminders.pendingReminders
@@ -20,26 +20,42 @@ internal fun WidgetsScreen(state: AppState, go: (Screen) -> Unit) {
     fun add(dial: Boolean) {
         manual = !Widgets.pin(context, dial)
     }
+    val colors = MaterialTheme.colorScheme
     PageColumn {
-        WidgetCard("Quick dial", "Your starred contacts, one tap to call.", { add(true) }) {
+        WidgetCard("Quick dial", "Your first three favourites, one tap to call.", { add(true) }) {
             val stars = state.contacts.filter { it.favorite(state.prefs) }.take(3)
             if (stars.isEmpty())
-                MenuRow(Icons.Outlined.StarBorder, "Star a contact first", "Open someone and tap the star") {
-                    go(Screen(Page.Contacts))
+                Group {
+                    MenuRow(Glyph.Star, "Star a contact first", "Open someone and tap the star") { go(Screen(Page.Contacts)) }
                 }
             else
-                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    stars.forEach { Face(it) }
+                Surface(Modifier.fillMaxWidth(), RoundedCornerShape(36.dp), colors.background) {
+                    Row(Modifier.padding(16.dp).silent(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        stars.forEach { Box(Modifier.weight(1f), Alignment.Center) { Face(it, 68.dp) } }
+                        repeat(3 - stars.size) { Spacer(Modifier.weight(1f)) }
+                        Surface(Modifier.weight(1f).height(68.dp), Corners.Button, colors.primary, colors.onPrimary) {
+                            Box(contentAlignment = Alignment.Center) { Icon(Glyph.Dial, null) }
+                        }
+                    }
                 }
         }
-        WidgetCard("Next reminder", "What’s due next, and a button to add one.", { add(false) }) {
+        WidgetCard("Next reminder", "What’s due next, and a button to finish it.", { add(false) }) {
             val next = state.pendingReminders.minByOrNull { it.dueAt }
-            MenuRow(
-                Icons.Outlined.Notifications,
-                next?.text ?: "No reminders",
-                next?.let { dueLabel(context, it) } ?: "Follow-ups, birthdays and bills",
+            Surface(
+                Modifier.fillMaxWidth(),
+                RoundedCornerShape(36.dp, 36.dp, 36.dp, 10.dp),
+                colors.tertiaryContainer,
+                colors.onTertiaryContainer,
             ) {
-                go(Screen(Page.Reminders))
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 18.dp).silent(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(next?.text ?: "No reminders", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+                        if (next != null) Text(dueLabel(context, next), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Surface(Modifier.size(56.dp), Corners.Field, colors.onTertiaryContainer, colors.tertiaryContainer) {
+                        Box(contentAlignment = Alignment.Center) { Icon(if (next == null) Glyph.Plus else Glyph.Check, null) }
+                    }
+                }
             }
         }
         if (manual)
@@ -61,25 +77,20 @@ private fun WidgetCard(
     add: () -> Unit,
     preview: @Composable () -> Unit,
 ) {
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-        Column(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(detail, style = MaterialTheme.typography.bodyMedium)
-            }
-            Surface(
-                Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            ) {
-                preview()
-            }
-            SpringButton(add, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("Add to Home screen")
-            }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
+            SectionHead(title)
+            Text(
+                detail,
+                Modifier.padding(start = 6.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+        // Stands on a darker ground, as a widget does on a wallpaper.
+        Surface(Modifier.fillMaxWidth(), Corners.Card, MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Box(Modifier.padding(14.dp)) { preview() }
+        }
+        BigButton("Add to Home screen", height = 56.dp, tap = add)
     }
 }

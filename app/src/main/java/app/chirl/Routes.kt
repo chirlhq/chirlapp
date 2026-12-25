@@ -10,9 +10,9 @@ enum class Page(val title: String) {
     Messages("Messages"),
     Contacts("Contacts"),
     Settings("Settings"),
-    Setup("Setup"),
+    Setup("Default apps and access"),
     Notifications("Notifications"),
-    Privacy("Privacy & backup"),
+    Privacy("Privacy and backup"),
     Appearance("Appearance"),
     AddContact("Add contact"),
     Search("Search"),
@@ -28,7 +28,7 @@ enum class Page(val title: String) {
     NewMessage("New message"),
     Note("Private note"),
     Dial("Keypad"),
-    Protection("Spam & blocking"),
+    Protection("Spam and blocking"),
     Trash("Trash"),
     Codes("Codes"),
     Calling("Call settings"),
@@ -37,9 +37,15 @@ enum class Page(val title: String) {
     Schedule("Schedule"),
     Scheduled("Scheduled texts"),
     Archived("Archived"),
+    Starred("Starred"),
+    MoveIn("Your messages"),
     Widgets("Widgets"),
-    Finance("Finance"),
-    Transaction("Transaction"),
+    Finance("Money"),
+    Accounts("Accounts"),
+    Upcoming("Coming up"),
+    Trip("Trip"),
+    Rules("Inbox rules"),
+    Transaction("Payment"),
     Alerts("Alerts"),
     Backup("Backup"),
     Restore("Restore"),
@@ -66,9 +72,13 @@ fun linkTarget(path: String): Screen? =
         "/setup" -> Screen(Page.Setup)
         "/notifications" -> Screen(Page.Notifications)
         "/reminders" -> Screen(Page.Reminders)
+        "/upcoming" -> Screen(Page.Upcoming)
         "/finance" -> Screen(Page.Finance)
+        "/starred" -> Screen(Page.Starred)
         "/scheduled" -> Screen(Page.Scheduled)
+        "/backup" -> Screen(Page.Backup)
         "/privacy" -> Screen(Page.Privacy)
         "/protection" -> Screen(Page.Protection)
-        else -> null
+        else ->
+            path.removePrefix("/chat/").takeIf { it != path && it.isNotBlank() }?.let { Screen(Page.Chat, it.take(400)) }
     }

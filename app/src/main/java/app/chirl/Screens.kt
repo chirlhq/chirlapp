@@ -8,9 +8,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.chirl.art.Art
@@ -31,7 +29,7 @@ fun BrandMark() {
     Icon(
         painterResource(R.drawable.ic_bird),
         null,
-        Modifier.padding(start = 4.dp).size(26.dp),
+        Modifier.padding(start = 4.dp).size(33.dp),
         tint = MaterialTheme.colorScheme.primary,
     )
 }
@@ -46,59 +44,38 @@ fun CenterMessage(message: String?, retry: () -> Unit) {
 }
 
 @Composable
-internal fun Panel(text: String) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(text, Modifier.padding(20.dp), style = MaterialTheme.typography.bodyLarge)
-    }
-}
+internal fun Panel(text: String) =
+    SpeakCard(shape = Corners.SmallCard, padding = PaddingValues(20.dp)) { Text(text, style = MaterialTheme.typography.bodyLarge) }
 
+/** A row that opens something. [warm] marks what is a reminder or needs the person. */
 @Composable
 internal fun MenuRow(
     icon: ImageVector,
     title: String,
     detail: String,
+    warm: Boolean = false,
+    alert: Boolean = false,
+    quiet: Boolean = false,
+    trail: (@Composable () -> Unit)? = null,
     click: (() -> Unit)? = null,
 ) {
-    Row(
-        Modifier.fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .then(if (click != null) Modifier.clickable(onClick = click) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Icon(icon, null)
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium)
-            if (detail.isNotEmpty())
-                Text(
-                    detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-        }
-        if (click != null)
-            Icon(
-                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                null,
-                Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-    }
-}
-
-@Composable
-internal fun Group(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        shape = RoundedCornerShape(24.dp),
-    ) {
-        Column(content = content)
-    }
+    val colors = MaterialTheme.colorScheme
+    ChirlRow(
+        AnnotatedString(title),
+        detail = AnnotatedString(detail),
+        lead = {
+            when {
+                alert -> Lead(icon, colors.errorContainer, colors.onErrorContainer)
+                warm -> Lead(icon, colors.tertiaryContainer, colors.onTertiaryContainer)
+                quiet -> Lead(icon, colors.surfaceContainerHigh, colors.onSurface)
+                else -> Lead(icon)
+            }
+        },
+        trail = trail ?: if (click != null) ({ Onward() }) else null,
+        lines = 3,
+        alert = alert,
+        click = click,
+    )
 }
 
 @Composable
@@ -111,45 +88,6 @@ internal fun PageColumn(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun Setup(state: AppState, request: (Access) -> Unit, finish: () -> Unit) {
-    PageColumn {
-        Panel(
-            "Use Chirl without an account. Choose what to allow now, or continue and set it up later."
-        )
-        Group {
-            Access.entries.forEach { item ->
-                val grant = state.grants[item] ?: Grant.Unavailable
-                val icon =
-                    when (item) {
-                        Access.Phone -> Icons.Outlined.Phone
-                        Access.Sms -> Icons.Outlined.ChatBubbleOutline
-                        Access.Contacts -> Icons.Outlined.PeopleOutline
-                        Access.Notifications -> Icons.Outlined.Notifications
-                    }
-                val reason =
-                    when (grant) {
-                        Grant.Ready -> "Allowed"
-                        Grant.Unavailable -> "Unavailable on this device"
-                        Grant.NeedsHandler -> "Default app support isn’t available in this build."
-                        Grant.Ask -> item.why
-                        Grant.Settings -> "Enable alerts in Android settings."
-                    }
-                MenuRow(
-                    icon,
-                    item.title,
-                    reason,
-                    if (grant == Grant.Ask || grant == Grant.Settings) {
-                        { request(item) }
-                    } else null,
-                )
-            }
-        }
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        SpringButton(finish, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Continue") }
-    }
-}
-
-@Composable
 fun ContentScreen(
     route: Screen,
     state: AppState,
@@ -158,88 +96,24 @@ fun ContentScreen(
     change: ((Preferences) -> Preferences) -> Unit,
     dismiss: (List<Interaction>) -> Unit,
     reminders: (suspend RemindersRepository.() -> Unit, (Boolean) -> Unit) -> Unit,
+    back: () -> Unit,
 ) {
     val prefs = state.prefs ?: return
     fun open(page: Page) = go(Screen(page))
     when (route.page) {
         Page.Activity -> ActivityFeed(state, go, retry, change, reminders)
-        Page.Search -> SearchScreen(route.id.orEmpty(), state, go, retry)
+        Page.Search -> SearchScreen(route.id.orEmpty(), state, go, retry, back)
         Page.Contacts -> People(state, go, retry)
-        Page.Finance -> FinanceScreen(state, go, change)
-        Page.Transaction -> TransactionScreen(route, state, go, change)
-        Page.Settings ->
-            PageColumn {
-                Group {
-                    MenuRow(Icons.Outlined.Palette, "Appearance", "Theme, motion and touch") {
-                        open(Page.Appearance)
-                    }
-                    MenuRow(
-                        androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ic_bird),
-                        "Suggestions",
-                        "What Chirl can help with",
-                    ) {
-                        open(Page.Suggestions)
-                    }
-                    MenuRow(Icons.Outlined.Smartphone, "Default apps & access", "") {
-                        open(Page.Setup)
-                    }
-                    MenuRow(Icons.Outlined.Phone, "Calls", "SIM, speed dial and voicemail") {
-                        open(Page.Calling)
-                    }
-                    MenuRow(Icons.Outlined.NotificationsActive, "Alerts", "Sound, pop-ups and lock screen") {
-                        open(Page.Alerts)
-                    }
-                    MenuRow(Icons.Outlined.Notifications, "Reminders", "Follow-ups, birthdays and bills") {
-                        open(Page.Reminders)
-                    }
-                    MenuRow(Icons.Outlined.PeopleOutline, "Contacts", "Import, export and duplicates") {
-                        open(Page.ContactTools)
-                    }
-                    MenuRow(Icons.Outlined.Shield, "Spam & blocking", "") { open(Page.Protection) }
-                    MenuRow(Icons.Outlined.Lock, "Privacy & backup", "") { open(Page.Privacy) }
-                    MenuRow(Icons.Outlined.Widgets, "Home screen widgets", "") { open(Page.Widgets) }
-                    MenuRow(Icons.Outlined.Forum, "Messaging support", "SMS, RCS and WhatsApp") {
-                        open(Page.Channels)
-                    }
-                }
-            }
-        Page.Appearance ->
-            PageColumn {
-                Group {
-                    listOf("System", "Light", "Dark").forEach { option ->
-                        ChoiceRow(option, prefs.theme == option) {
-                            change { it.copy(theme = option) }
-                        }
-                    }
-                }
-                Group {
-                    SwitchRow(
-                        Icons.Outlined.Animation,
-                        "Reduce motion",
-                        "Fewer moving parts",
-                        prefs.reducedMotion,
-                    ) { on ->
-                        change { it.copy(reducedMotion = on) }
-                    }
-                    SwitchRow(
-                        Icons.Outlined.Vibration,
-                        "Touch feedback",
-                        "A small vibration when you press or swipe",
-                        prefs.haptics,
-                    ) { on ->
-                        change { it.copy(haptics = on) }
-                    }
-                }
-                state.error?.let { Text(it) }
-            }
+        Page.Settings -> SettingsScreen(state, go)
+        Page.Appearance -> AppearanceScreen(prefs, change)
         Page.Suggestions -> SuggestionScreen(state, go, change)
         Page.Privacy ->
             PageColumn {
                 Group {
-                    MenuRow(Icons.Outlined.Lock, "Back up", "An encrypted file that you keep") {
+                    MenuRow(Glyph.Lock, "Back up", "An encrypted file that you keep") {
                         open(Page.Backup)
                     }
-                    MenuRow(Icons.Outlined.Restore, "Restore", "From a backup file") {
+                    MenuRow(Glyph.Restore, "Restore", "From a backup file") {
                         open(Page.Restore)
                     }
                 }
@@ -248,14 +122,14 @@ fun ContentScreen(
                 )
                 Group {
                     MenuRow(
-                        Icons.Outlined.Lock,
+                        Glyph.Lock,
                         "Private storage",
                         "Device-backed keys. App data is excluded from Android backup.",
                     )
                     MenuRow(
-                        Icons.Outlined.PeopleOutline,
+                        Glyph.People,
                         "Device contacts",
-                        "Read only while access is allowed. Device contacts are not copied into Chirl storage.",
+                        "Read only while access is allowed. They are not copied into Chirl.",
                     ) {
                         open(Page.Setup)
                     }
@@ -270,29 +144,17 @@ fun ContentScreen(
 @Composable
 internal fun PersonLine(
     person: Person,
-    detail: String = person.phone,
+    detail: String = app.chirl.phone.displayNumber(person.phone),
     time: String = "",
     title: String = person.name,
     click: (() -> Unit)? = null,
 ) {
-    Row(
-        Modifier.fillMaxWidth()
-            .then(if (click == null) Modifier else Modifier.clickable(onClick = click))
-            .padding(vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Face(person)
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium)
-            Text(
-                detail,
-                maxLines = if (cramped()) 2 else 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        if (time.isNotBlank()) Text(time, style = MaterialTheme.typography.bodySmall)
-    }
+    ChirlRow(
+        AnnotatedString(title),
+        detail = AnnotatedString(detail),
+        lead = { Face(person) },
+        trail = if (time.isNotBlank()) ({ When(time) }) else null,
+        lines = 1,
+        click = click,
+    )
 }

@@ -28,10 +28,16 @@ private class Region(val country: String) {
 @Volatile private var region = Region(Locale.getDefault().country)
 
 fun initRegion(context: Context) {
-    val network =
-        context.getSystemService(TelephonyManager::class.java)?.networkCountryIso.orEmpty()
-    val next = network.uppercase(Locale.ROOT)
-    if (next.isNotBlank() && next != region.country) region = Region(next)
+    val phone = context.getSystemService(TelephonyManager::class.java)
+    val saved = context.getSharedPreferences("chirl.region", Context.MODE_PRIVATE)
+    // The SIM's own country comes first. People save numbers the way they write them at home, so
+    // travelling must not change who a number belongs to. Without any signal the last one stays.
+    val seen =
+        phone?.simCountryIso.orEmpty().ifBlank { phone?.networkCountryIso.orEmpty() }.uppercase(Locale.ROOT)
+    val next = seen.ifBlank { saved.getString("country", null).orEmpty() }
+    if (next.isBlank() || next == region.country && seen.isBlank()) return
+    if (saved.getString("country", null) != next) saved.edit().putString("country", next).apply()
+    if (next != region.country) region = Region(next)
 }
 
 fun addressKey(raw: String): String {
@@ -220,6 +226,7 @@ fun AppState.withActivity(): AppState {
             },
         parcels = app.chirl.smart.parcels(texts, now, zone),
         journeys = app.chirl.smart.trips(texts, now, zone),
+        offers = app.chirl.smart.offers(texts, now, zone),
         dues = app.chirl.smart.cardDues(payments, Instant.ofEpochMilli(now).atZone(zone).toLocalDate()),
         codes = texts.filter { it.code != null },
     )
@@ -246,6 +253,7 @@ fun AppState.withLists(from: AppState) =
         lanes = from.lanes,
         parcels = from.parcels,
         journeys = from.journeys,
+        offers = from.offers,
         dues = from.dues,
         codes = from.codes,
     )
@@ -271,15 +279,12 @@ fun bindPeople(
     people: List<Person>,
 ): Content<List<Interaction>> {
     if (events !is Content.Ready) return events
-    val byAddress =
-        people
-            .flatMap { person -> person.numbers.map { addressKey(it) to person.id } }
-            .groupBy({ it.first }, { it.second })
+    val byAddress = ownersOf(people)
     return events.value
         .map { e ->
             val address = addressKey(e.number)
             e.copy(
-                personId = byAddress[address]?.distinct()?.singleOrNull().orEmpty(),
+                personId = byAddress[address]?.id.orEmpty(),
                 address = address,
             )
         }
@@ -404,6 +409,8 @@ suspend fun history(context: Context, access: Access, only: Set<Long>? = null): 
                             !calls &&
                                 type == Sms.MESSAGE_TYPE_SENT &&
                                 it.getInt(6) == Sms.STATUS_COMPLETE,
+                        undelivered =
+                            !calls && type == Sms.MESSAGE_TYPE_SENT && it.getInt(6) == Sms.STATUS_FAILED,
                         unconfirmed =
                             !calls && it.getInt(7) == app.chirl.sms.UNCONFIRMED,
                         line = if (calls) null else it.getInt(8).takeIf { id -> id >= 0 },

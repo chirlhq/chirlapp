@@ -1,5 +1,7 @@
 package app.chirl.chat
 
+import androidx.compose.ui.text.style.TextAlign
+import app.chirl.Capped
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -19,8 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
@@ -105,7 +105,7 @@ internal fun SelectionTop(count: Int, total: Int, close: () -> Unit, all: (Boole
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SpringIconButton(close) { Icon(Icons.Outlined.Close, "Stop selecting") }
+        SpringIconButton(close) { Icon(Glyph.Close, "Stop selecting") }
         Text(
             if (count == 0) "Tap to select" else "$count selected",
             Modifier.weight(1f).padding(start = 4.dp),
@@ -150,6 +150,8 @@ internal fun RowScope.SelectionAction(
         act,
         Modifier.weight(1f).heightIn(min = 48.dp),
         enabled,
+        // The usual pill would cut the corners of a wide label.
+        shape = RoundedCornerShape(16.dp),
         contentPadding = PaddingValues(2.dp),
         colors =
             ButtonDefaults.textButtonColors(
@@ -158,7 +160,15 @@ internal fun RowScope.SelectionAction(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null)
-            Text(label, maxLines = 1)
+            // Two words may take two lines, so five actions fit.
+            Capped {
+                Text(
+                    label,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
     }
 }
@@ -187,7 +197,7 @@ internal fun CheckCircle(chosen: Boolean, modifier: Modifier = Modifier) {
                 .background(colors.primary, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Outlined.Check, null, Modifier.size(16.dp), tint = colors.onPrimary)
+            Icon(Glyph.Check, null, Modifier.size(16.dp), tint = colors.onPrimary)
         }
     }
 }
@@ -348,7 +358,7 @@ private fun TrashRow(entry: TrashEntry, state: AppState, erase: () -> Unit, rest
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        SpringIconButton(restore) { Icon(Icons.Outlined.RestoreFromTrash, "Restore") }
-        SpringIconButton(erase) { Icon(Icons.Outlined.DeleteForever, "Delete forever") }
+        SpringIconButton(restore) { Icon(Glyph.Unbin, "Restore") }
+        SpringIconButton(erase) { Icon(Glyph.BinOff, "Delete forever") }
     }
 }

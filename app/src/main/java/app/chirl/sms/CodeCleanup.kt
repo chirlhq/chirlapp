@@ -1,5 +1,6 @@
 package app.chirl.sms
 
+import app.chirl.chat.starKey
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
@@ -41,6 +42,9 @@ class CodeCleanup(context: Context) {
     private fun read(): List<ArrivedCode> =
         store.read(KEY)?.let { json.decodeFromString<List<ArrivedCode>>(it) }.orEmpty()
 
+    /** How long the person lets a code stay. Null keeps codes. */
+    private fun life(): Long? = app.chirl.phone.CallSettings.of(context).codesFor.takeIf { it > 0 }?.let { it * CODE_LIFE }
+
     private fun save(list: List<ArrivedCode>) {
         store.write(KEY, json.encodeToString(list))
         arm(list)
@@ -55,10 +59,11 @@ class CodeCleanup(context: Context) {
     suspend fun run(now: Long = System.currentTimeMillis()): Int =
         withContext(Dispatchers.IO) {
             if (!isSmsApp(context)) return@withContext 0
+            val life = life() ?: return@withContext 0
             initRegion(context)
             lock.withLock {
                 val all = read()
-                val due = all.filter { now - it.date >= CODE_LIFE }
+                val due = all.filter { now - it.date >= life }
                 if (due.isEmpty()) {
                     arm(all)
                     return@withLock 0
@@ -69,12 +74,14 @@ class CodeCleanup(context: Context) {
                         Content.Empty -> emptyList()
                         else -> return@withLock 0
                     }
+                val stars = app.chirl.phone.CallSettings.orNull(context)?.stars ?: return@withLock 0
                 // Without contacts access, a text from a person cannot be told from a service.
                 val known = context.grants()[Access.Contacts] == Grant.Ready
                 val (ready, unsure) = due.partition { known || it.number.any(Char::isLetter) }
                 val going =
                     ready.filterNot { code ->
-                        people.any { p -> p.numbers.any { matchNumber(it, code.number) } }
+                        starKey(addressKey(code.number), code.date) in stars ||
+                            people.any { p -> p.numbers.any { matchNumber(it, code.number) } }
                     }
                 val moved = Trash(context).move(going.mapNotNull(::event)).moved
                 // An unsure one is tried again later. Contacts may be allowed by then.
@@ -97,7 +104,7 @@ class CodeCleanup(context: Context) {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         val now = System.currentTimeMillis()
-        val next = list.map { it.date + CODE_LIFE }.filter { it > now }.minOrNull()
+        val next = life().let { life -> if (life == null) emptyList() else list.map { it.date + life } }.filter { it > now }.minOrNull()
         // A few minutes late is fine, so Android may choose a good moment.
         if (next == null) alarms.cancel(check) else alarms.set(AlarmManager.RTC_WAKEUP, next, check)
     }

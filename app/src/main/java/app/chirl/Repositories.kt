@@ -1,5 +1,7 @@
 package app.chirl
 
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.asStateFlow
 import app.chirl.model.byLetter
 import android.content.Context
 import android.provider.ContactsContract.CommonDataKinds.Phone
@@ -34,11 +36,17 @@ data class Person(
 data class Preferences(
     val onboarded: Boolean = false,
     val theme: String = "System",
+    /** Colours from the wallpaper, on Android 12 and newer. */
+    val wallpaper: Boolean = false,
+    /** A black background in the dark theme. */
+    val black: Boolean = false,
     val reducedMotion: Boolean = false,
     /** Touch feedback. Android can also turn it off for every app. */
     val haptics: Boolean = true,
     /** No longer used: a sideways swipe now moves between tabs. Kept so old backups still read. */
     val swipes: Boolean = true,
+    /** Swipe a conversation to call or archive. Off, because a sideways swipe moves between tabs. */
+    val rowSwipes: Boolean = false,
     /** Saved as "pip", its name in older versions and backups. */
     @kotlinx.serialization.SerialName("pip") val suggestions: Boolean = true,
     /** Summaries made on this device. Off until the person turns them on. */
@@ -70,6 +78,18 @@ data class Preferences(
     val lanes: Map<String, String> = emptyMap(),
     /** Offers older than this many days move to Trash. 0 keeps them. */
     val offersFor: Int = 0,
+    /** Login and payment codes older than this many days move to Trash. 0 keeps them. */
+    val codesFor: Int = 1,
+    /** Texts from blocked numbers older than this many days move to Trash. 0 keeps them. */
+    val blockedFor: Int = 0,
+    /** The lane Messages opens on, as [app.chirl.smart.Lane] names. */
+    val firstLane: String = "Personal",
+    /** Added under every text the person sends. Empty adds nothing. */
+    val signature: String = "",
+    /** Starred texts, as [app.chirl.chat.starKey] names them. */
+    val stars: Set<String> = emptySet(),
+    /** The page that shows where the texts went has been seen. */
+    val movedIn: Boolean = false,
 )
 
 /** One picture, video or file in a photo message. */
@@ -115,6 +135,8 @@ data class Interaction(
     val delivered: Boolean = false,
     /** No send result arrived, so the message may or may not have gone. */
     val unconfirmed: Boolean = false,
+    /** It left the phone, but the network says it did not arrive. */
+    val undelivered: Boolean = false,
     val line: Int? = null,
     val thread: Long = 0,
     val media: List<Media> = emptyList(),
@@ -289,7 +311,7 @@ private class LocalData(private val context: Context) : ContactsRepository, Sett
     }
 
     override suspend fun find(number: String): Person? =
-        withContext(Dispatchers.IO) { owners(number).singleOrNull() }
+        withContext(Dispatchers.IO) { soleOwner(owners(number)) }
 
     override suspend fun known(number: String): Boolean =
         withContext(Dispatchers.IO) { owners(number).isNotEmpty() }
@@ -307,6 +329,11 @@ private class LocalData(private val context: Context) : ContactsRepository, Sett
 /** One for the app, because a note can also be saved from the call screen. */
 private val notesLock = Mutex()
 
+private val noteChanges = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+/** Counts changes to the notes, so an open screen also shows one written during a call. */
+internal val notesRevision = noteChanges.asStateFlow()
+
 private class LocalNotes(context: Context) : NotesRepository {
     private val store = PrivateStore(context)
 
@@ -316,6 +343,7 @@ private class LocalNotes(context: Context) : NotesRepository {
     private suspend fun modify(change: (List<Note>) -> List<Note>) =
         withContext(Dispatchers.IO) {
             notesLock.withLock { store.write("notes.v1", Json.encodeToString(change(read()))) }
+            noteChanges.update { it + 1 }
         }
 
     override suspend fun load() = withContext(Dispatchers.IO) { read().content() }

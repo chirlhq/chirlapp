@@ -39,7 +39,8 @@ fun laneOf(sender: String, text: String, saved: Boolean): Lane {
     if (saved) return Lane.Personal
     when (SUFFIXED.find(sender.trim())?.groupValues?.get(1)?.uppercase()) {
         "P" -> return Lane.Offers
-        "T" -> return Lane.Money
+        // A login code is an update, whoever sends it.
+        "T" -> return if (findCode(text) == null) Lane.Money else Lane.Updates
         // A bank's service line also sends alerts about money.
         "S", "G" ->
             return if (findCode(text) == null && readMoney(text, sender, 0, UTC) != null) Lane.Money

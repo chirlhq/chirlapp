@@ -16,6 +16,8 @@ import app.chirl.MainActivity
 import app.chirl.content
 import app.chirl.data.PrivateStore
 import java.time.ZoneId
+import app.chirl.emblem
+import app.chirl.localTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -70,13 +72,19 @@ class LocalReminders(context: Context) : RemindersRepository {
     override suspend fun load(): Content<List<Reminder>> =
         withContext(Dispatchers.IO) { read().sortedBy { it.dueAt }.content() }
 
-    private suspend fun modify(change: (List<Reminder>) -> List<Reminder>) =
+    private suspend fun modify(again: Boolean = false, change: (List<Reminder>) -> List<Reminder>) =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 val before = read()
                 val now = System.currentTimeMillis()
                 val zone = ZoneId.systemDefault()
-                val ready = change(before).map { it.refreshed(now, zone) }
+                val ready =
+                    change(before).map { it.refreshed(now, zone) }.map {
+                        // The clock was ahead and has been set right, so its time is still to come.
+                        if (it.pending && it.notified && it.dueAt > now + 60_000) it.copy(notified = false) else it
+                    }
+                // Alerts do not survive a restart, so the ones nobody answered come back.
+                if (again) ready.filter { it.pending && it.notified }.forEach { context.showReminder(it, quiet = true) }
                 val after =
                     ready.map { reminder ->
                         if (reminder.pending && !reminder.notified && reminder.dueAt <= now) {
@@ -125,6 +133,9 @@ class LocalReminders(context: Context) : RemindersRepository {
 
     override suspend fun reconcile() = modify { it }
 
+    /** After a restart. */
+    suspend fun restarted() = modify(again = true) { it }
+
     private companion object {
         const val KEY = "reminders.v1"
         val json = Json { ignoreUnknownKeys = true }
@@ -149,6 +160,10 @@ private fun Context.broadcast(action: String, data: Uri? = null, version: Int = 
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+/** Marks a reminder done from outside Chirl, such as the home screen. */
+internal fun Context.doneIntent(reminder: Reminder): PendingIntent =
+    broadcast(DONE, Uri.fromParts("reminder", reminder.id, null), reminder.version)
+
 private fun Context.armReminders(next: Long?) {
     val alarms = getSystemService(AlarmManager::class.java)
     val exact = broadcast(ALARM_EXACT)
@@ -166,7 +181,7 @@ private fun Context.armReminders(next: Long?) {
     }
 }
 
-private fun Context.showReminder(reminder: Reminder) {
+private fun Context.showReminder(reminder: Reminder, quiet: Boolean = false) {
     val manager = getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
     manager.createNotificationChannel(
@@ -194,8 +209,8 @@ private fun Context.showReminder(reminder: Reminder) {
         NOTIFICATION,
         builder()
             .setContentTitle(reminder.text)
-            .setContentText(reminder.kind.label)
-            .setStyle(Notification.BigTextStyle().bigText(reminder.kind.label))
+            .setContentText("Reminder, " + localTime(reminder.dueAt))
+            .setLargeIcon(emblem(this, app.chirl.R.drawable.ic_stat_bell, warm = true))
             // Android can drop alerts with an old timestamp, such as after weeks switched off.
             .setWhen(maxOf(reminder.dueAt, System.currentTimeMillis() - 24 * HOUR))
             .setShowWhen(true)
@@ -208,8 +223,15 @@ private fun Context.showReminder(reminder: Reminder) {
                 if (reminder.kind == ReminderKind.Note) Notification.VISIBILITY_SECRET
                 else Notification.VISIBILITY_PRIVATE
             )
-            .addAction(action("Done", DONE))
+            .apply {
+                // The reminder is about a call, so the call is the first thing it offers.
+                if (reminder.number.isNotBlank())
+                    addAction(
+                        Notification.Action.Builder(null, "Call", app.chirl.phone.DialActivity.pending(this@showReminder, reminder.number)).build()
+                    )
+            }
             .addAction(action("In 1 hour", SNOOZE))
+            .addAction(action("Done", DONE))
             .build(),
     )
 }
@@ -243,6 +265,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 when (action) {
                     DONE -> reminders.complete(id, version)
                     SNOOZE -> reminders.snooze(id, System.currentTimeMillis() + HOUR, version)
+                    Intent.ACTION_BOOT_COMPLETED -> reminders.restarted()
                     else -> reminders.reconcile()
                 }
             } catch (_: Exception) {

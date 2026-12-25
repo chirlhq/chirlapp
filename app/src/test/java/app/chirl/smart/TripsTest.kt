@@ -32,6 +32,14 @@ class TripsTest {
         assertNull(trip("Reached the station, where are you?", "+919876500012"))
     }
 
+    @Test
+    fun readsPlacesWrittenInCapitals() {
+        val train = trip("PNR 4512345678. Train 12127 PUNE-MUMBAI, 26 Dec, 07:15. Coach C2, berth 41")!!
+        assertEquals("Pune", train.from)
+        assertEquals("Mumbai", train.to)
+        assertNull(trip("PNR 4512345678. Train 12127. COACH-SLEEPER")!!.from)
+    }
+
     // 20 Dec 2026, 10:00 in India.
     private val india = ZoneId.of("Asia/Kolkata")
     private val sent = LocalDate.of(2026, 12, 20).atTime(10, 0).atZone(india).toInstant().toEpochMilli()

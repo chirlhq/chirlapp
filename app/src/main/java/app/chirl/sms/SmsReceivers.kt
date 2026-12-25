@@ -18,7 +18,9 @@ import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import app.chirl.MainActivity
 import app.chirl.addressKey
+import app.chirl.alertPerson
 import app.chirl.deviceRepositories
+import app.chirl.faceIcon
 import app.chirl.initRegion
 import app.chirl.smart.Code
 import app.chirl.smart.findCode
@@ -165,9 +167,13 @@ class SmsActionReceiver : BroadcastReceiver() {
         val gateway = SmsGateway(context)
         background {
             if (intent.action == REPLY) {
-                val choice = smsLine(context, line.takeIf { it >= 0 })
+                initRegion(context)
+                val prefs = app.chirl.phone.CallSettings.of(context)
+                // The SIM chosen for this chat comes first, then the one that got the text.
+                val choice = smsLine(context, prefs.lines[addressKey(number)] ?: line.takeIf { it >= 0 })
                 // Without its line the reply is saved as failed, so the text is not lost.
-                if (!gateway.send(number, text.orEmpty(), (choice as? LineChoice.Ready)?.id))
+                val words = app.chirl.chat.signed(text.orEmpty(), prefs.signature)
+                if (!gateway.send(number, words, (choice as? LineChoice.Ready)?.id))
                     return@background
             }
             val (photos, texts) = shown(context, thread).partition { it.photo }
@@ -184,13 +190,15 @@ class RespondService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val request =
-            intent?.data?.schemeSpecificPart?.let {
+            intent?.data?.encodedSchemeSpecificPart?.let {
                 composeRequest(it, intent.getStringExtra(Intent.EXTRA_TEXT))
             }
         scope.launch {
             try {
                 if (request != null) {
-                    val line = smsLine(this@RespondService, null) as? LineChoice.Ready
+                    initRegion(this@RespondService)
+                    val chosen = app.chirl.phone.CallSettings.of(this@RespondService).lines[addressKey(request.number)]
+                    val line = smsLine(this@RespondService, chosen) as? LineChoice.Ready
                     SmsGateway(this@RespondService).send(request.number, request.body, line?.id)
                 }
             } catch (_: Exception) {
@@ -302,6 +310,56 @@ fun hideMessages(context: Context, thread: Long) {
     hideCode(context, thread)
 }
 
+internal fun hideUnsent(context: Context, thread: Long) =
+    context.getSystemService(NotificationManager::class.java).cancel("unsent-$thread", NOTIFICATION)
+
+/** Opens one chat, also one with several people. */
+private fun chatIntent(context: Context, chat: String): PendingIntent =
+    PendingIntent.getActivity(
+        context,
+        0,
+        Intent(
+                Intent.ACTION_VIEW,
+                Uri.Builder().scheme("chirl").authority("open").appendPath("chat").appendPath(chat).build(),
+            )
+            .setClass(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+
+/**
+ * Says that a text did not go out. A scheduled one, or a reply from an alert, has no screen that
+ * could show it. [unsure] when Android never said what happened. The words stay out of the alert.
+ */
+internal suspend fun showUnsent(context: Context, thread: Long, chat: String, unsure: Boolean) {
+    initRegion(context)
+    if (OpenChat.address == addressKey(chat)) return
+    val manager = alerts(context)
+    if (!manager.areNotificationsEnabled()) return
+    val name =
+        if (groupMembers(chat) != null) "your group"
+        else
+            try {
+                deviceRepositories(context).contacts.find(chat)?.name
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: chat
+    fun note() = builder(context).setCategory(Notification.CATEGORY_ERROR)
+    manager.notify(
+        "unsent-$thread",
+        NOTIFICATION,
+        note()
+            .setContentTitle(if (unsure) "Your text to $name may not have gone" else "Your text to $name didn’t go")
+            .setContentText(if (unsure) "Open the chat to check it." else "Open the chat to send it again.")
+            .setContentIntent(chatIntent(context, chat))
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(note().setContentTitle("A text needs you").build())
+            .build(),
+    )
+}
+
 private fun hideAlert(context: Context, thread: Long) =
     context.getSystemService(NotificationManager::class.java).cancel("sms-$thread", NOTIFICATION)
 
@@ -312,27 +370,29 @@ private suspend fun showMessage(
 ) {
     val manager = alerts(context)
     if (!manager.areNotificationsEnabled()) return
-    val name =
+    val person =
         try {
-            deviceRepositories(context).contacts.find(message.number)?.name
+            deviceRepositories(context).contacts.find(message.number)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             // An alert with only the number is better than none.
             null
-        } ?: message.number
+        }
+    val name = person?.name ?: message.number
     if (code != null) {
         showCode(context, message, code, name)
         return
     }
     val quiet = offer(context, message, saved = name != message.number)
-    val sender = android.app.Person.Builder().setName(name).build()
+    val sender = alertPerson(context, name, person)
     val style =
         Notification.MessagingStyle(android.app.Person.Builder().setName("You").build())
     val waiting = shown(context, message.thread).takeLast(8)
     waiting.forEach { style.addMessage(it.body, it.date, sender) }
     if (!message.saved) style.addMessage(message.body, System.currentTimeMillis(), sender)
-    val target = Uri.fromParts("smsto", message.number, null)
+    // The chat, not the sender: one person can write to you alone and in a group.
+    val target = Uri.fromParts("sms-thread", "${message.thread}/${message.number}", null)
     val extras =
         Bundle().apply {
             putString("number", message.number)
@@ -349,30 +409,14 @@ private suspend fun showMessage(
                 .putExtras(extras),
             flags or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-    val open =
-        PendingIntent.getActivity(
-            context,
-            0,
-            (if (message.group) Intent(Intent.ACTION_VIEW, Uri.parse("chirl://open/messages"))
-                else Intent(Intent.ACTION_SENDTO, target))
-                .setClass(context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
+    val open = chatIntent(context, conversation(context, message))
     val note =
         builder(context, if (quiet) OFFERS else CHANNEL)
             .setStyle(style)
+            .setLargeIcon(faceIcon(context, person))
             .setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(builder(context).setContentTitle("New message").build())
-            .addAction(
-                Notification.Action.Builder(
-                        null,
-                        "Mark read",
-                        broadcast(READ, PendingIntent.FLAG_IMMUTABLE),
-                    )
-                    .build()
-            )
     if (!message.group && canReply(message.number)) {
         // Android writes the typed reply into this intent.
         val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
@@ -382,5 +426,8 @@ private suspend fun showMessage(
                 .build()
         )
     }
+    note.addAction(
+        Notification.Action.Builder(null, "Mark read", broadcast(READ, PendingIntent.FLAG_IMMUTABLE)).build()
+    )
     manager.notify("sms-" + message.thread, NOTIFICATION, note.build())
 }

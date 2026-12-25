@@ -35,6 +35,8 @@ data class AppState(
     val parcels: List<app.chirl.smart.Parcel> = emptyList(),
     val journeys: List<app.chirl.smart.Journey> = emptyList(),
     val dues: List<app.chirl.smart.Payment> = emptyList(),
+    /** Coupons that still work, read from sales texts. Built by [withActivity]. */
+    val offers: List<app.chirl.smart.Offer> = emptyList(),
     /** Texts with a login or payment code, newest first. Built by [withActivity]. */
     val codes: List<Interaction> = emptyList(),
     val planned: Content<List<app.chirl.sms.Planned>> = Content.Loading,

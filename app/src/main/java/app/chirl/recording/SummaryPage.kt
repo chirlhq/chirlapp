@@ -5,8 +5,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -209,11 +207,11 @@ private fun Ready(
                 Text("Set reminder" + (plans[0].at?.let { " for " + momentLabel(context, it) } ?: ""))
             }
         else if (plans.isNotEmpty()) {
-            SmallTitle("Plans")
+            app.chirl.SectionHead("Plans")
             Group {
                 plans.forEach { plan ->
                     MenuRow(
-                        Icons.Outlined.NotificationAdd,
+                        Glyph.AddBell,
                         plan.text,
                         plan.at?.let { momentLabel(context, it) } ?: "No time given",
                     ) {
@@ -223,10 +221,10 @@ private fun Ready(
             }
         }
         if (!heard && gist.questions.isNotEmpty()) {
-            SmallTitle("Waiting for your answer")
+            app.chirl.SectionHead("Waiting for your answer")
             Group {
                 gist.questions.forEach {
-                    MenuRow(Icons.Outlined.ChatBubbleOutline, it, "Reply") { go(Screen(Page.Chat, number)) }
+                    MenuRow(Glyph.Message, it, "Reply") { go(Screen(Page.Chat, number)) }
                 }
             }
         }

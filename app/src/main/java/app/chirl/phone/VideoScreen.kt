@@ -34,8 +34,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -201,9 +199,19 @@ internal fun VideoScreen(
         }
     val bars = !full || peek || spoken
     var place by remember(call) { mutableIntStateOf(3) }
-    LaunchedEffect(call) { camera { if (!it) link.stopCamera() } }
+    var allowed by remember { mutableStateOf(context.cameraAllowed()) }
+    val refused = "Allow the camera for Chirl in Android settings"
+    LaunchedEffect(call) {
+        camera {
+            allowed = it
+            if (!it && call.sends) {
+                link.stopCamera()
+                link.notice = refused
+            }
+        }
+    }
     val lenses by produceState(Lenses.known) { value = Lenses.load(context) }
-    LifecycleStartEffect(call, call.sends, lenses) {
+    LifecycleStartEffect(call, call.sends, lenses, allowed) {
         lenses?.let { link.useCamera(it, call.sends && context.cameraAllowed()) }
         onStopOrDispose { link.useCamera(emptyList(), false) }
     }
@@ -339,7 +347,7 @@ internal fun VideoScreen(
                         Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
                         Alignment.CenterHorizontally,
                     ) {
-                        Face(CallRegistry.people[call], 112.dp, shape = Pebble)
+                        Face(CallRegistry.people[call], 112.dp)
                         Text("Their camera is off", style = MaterialTheme.typography.titleMedium)
                     }
                 if (call.sends)
@@ -360,24 +368,27 @@ internal fun VideoScreen(
                 val muted = audio?.isMuted == true
                 val back = if (full) Modifier.background(Shade) else Modifier
                 val mute: @Composable RowScope.() -> Unit = {
-                    Control("Mute", if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, muted) {
+                    Control("Mute", if (muted) Glyph.MicOff else Glyph.Mic, muted) {
                         service?.setMuted(!muted)
                     }
                 }
                 val lens: @Composable RowScope.() -> Unit = {
                     Control(
                         if (call.sends) "Camera" else "Camera off",
-                        if (call.sends) Icons.Outlined.Videocam else Icons.Outlined.VideocamOff,
+                        if (call.sends) Glyph.Video else Glyph.VideoOff,
                         !call.sends,
                         enabled = active,
                     ) {
-                        if (call.sends) link.stopCamera() else camera { if (it) link.start() }
+                        if (call.sends) link.stopCamera() else camera {
+                            allowed = it
+                            if (it) link.start() else link.notice = refused
+                        }
                     }
                 }
                 val flip: @Composable RowScope.() -> Unit = {
                     Control(
-                        "Switch",
-                        Icons.Outlined.Cameraswitch,
+                        "Flip",
+                        Glyph.Flip,
                         false,
                         enabled = call.sends && !link.turning,
                         toggles = false,
@@ -402,7 +413,7 @@ internal fun VideoScreen(
                         )
                     }
                 }
-                val fillIcon = if (full) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen
+                val fillIcon = if (full) Glyph.Narrow else Glyph.Wide
                 val fillLabel = if (full) "Show whole picture" else "Fill the screen"
                 val fillTap = {
                     whole = !full
@@ -429,12 +440,12 @@ internal fun VideoScreen(
                             .windowInsetsPadding(safe.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
                             .padding(start = 8.dp),
                         {
-                            Control("Minimize", Icons.Outlined.KeyboardArrowDown, false, toggles = false, tap = minimize)
+                            Control("Minimize", Glyph.Down, false, toggles = false, tap = minimize)
                         },
                         mute,
                         lens,
                         {
-                            Control("Voice only", Icons.Outlined.Phone, false, active, false) { link.voiceOnly() }
+                            Control("Voice only", Glyph.Phone, false, active, false) { link.voiceOnly() }
                         },
                     )
                     Rail(
@@ -467,6 +478,10 @@ internal fun VideoScreen(
                     ) {
                         names(Modifier)
                         Notice(link, VideoTone.soft)
+                        Night {
+                            VideoRequest(link)
+                            CallRegistry.other?.let { OtherCall(it) }
+                        }
                     }
                 } else {
                     Row(
@@ -479,7 +494,7 @@ internal fun VideoScreen(
                         Arrangement.spacedBy(12.dp),
                         Alignment.CenterVertically,
                     ) {
-                        TopButton(Icons.Outlined.KeyboardArrowDown, "Minimize", tap = minimize)
+                        TopButton(Glyph.Down, "Minimize", tap = minimize)
                         names(Modifier.weight(1f))
                         TopButton(fillIcon, fillLabel, canFill, fillTap)
                     }
@@ -494,9 +509,13 @@ internal fun VideoScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Notice(link, VideoTone.soft)
+                        Night {
+                            VideoRequest(link)
+                            CallRegistry.other?.let { OtherCall(it) }
+                        }
                         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
                             WideAction(
-                                Icons.Outlined.Phone,
+                                Glyph.Phone,
                                 "Voice only",
                                 VideoTone.button,
                                 VideoTone.text,
@@ -508,7 +527,7 @@ internal fun VideoScreen(
                                 link.voiceOnly()
                             }
                             WideAction(
-                                Icons.Outlined.ChatBubbleOutline,
+                                Glyph.Message,
                                 "Message",
                                 VideoTone.button,
                                 VideoTone.text,
@@ -534,6 +553,22 @@ internal fun VideoScreen(
     }
 }
 
+/** Cards from the ordinary call page in the colours of this one, which is dark in both themes. */
+@Composable
+private fun Night(content: @Composable () -> Unit) =
+    MaterialTheme(
+        MaterialTheme.colorScheme.copy(
+            surfaceContainer = VideoTone.button,
+            onSurface = VideoTone.text,
+            onSurfaceVariant = VideoTone.soft,
+            primary = VideoTone.strong,
+            onPrimary = VideoTone.onStrong,
+            secondaryContainer = VideoTone.strong,
+            onSecondaryContainer = VideoTone.onStrong,
+        ),
+        content = content,
+    )
+
 @Composable
 private fun Hang(call: Call, size: Dp) {
     val touches = remember { MutableInteractionSource() }
@@ -543,6 +578,6 @@ private fun Hang(call: Call, size: Dp) {
         colors = IconButtonDefaults.filledIconButtonColors(Color(0xffd5363c), Color.White),
         interactionSource = touches,
     ) {
-        Icon(Icons.Outlined.CallEnd, "End call", Modifier.size(size * .46f))
+        Icon(Glyph.HangUp, "End call", Modifier.size(size * .46f))
     }
 }

@@ -1,5 +1,21 @@
 package app.chirl
 
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateFloatAsState
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -9,9 +25,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,7 +41,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.*
 import androidx.navigation.toRoute
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.clip
+import androidx.navigation.NavBackStackEntry
 import kotlinx.coroutines.flow.drop
 
 /** The four tabs are pages of one screen, so opening a tab goes back to it and turns to that page. */
@@ -39,6 +57,8 @@ private fun NavHostController.open(target: Screen, turn: (Page) -> Unit) {
         return
     }
     if (currentBackStackEntry?.toRoute<Screen>() == target) return
+    // The person is chosen, so Back from the chat goes to the list and not to choosing again.
+    if (target.page == Page.Chat && currentBackStackEntry?.toRoute<Screen>()?.page == Page.NewMessage) popBackStack()
     // A page that is already open further back is gone back to, so Chat and Timeline never pile up.
     val below = runCatching { getBackStackEntry(target) }.isSuccess
     if (below) popBackStack(target, inclusive = false) else navigate(target)
@@ -66,7 +86,8 @@ fun ConnectApp(model: ConnectModel) {
     val launch by model.places.link().collectAsStateWithLifecycle(null)
     val snackbars = remember { SnackbarHostState() }
     LaunchedEffect(model) {
-        model.notices.all.collectLatest { notice ->
+        model.notices.current.collectLatest { notice ->
+            if (notice == null) return@collectLatest
             snackbars.currentSnackbarData?.dismiss()
             val answer =
                 snackbars.showSnackbar(
@@ -74,13 +95,15 @@ fun ConnectApp(model: ConnectModel) {
                     notice.action,
                     duration = if (notice.long) SnackbarDuration.Long else SnackbarDuration.Short,
                 )
+            model.notices.seen(notice)
             if (answer == SnackbarResult.ActionPerformed) notice.act?.invoke()
         }
     }
     var onTabs by remember { mutableStateOf(true) }
     val prefs = state.prefs
     val request = accessRequester(model::refresh)
-    ConnectTheme(prefs?.theme ?: "System", prefs?.reducedMotion == true, prefs?.haptics != false) {
+    prefs?.let { LaunchedEffect(model) { model.places.firstLane(it.firstLane) } }
+    ConnectTheme(prefs?.theme ?: "System", prefs?.reducedMotion == true, prefs?.haptics != false, prefs?.wallpaper == true, prefs?.black == true) {
         val view = LocalView.current
         val light = MaterialTheme.colorScheme.background.luminance() > .5f
         SideEffect {
@@ -95,13 +118,25 @@ fun ConnectApp(model: ConnectModel) {
             when {
                 prefs == null -> CenterMessage(state.error, model::retry)
                 !prefs.onboarded -> {
+                    var arrived by rememberSaveable { mutableStateOf(false) }
+                    val texts = state.grants[Access.Sms] == Grant.Ready
                     val finish = { model.change { it.copy(onboarded = true) } }
-                    BackHandler { finish() }
-                    Scaffold { padding ->
-                        Column(Modifier.padding(padding)) {
-                            Header(Page.Setup, null) {}
-                            Setup(state, request, finish)
+                    val openMessages = {
+                        // A link that started Chirl still waits, and it goes first.
+                        if (launch == null) model.places.open(Screen(Page.Messages))
+                        model.change { it.copy(onboarded = true, movedIn = true) }
+                    }
+                    // Texts are allowed, so the next page shows where they went.
+                    val next = { if (texts) arrived = true else finish() }
+                    if (arrived) {
+                        BackHandler { arrived = false }
+                        Scaffold { padding ->
+                            Box(Modifier.padding(padding)) { MoveIn(state, model::retry, openMessages) }
                         }
+                        return@Box
+                    }
+                    Scaffold { padding ->
+                        Box(Modifier.padding(padding)) { Setup(state, request, first = true, finish = next) }
                     }
                 }
                 else -> {
@@ -129,18 +164,266 @@ fun ConnectApp(model: ConnectModel) {
                         if (!guard.ask(target)) go(target)
                     }
                     LaunchedEffect(guard) {
-                        snapshotFlow { guard.take() }.collect { it?.let(go) }
+                        snapshotFlow { guard.ready }.collect { if (it != null) guard.take()?.let(go) }
+                    }
+                    var before by rememberSaveable { mutableStateOf<Page?>(null) }
+                    LaunchedEffect(active) {
+                        val page = active?.toRoute<Screen>()?.page ?: return@LaunchedEffect
+                        // Leaving New message without choosing anyone gives up what was shared.
+                        if (before == Page.NewMessage && page != Page.NewMessage) model.dropShared()
+                        if (page == Page.Restore) model.openRestore()
+                        else if (before == Page.Restore) model.leaveRestore()
+                        before = page
                     }
                     LaunchedEffect(active) {
                         onTabs = active?.toRoute<Screen>()?.page?.let { it in tabs } ?: true
                     }
                     CompositionLocalProvider(LocalLeaveGuard provides guard) {
-                    Column(Modifier.statusBarsPadding()) {
+                    val shown = active?.toRoute<Screen>()
+                    // Room for the list and a page side by side, as on an unfolded phone.
+                    val wide = twoPanes()
+                    val band by
+                        androidx.compose.animation.animateColorAsState(
+                            if (!wide && (shown?.page == Page.Timeline || shown?.page == Page.Unknown))
+                            {
+                                val who = if (shown.page == Page.Timeline) state.directory.person(shown.id) else null
+                                if (shown.page == Page.Timeline && who == null) MaterialTheme.colorScheme.background
+                                else hueOf(who).shape
+                            }
+                            else MaterialTheme.colorScheme.background,
+                            if (prefs.reducedMotion) snap() else androidx.compose.animation.core.tween(180),
+                            label = "band",
+                        )
+                    val body: @Composable (Screen, AppState, NavBackStackEntry?, Bars) -> Unit = { route, state, entry, bars ->
+                        when (route.page) {
+                            Page.Setup ->
+                                Setup(state, request) {
+                                    nav.popBackStack()
+                                    // Turned on later, so the same page follows here.
+                                    if (state.grants[Access.Sms] == Grant.Ready && !prefs.movedIn)
+                                        go(Screen(Page.MoveIn))
+                                }
+                            Page.MoveIn ->
+                                MoveIn(state, model::retry) {
+                                    model.change { it.copy(movedIn = true) }
+                                    nav.popBackStack()
+                                    go(Screen(Page.Messages))
+                                }
+                            Page.Calls,
+                            Page.Dial ->
+                                app.chirl.phone.CallsScreen(
+                                    state,
+                                    model,
+                                    go,
+                                    dial,
+                                    { dial = null },
+                                    { bars.dialling = it },
+                                )
+                            Page.Messages,
+                            Page.NewMessage,
+                            Page.Trash,
+                            Page.Codes,
+                            Page.Archived,
+                            Page.Starred,
+                            Page.Chat ->
+                                app.chirl.chat.MessagingScreen(
+                                    route,
+                                    state,
+                                    go,
+                                    model,
+                                    back = { nav.popBackStack() },
+                                    covering = { bars.covered = it },
+                                )
+                            Page.Timeline,
+                            Page.Unknown,
+                            Page.Details ->
+                                PersonScreen(route, state, model, go) { back.onBackPressed() }
+                            Page.Calling ->
+                                app.chirl.phone.CallSettingsScreen(
+                                    state,
+                                    go,
+                                    model::change,
+                                )
+                            Page.SpeedDial ->
+                                app.chirl.phone.SpeedDialScreen(
+                                    state,
+                                    model::change,
+                                )
+                            Page.Widgets ->
+                                app.chirl.widget.WidgetsScreen(state, go)
+                            Page.Backup -> BackupScreen(model, go)
+                            Page.Restore -> RestoreScreen(model) { nav.popBackStack() }
+                            Page.Recordings ->
+                                app.chirl.recording.RecordingsScreen(
+                                    state,
+                                    go,
+                                    model::retryRecordings,
+                                )
+                            Page.Recording ->
+                                app.chirl.recording.RecordingScreen(
+                                    route,
+                                    state,
+                                    go,
+                                ) {
+                                    if (nav.currentBackStackEntry == entry)
+                                        nav.popBackStack()
+                                }
+                            Page.Summary ->
+                                app.chirl.recording.SummaryScreen(
+                                    route,
+                                    state,
+                                    model,
+                                    go,
+                                ) {
+                                    if (nav.currentBackStackEntry == entry)
+                                        nav.popBackStack()
+                                }
+                            Page.Upcoming -> UpcomingScreen(state, go)
+                            Page.Finance -> MoneyScreen(state, model, go)
+                            Page.Accounts -> AccountsScreen(state, model, go)
+                            Page.Transaction -> PaymentScreen(route, state, model, go)
+                            Page.Trip -> TripScreen(route.id.orEmpty(), state, model, go)
+                            Page.Rules -> app.chirl.chat.RulesScreen(state, model::change)
+                            Page.Scheduled ->
+                                app.chirl.chat.ScheduledList(state, go, model::retry)
+                            Page.Schedule ->
+                                app.chirl.chat.ScheduleScreen(
+                                    route,
+                                    state,
+                                    model,
+                                    go,
+                                ) {
+                                    if (nav.currentBackStackEntry == entry)
+                                        nav.popBackStack()
+                                }
+                            Page.Channels -> ChannelsScreen(state)
+                            Page.ContactTools -> ContactToolsScreen(state, model, go)
+                            Page.Import ->
+                                ImportScreen(route.id.orEmpty(), state, model) {
+                                    nav.popBackStack()
+                                    go(it)
+                                }
+                            Page.Protection ->
+                                app.chirl.phone.ProtectionScreen(
+                                    state,
+                                    model,
+                                    go,
+                                )
+                            Page.Note ->
+                                NoteScreen(route, state, model, go) {
+                                    if (nav.currentBackStackEntry == entry)
+                                        nav.popBackStack()
+                                }
+                            Page.Reminders ->
+                                app.chirl.reminders.RemindersScreen(
+                                    state,
+                                    model,
+                                    go,
+                                )
+                            Page.Reminder ->
+                                app.chirl.reminders.ReminderEditor(
+                                    route,
+                                    state,
+                                    model,
+                                    go,
+                                ) {
+                                    if (nav.currentBackStackEntry == entry)
+                                        nav.popBackStack()
+                                }
+                            Page.NewNumber,
+                            Page.EditContact,
+                            Page.AddContact -> {
+                                val original =
+                                    if (route.page == Page.EditContact) state.directory.person(route.id) else null
+                                if (route.page == Page.EditContact && original == null)
+                                    if (state.people == Content.Loading) Loading()
+                                    else CenterMessage("This contact is no longer on your phone.", model::retry)
+                                else
+                                    ContactForm(
+                                        initial = original,
+                                        prefill =
+                                            if (route.page == Page.NewNumber)
+                                                route.id.orEmpty()
+                                            else "",
+                                        onSave = { person, photo ->
+                                            model.add(person, photo) {
+                                                if (
+                                                    nav.currentBackStackEntry == entry
+                                                ) {
+                                                    nav.popBackStack()
+                                                    if (
+                                                        route.page == Page.NewNumber &&
+                                                            nav.currentBackStackEntry
+                                                                ?.toRoute<Screen>()
+                                                                ?.page == Page.Unknown
+                                                    )
+                                                        nav.popBackStack()
+                                                    if (route.page != Page.EditContact)
+                                                        go(Screen(Page.Timeline, person.id))
+                                                }
+                                            }
+                                        },
+                                        showBird = prefs.suggestions,
+                                        saving = state.saving,
+                                        saveError = state.error,
+                                        onBack = { nav.popBackStack() },
+                                    )
+                            }
+                            else ->
+                                ContentScreen(
+                                    route,
+                                    state,
+                                    go,
+                                    model::retry,
+                                    model::change,
+                                    model::dismiss,
+                                    model::changeReminders,
+                                ) {
+                                    back.onBackPressed()
+                                }
+                        }
+                    }
+                    val open: (Screen) -> Unit = { target ->
+                        // Beside the list there is one open page, so a new one takes its place.
+                        if (wide && target.page !in tabs && target.page != Page.Dial) {
+                            if (shown != target && !guard.ask(target)) {
+                                nav.popBackStack(Screen(Page.Activity), false)
+                                go(target)
+                            }
+                        } else go(target)
+                    }
+                    val trail = remember { FaceTrail() }
+                    val tabBars = remember { Bars() }
+                    val tabPages: @Composable () -> Unit = {
+                        Tabs(
+                            tab,
+                            { tab = it },
+                            badges(state),
+                            prefs.reducedMotion,
+                            bars = !tabBars.covered && !tabBars.dialling,
+                            rail = wide,
+                            go = open,
+                        ) { page ->
+                            holder.SaveableStateProvider(page.name) {
+                                val route = Screen(page)
+                                CompositionLocalProvider(LocalFaceTrail provides trail) { body(route, heldAway(state), null, tabBars) }
+                            }
+                        }
+                    }
+                    // A person's page carries its colour up behind the clock.
+                    Column(Modifier.background(band).statusBarsPadding()) {
                         app.chirl.phone.OngoingCall()
+                        Row(Modifier.weight(1f)) {
+                        if (wide) Box(Modifier.width(LIST).fillMaxHeight()) { tabPages() }
+                        CompositionLocalProvider(
+                            LocalFaceTrail provides trail,
+                            LocalPaneRoot provides (wide && nav.previousBackStackEntry?.toRoute<Screen>()?.page in tabs),
+                            LocalPanes provides wide,
+                        ) {
                         NavHost(
                             navController = nav,
                             startDestination = Screen(Page.Activity),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).padding(top = if (wide) 20.dp else 0.dp, end = if (wide) 20.dp else 0.dp),
                             enterTransition = {
                                 motion.enter()
                             },
@@ -156,193 +439,19 @@ fun ConnectApp(model: ConnectModel) {
                         ) {
                             composable<Screen> { entry ->
                                 val screen = entry.toRoute<Screen>()
-                                // Selecting messages uses the whole screen, with its own bars.
-                                var covered by remember { mutableStateOf(false) }
-                                var dialling by remember { mutableStateOf(false) }
-                                val body: @Composable (Screen, AppState) -> Unit = { route, state ->
-                                    when (route.page) {
-                                        Page.Setup -> Setup(state, request) { nav.popBackStack() }
-                                        Page.Calls,
-                                        Page.Dial ->
-                                            app.chirl.phone.CallsScreen(
-                                                state,
-                                                model,
-                                                go,
-                                                dial,
-                                                { dial = null },
-                                                { dialling = it },
-                                            )
-                                        Page.Messages,
-                                        Page.NewMessage,
-                                        Page.Trash,
-                                        Page.Codes,
-                                        Page.Archived,
-                                        Page.Chat ->
-                                            app.chirl.chat.MessagingScreen(
-                                                route,
-                                                state,
-                                                go,
-                                                model,
-                                                back = { nav.popBackStack() },
-                                                covering = { covered = it },
-                                            )
-                                        Page.Timeline,
-                                        Page.Unknown,
-                                        Page.Details ->
-                                            PersonScreen(route, state, model, go)
-                                        Page.Calling ->
-                                            app.chirl.phone.CallSettingsScreen(
-                                                state,
-                                                go,
-                                                model::change,
-                                            )
-                                        Page.SpeedDial ->
-                                            app.chirl.phone.SpeedDialScreen(
-                                                state,
-                                                model::change,
-                                            )
-                                        Page.Widgets ->
-                                            app.chirl.widget.WidgetsScreen(state, go)
-                                        Page.Backup -> BackupScreen(model) { nav.popBackStack() }
-                                        Page.Restore -> RestoreScreen(model) { nav.popBackStack() }
-                                        Page.Recordings ->
-                                            app.chirl.recording.RecordingsScreen(
-                                                state,
-                                                go,
-                                                model::retryRecordings,
-                                            )
-                                        Page.Recording ->
-                                            app.chirl.recording.RecordingScreen(
-                                                route,
-                                                state,
-                                                go,
-                                            ) {
-                                                if (nav.currentBackStackEntry == entry)
-                                                    nav.popBackStack()
-                                            }
-                                        Page.Summary ->
-                                            app.chirl.recording.SummaryScreen(
-                                                route,
-                                                state,
-                                                model,
-                                                go,
-                                            ) {
-                                                if (nav.currentBackStackEntry == entry)
-                                                    nav.popBackStack()
-                                            }
-                                        Page.Scheduled ->
-                                            app.chirl.chat.ScheduledList(state, go, model::retry)
-                                        Page.Schedule ->
-                                            app.chirl.chat.ScheduleScreen(
-                                                route,
-                                                state,
-                                                model,
-                                                go,
-                                            ) {
-                                                if (nav.currentBackStackEntry == entry)
-                                                    nav.popBackStack()
-                                            }
-                                        Page.Channels -> ChannelsScreen(state)
-                                        Page.ContactTools -> ContactToolsScreen(state, model, go)
-                                        Page.Import ->
-                                            ImportScreen(route.id.orEmpty(), state, model) {
-                                                nav.popBackStack()
-                                                go(it)
-                                            }
-                                        Page.Protection ->
-                                            app.chirl.phone.ProtectionScreen(
-                                                state,
-                                                model,
-                                                go,
-                                            )
-                                        Page.Note ->
-                                            NoteScreen(route, state, model, go) {
-                                                nav.popBackStack()
-                                            }
-                                        Page.Reminders ->
-                                            app.chirl.reminders.RemindersScreen(
-                                                state,
-                                                model,
-                                                go,
-                                            )
-                                        Page.Reminder ->
-                                            app.chirl.reminders.ReminderEditor(
-                                                route,
-                                                state,
-                                                model,
-                                                go,
-                                            ) {
-                                                if (nav.currentBackStackEntry == entry)
-                                                    nav.popBackStack()
-                                            }
-                                        Page.NewNumber,
-                                        Page.EditContact,
-                                        Page.AddContact -> {
-                                            val original =
-                                                if (route.page == Page.EditContact) state.directory.person(route.id) else null
-                                            if (route.page == Page.EditContact && original == null)
-                                                Text("Contact unavailable")
-                                            else
-                                                ContactForm(
-                                                    initial = original,
-                                                    prefill =
-                                                        if (route.page == Page.NewNumber)
-                                                            route.id.orEmpty()
-                                                        else "",
-                                                    onSave = { person, photo ->
-                                                        model.add(person, photo) {
-                                                            if (
-                                                                nav.currentBackStackEntry == entry
-                                                            ) {
-                                                                nav.popBackStack()
-                                                                if (
-                                                                    route.page == Page.NewNumber &&
-                                                                        nav.currentBackStackEntry
-                                                                            ?.toRoute<Screen>()
-                                                                            ?.page == Page.Unknown
-                                                                )
-                                                                    nav.popBackStack()
-                                                                if (route.page != Page.EditContact)
-                                                                    go(Screen(Page.Timeline, person.id))
-                                                            }
-                                                        }
-                                                    },
-                                                    showBird = prefs.suggestions,
-                                                    saving = state.saving,
-                                                    saveError = state.error,
-                                                    onBack = { nav.popBackStack() },
-                                                )
-                                        }
-                                        else ->
-                                            ContentScreen(
-                                                route,
-                                                state,
-                                                go,
-                                                model::retry,
-                                                model::change,
-                                                model::dismiss,
-                                                model::changeReminders,
-                                            )
-                                    }
+                                val bars = remember { Bars() }
+                                if (screen.page in tabs) {
+                                    if (wide) NobodyYet() else tabPages()
                                 }
-                                if (screen.page in tabs)
-                                    Tabs(
-                                        tab,
-                                        { tab = it },
-                                        badges(state),
-                                        prefs.reducedMotion,
-                                        bars = !covered && !dialling,
-                                        go = go,
-                                    ) { page ->
-                                        holder.SaveableStateProvider(page.name) { body(Screen(page), heldAway(state)) }
-                                    }
                                 else {
                                     val reveal = rememberReveal(!prefs.reducedMotion)
+                                    val head = remember { Head() }
+                                    CompositionLocalProvider(LocalHead provides head) {
                                     // Each screen owns its bars, so a whole screen moves as one.
                                     Scaffold(
                                         topBar = {
-                                            if (screen.page != Page.Chat && !covered)
-                                                Header(screen.page, { back.onBackPressed() }, go)
+                                            if (screen.page !in ownHeader && !bars.covered)
+                                                Header(screen.page, { back.onBackPressed() }, go, head)
                                         },
                                     ) { padding ->
                                         Box(
@@ -354,11 +463,14 @@ fun ConnectApp(model: ConnectModel) {
                                                     scaleY = reveal.value
                                                 }
                                         ) {
-                                            body(screen, state)
+                                            body(screen, state, entry, bars)
                                         }
+                                    }
                                     }
                                 }
                             }
+                        }
+                        }
                         }
                     }
                     }
@@ -373,7 +485,9 @@ fun ConnectApp(model: ConnectModel) {
                     .navigationBarsPadding()
                     .imePadding()
                     .padding(bottom = if (onTabs) 152.dp else 72.dp),
-            )
+            ) {
+                NoticeBar(it.visuals.message, it.visuals.actionLabel, it::performAction)
+            }
         }
     }
 }
@@ -389,24 +503,66 @@ private fun Tabs(
     badges: Map<Page, Int>,
     reduced: Boolean,
     bars: Boolean,
+    /** The tabs stand at the side, because a page is open beside this list. */
+    rail: Boolean,
     go: (Screen) -> Unit,
     page: @Composable (Page) -> Unit,
 ) {
     val pager = rememberPagerState(tabs.indexOf(tab).coerceAtLeast(0)) { tabs.size }
+    // Where the green pill is, in tabs. A tap sends it across on its own spring, also past the tabs between.
+    val place = remember { Animatable(pager.currentPage.toFloat()) }
+    // The tap that moves the pill now. Null while it follows the pages.
+    var trip by remember { mutableStateOf<Any?>(null) }
     // A tab chosen elsewhere, by the tab bar or a link, turns the pager. Only a neighbour slides
     // in. A tab further away appears at once, so no page flashes past on the way.
     LaunchedEffect(tab) {
         val wanted = tabs.indexOf(tab)
-        if (wanted >= 0 && pager.targetPage != wanted)
-            if (reduced || kotlin.math.abs(wanted - pager.currentPage) > 1) pager.scrollToPage(wanted)
-            else pager.animateScrollToPage(wanted)
+        if (wanted < 0 || pager.targetPage == wanted) return@LaunchedEffect
+        val mine = Any()
+        trip = mine
+        try {
+            if (reduced) pager.scrollToPage(wanted)
+            else coroutineScope {
+                val far = kotlin.math.abs(wanted - pager.currentPage) > 1
+                // Building a page that was not beside this one takes a moment. The pill starts after
+                // it, or that moment would swallow the slide.
+                if (far) {
+                    pager.scrollToPage(wanted)
+                    withFrameNanos {}
+                }
+                launch { place.animateTo(wanted.toFloat(), Springs.tab()) }
+                if (!far) pager.animateScrollToPage(wanted, animationSpec = Springs.tab())
+            }
+        } finally {
+            // A newer tap may have taken over already.
+            if (trip === mine) trip = null
+        }
     }
-    // A swipe that settles on another page chooses that tab. The first value is only where the
-    // pager started, and a link may have chosen another tab since.
-    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.drop(1).collect { turn(tabs[it]) } }
+    // Under a finger the pill is exactly where the pages are.
+    LaunchedEffect(pager) {
+        snapshotFlow { if (trip != null) null else pager.currentPage + pager.currentPageOffsetFraction }
+            .collect { if (it != null) place.snapTo(it) }
+    }
+    // A finger on the pages takes the pill along at once, also in the middle of a trip.
+    LaunchedEffect(pager) {
+        pager.interactionSource.interactions.collect { if (it is DragInteraction.Start) trip = null }
+    }
+    // Wherever the pages come to rest is the chosen tab, also when a finger stopped a trip and sent
+    // it back. The short wait lets a second quick tap start before the first one counts as over.
+    LaunchedEffect(pager) {
+        // Pages that never moved have nothing to say. A link may be choosing the first tab right now.
+        var moved = false
+        snapshotFlow { trip != null || pager.isScrollInProgress }.collectLatest { busy ->
+            if (busy) moved = true
+            else if (moved) {
+                withFrameNanos {}
+                turn(tabs[pager.currentPage])
+            }
+        }
+    }
     // Back from Calls, Messages or Contacts goes to Activity first, as it did before.
     BackHandler(bars && tab != Page.Activity) { turn(Page.Activity) }
-    // The icon pops as the tab bar moves to it, mid-swipe included.
+    // At the side there is no travelling pill, so the icon pops instead.
     val pop = remember { Animatable(1f) }
     var shown by remember { mutableIntStateOf(pager.targetPage) }
     LaunchedEffect(pager.targetPage) {
@@ -417,15 +573,28 @@ private fun Tabs(
         shown = pager.targetPage
     }
     val reveal = rememberReveal(!reduced)
+    Row {
+    if (rail) Rail(tabs[pager.targetPage], badges, { pop.value }, go) { turn(it) }
     Scaffold(
         bottomBar = {
-            if (bars)
-                TabBar(tabs[pager.targetPage], badges, { pop.value }) { turn(it) }
+            if (bars && !rail)
+                Box {
+                    // The list fades out just above the tabs instead of ending at an edge.
+                    val page = MaterialTheme.colorScheme.background
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to page.copy(alpha = 0f), .3f to page)))
+                    Box(Modifier.padding(top = FADE)) {
+                        TabBar(tabs[pager.targetPage], badges, { place.value }, go) { turn(it) }
+                    }
+                }
         },
     ) { padding ->
         HorizontalPager(
             pager,
-            Modifier.padding(padding).consumeWindowInsets(padding).imePadding().graphicsLayer {
+            Modifier.padding(
+                    top = padding.calculateTopPadding(),
+                    bottom = (padding.calculateBottomPadding() - if (bars && !rail) FADE else 0.dp).coerceAtLeast(0.dp),
+                )
+                .consumeWindowInsets(padding).imePadding().graphicsLayer {
                 scaleX = reveal.value
                 scaleY = reveal.value
             },
@@ -443,31 +612,52 @@ private fun Tabs(
             }
         }
     }
+    }
 }
 
+/** How far a list runs on under the edge of the tabs. */
+private val FADE = 26.dp
+
+/** Pages that draw their own top, with Back in it. */
+private val ownHeader = setOf(Page.Chat, Page.Timeline, Page.Unknown, Page.Search, Page.MoveIn)
+
 @Composable
-private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit) {
+private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit, head: Head? = null) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth()
+            .padding(start = if (page in tabs && page != Page.Activity) 20.dp else 16.dp, end = 16.dp)
+            .heightIn(min = if (page == Page.Activity) 64.dp else 56.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (back != null) 12.dp else 0.dp),
     ) {
-        if (back != null)
-            SpringIconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-        if (page == Page.Activity) BrandMark()
-        Text(
-            page.title,
-            Modifier.weight(1f).padding(start = 4.dp),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-        )
-        // The same three on every tab.
-        if (page in tabs) {
-            SpringIconButton({ go(Screen(Page.Search)) }) { Icon(Icons.Outlined.Search, "Search") }
-            SpringIconButton({ go(Screen(Page.Notifications)) }) {
-                Icon(Icons.Outlined.Notifications, "Notifications")
-            }
-            SpringIconButton({ go(Screen(Page.Settings)) }) { Icon(Icons.Outlined.Settings, "Settings") }
+        if (back != null) BackButton(back)
+        if (page == Page.Activity) {
+            BrandMark()
+            Spacer(Modifier.width(9.dp))
         }
+        Text(
+            head?.title ?: page.title,
+            Modifier.weight(1f).semantics { heading() },
+            maxLines = if (cramped()) 2 else 1,
+            style =
+                MaterialTheme.typography.headlineMedium.let {
+                    when {
+                        back != null -> it.copy(fontSize = 24.sp, lineHeight = 32.sp)
+                        page == Page.Activity -> it.copy(fontSize = 28.sp, lineHeight = 36.sp)
+                        else -> it.copy(fontSize = 32.sp, lineHeight = 40.sp)
+                    }
+                },
+        )
+        head?.end?.invoke()
+        // Contacts has its own search field under the title.
+        if (page in tabs && page != Page.Contacts)
+            SpringIconButton({ go(Screen(Page.Search)) }) { Icon(Glyph.Search, "Search") }
+        if (page == Page.Activity || page == Page.Messages)
+            SpringIconButton({ go(Screen(Page.Notifications)) }) { Icon(Glyph.Bell, "Notifications") }
+        if (page == Page.Calls)
+            SpringIconButton({ go(Screen(Page.Calling)) }) { Icon(Glyph.Sliders, "Call settings") }
+        else if (page in tabs)
+            SpringIconButton({ go(Screen(Page.Settings)) }) { Icon(Glyph.Sliders, "Settings") }
     }
 }
 
@@ -480,55 +670,56 @@ private fun badges(state: AppState): Map<Page, Int> =
         )
     }
 
+/** The same tabs at the side of a wide screen, where the thumbs are. */
 @Composable
-private fun TabBar(
-    page: Page,
-    badges: Map<Page, Int>,
-    pop: () -> Float,
-    select: (Page) -> Unit,
-) {
-    val icons =
-        listOf(
-            Icons.Outlined.History,
-            Icons.Outlined.Phone,
-            Icons.Outlined.ChatBubbleOutline,
-            Icons.Outlined.PeopleOutline,
-        )
+private fun Rail(page: Page, badges: Map<Page, Int>, pop: () -> Float, go: (Screen) -> Unit, select: (Page) -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Capped {
-    val haptics = LocalHapticFeedback.current
-    ShortNavigationBar(containerColor = MaterialTheme.colorScheme.background) {
-        tabs.forEachIndexed { i, destination ->
-            ShortNavigationBarItem(
-                selected = page == destination,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    select(destination)
-                },
-                icon = {
-                    val count = badges[destination] ?: 0
-                    BadgedBox({
-                        if (count > 0)
-                            Badge(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ) {
-                                Text(if (count > 99) "99+" else count.toString())
+        Column(
+            Modifier.width(92.dp).fillMaxHeight().navigationBarsPadding().padding(vertical = 20.dp),
+            Arrangement.spacedBy(12.dp),
+            androidx.compose.ui.Alignment.CenterHorizontally,
+        ) {
+            MakeButton(page, 60.dp, go)
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.selectableGroup(), Arrangement.spacedBy(12.dp)) {
+                tabs.forEachIndexed { i, tab ->
+                    val on = tab == page
+                    val count = badges[tab] ?: 0
+                    Column(
+                        Modifier.width(84.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .selectable(on, role = Role.Tab) { select(tab) }
+                            .semantics { if (count > 0) stateDescription = "$count new" },
+                        Arrangement.spacedBy(5.dp),
+                        androidx.compose.ui.Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            Modifier.size(60.dp, 44.dp).background(if (on) colors.primary else Color.Transparent, RoundedCornerShape(22.dp)),
+                            androidx.compose.ui.Alignment.Center,
+                        ) {
+                            BadgedBox({ if (count > 0 && !on) Badge(containerColor = colors.primary, contentColor = colors.onPrimary) { Text(if (count > 99) "99+" else "$count") } }) {
+                                Icon(
+                                    tabIcons[i],
+                                    null,
+                                    Modifier.graphicsLayer {
+                                        val size = if (on) pop() else 1f
+                                        scaleX = size
+                                        scaleY = size
+                                    },
+                                    if (on) colors.onPrimary else colors.onSurfaceVariant,
+                                )
                             }
-                    }) {
-                        Icon(
-                            icons[i],
-                            null,
-                            Modifier.graphicsLayer {
-                                val size = if (page == destination) pop() else 1f
-                                scaleX = size
-                                scaleY = size
-                            },
+                        }
+                        Text(
+                            if (i == 0) "Activity" else tab.title,
+                            maxLines = 1,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (on) colors.onSurface else colors.onSurfaceVariant,
                         )
                     }
-                },
-                label = { Text(if (i == 0) "Activity" else destination.title) },
-            )
+                }
+            }
         }
-    }
     }
 }

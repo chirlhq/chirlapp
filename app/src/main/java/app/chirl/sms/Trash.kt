@@ -420,33 +420,7 @@ class Trash(context: Context, private val reached: (String) -> Unit = {}) : Tras
         val files = message.parts.map { part ->
             part.file?.let { requireNotNull(store.readBytes(fileKey(entry.id, it))) }
         }
-        val uri =
-            requireNotNull(
-                resolver.insert(
-                    Mms.CONTENT_URI,
-                    values(message.values - "thread_id").apply { put(Mms.THREAD_ID, thread) },
-                )
-            )
-        val row = ContentUris.parseId(uri)
-        val target = ContentUris.withAppendedId(Mms.CONTENT_URI, row)
-        try {
-            message.addresses.forEach {
-                requireNotNull(resolver.insert(Uri.withAppendedPath(target, "addr"), values(it)))
-            }
-            message.parts.zip(files).forEach { (part, bytes) ->
-                val saved =
-                    requireNotNull(
-                        resolver.insert(
-                            Uri.withAppendedPath(target, "part"),
-                            values(part.values),
-                        )
-                    )
-                if (bytes != null) resolver.openOutputStream(saved)!!.use { it.write(bytes) }
-            }
-        } catch (e: Exception) {
-            resolver.delete(target, null, null)
-            throw e
-        }
+        PhotoMessages(context).put(message, thread, files)
     }
 
     private fun values(map: Map<String, String>) =

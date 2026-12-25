@@ -56,21 +56,22 @@ class NavigationTest {
     @Test
     fun openingAPageLeavesThePreviousScreenStill() {
         enter()
-        val before = tab("Messages").fetchSemanticsNode().boundsInRoot
+        val before = tab("Activity").fetchSemanticsNode().boundsInRoot
         ui.mainClock.autoAdvance = false
-        ui.onNodeWithContentDescription("Settings").performClick()
+        // The next tab is built beside this one and has the same button.
+        ui.onAllNodesWithContentDescription("Settings").onFirst().performClick()
         ui.mainClock.advanceTimeBy(96)
         ui.onNodeWithText("Appearance").assertExists()
         org.junit.Assert.assertEquals(
             before,
-            tab("Messages").fetchSemanticsNode().boundsInRoot,
+            tab("Activity").fetchSemanticsNode().boundsInRoot,
         )
         ui.mainClock.autoAdvance = true
         ui.waitForIdle()
-        ui.onNode(hasText("Messages") and hasClickAction()).assertDoesNotExist()
+        ui.onNode(hasText("Activity") and hasClickAction()).assertDoesNotExist()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Appearance").assertDoesNotExist()
-        tab("Messages").assertIsDisplayed()
+        tab("Activity").assertIsDisplayed()
     }
 
     @Test
@@ -111,8 +112,8 @@ class NavigationTest {
         ui.activityRule.scenario.recreate()
         ui.onNodeWithText("Mira Sen").assertExists()
         ui.onNodeWithText("Save contact").performClick()
-        ui.waitUntil(8_000) { ui.onAllNodesWithText("Timeline").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText("Mira Sen").assertExists()
+        ui.waitUntil(8_000) { ui.onAllNodesWithText("Last talked").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Mira Sen").assertExists()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNode(hasText("Contacts") and hasClickAction()).assertIsSelected()
     }
@@ -131,7 +132,7 @@ class NavigationTest {
             ui.onNodeWithContentDescription("Video call").assertExists()
             ui.onNodeWithText("Draft $run-0").assertDoesNotExist()
             ui.onNode(hasSetTextAction()).performTextInput("Draft $run-$index")
-            ui.onNodeWithContentDescription("Back").performClick()
+            // The page that asked for a number is done, so one Back returns to the list.
             ui.onNodeWithContentDescription("Back").performClick()
         }
         val store = app.chirl.data.PrivateStore(ui.activity.applicationContext)

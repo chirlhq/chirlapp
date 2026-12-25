@@ -4,9 +4,6 @@ import android.content.Context
 import android.net.Uri
 import android.provider.CallLog.Calls
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Message
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -82,7 +79,7 @@ fun CallSettingsScreen(
     val lines = remember(state.grants) { accounts(context) }
     PageColumn {
         if (lines.size > 1) {
-            SmallTitle("SIM for calls")
+            app.chirl.SectionHead("SIM for calls")
             LineChoices(prefs.callLine, "" to "Android’s choice") { key ->
                 change { it.copy(callLine = key) }
             }
@@ -94,33 +91,33 @@ fun CallSettingsScreen(
         }
         Group {
             MenuRow(
-                Icons.Outlined.Dialpad,
+                Glyph.Dial,
                 "Speed dial",
                 if (prefs.speedDial.isEmpty()) "Hold a key to call someone"
                 else "Keys " + prefs.speedDial.keys.sorted().joinToString(", "),
             ) {
                 go(Screen(Page.SpeedDial))
             }
-            MenuRow(Icons.Outlined.Voicemail, "Voicemail", "Or hold 1 on the keypad") {
+            MenuRow(Glyph.Voicemail, "Voicemail", "Or hold 1 on the keypad") {
                 callVoicemail(context)
             }
             MenuRow(
-                Icons.Outlined.Mic,
+                Glyph.Mic,
                 "Recordings",
                 if (app.chirl.recording.CallRecorder.supported(context)) "Calls you recorded"
                 else "Keep audio files with a person",
             ) {
                 go(Screen(Page.Recordings))
             }
-            MenuRow(Icons.Outlined.Shield, "Spam & blocking", "") { go(Screen(Page.Protection)) }
+            MenuRow(Glyph.Shield, "Spam & blocking", "") { go(Screen(Page.Protection)) }
             MenuRow(
-                Icons.Outlined.Videocam,
+                Glyph.Video,
                 "Video calls",
                 if (remember(state.grants) { videoLines(context) }.isEmpty())
                     "Your SIM doesn’t offer them"
                 else "Available with your SIM",
             )
-            MenuRow(Icons.Outlined.Tune, "Forwarding and call waiting", "Set by your carrier") {
+            MenuRow(Glyph.Sliders, "Forwarding and call waiting", "Set by your carrier") {
                 launchExternal(
                     context,
                     android.content.Intent(
@@ -154,7 +151,7 @@ fun SpeedDialScreen(state: AppState, change: ((Preferences) -> Preferences) -> U
                     }
                     if (number != null)
                         SpringIconButton({ change { it.copy(speedDial = it.speedDial - digit) } }) {
-                            Icon(Icons.Outlined.Close, "Clear key $digit")
+                            Icon(Glyph.Close, "Clear key $digit")
                         }
                 }
             }
@@ -211,7 +208,7 @@ fun ProtectionScreen(
         if (!ready)
             Group {
                 MenuRow(
-                    Icons.Outlined.Phone,
+                    Glyph.Phone,
                     "Make Chirl your phone app",
                     "Android lets only the phone app silence and block calls",
                 ) {
@@ -220,7 +217,7 @@ fun ProtectionScreen(
             }
         Group {
             SwitchRow(
-                Icons.Outlined.Shield,
+                Glyph.Shield,
                 "Filter suspected spam",
                 "Silences numbers that the network reports as forged",
                 prefs.filterSpam,
@@ -229,7 +226,7 @@ fun ProtectionScreen(
                 model.change { it.copy(filterSpam = on) }
             }
             SwitchRow(
-                Icons.Outlined.PersonOff,
+                Glyph.PersonOff,
                 "Silence unknown callers",
                 "Anyone who isn’t in your contacts",
                 prefs.silenceUnknown,
@@ -238,7 +235,7 @@ fun ProtectionScreen(
                 model.change { it.copy(silenceUnknown = on) }
             }
             SwitchRow(
-                Icons.Outlined.VisibilityOff,
+                Glyph.EyeOff,
                 "Silence hidden numbers",
                 "Callers who don’t show their number",
                 prefs.silencePrivate,
@@ -253,12 +250,12 @@ fun ProtectionScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (suspects.isNotEmpty()) {
-            SmallTitle("Review")
+            app.chirl.SectionHead("Review")
             Group {
                 suspects.take(10).forEach { (address, count) ->
                     Column(Modifier.padding(bottom = 8.dp)) {
                         MenuRow(
-                            Icons.AutoMirrored.Outlined.Message,
+                            Glyph.Message,
                             address,
                             "$count calls in two weeks, none answered",
                         ) {
@@ -280,20 +277,20 @@ fun ProtectionScreen(
             }
         }
         if (silenced.isNotEmpty()) {
-            SmallTitle("Recently silenced")
+            app.chirl.SectionHead("Recently silenced")
             Group {
                 silenced.take(10).forEach { call ->
                     MenuRow(
-                        Icons.Outlined.NotificationsOff,
+                        Glyph.BellOff,
                         call.number.ifBlank { "Private caller" },
                         call.why.reason + ", " + localTime(call.time, "d MMM HH:mm"),
-                        if (call.number.isBlank()) null
+                        click = if (call.number.isBlank()) null
                         else ({ go(Screen(Page.Unknown, call.number)) }),
                     )
                 }
             }
         }
-        SmallTitle("Blocked numbers")
+        app.chirl.SectionHead("Blocked numbers")
         if (blocked.isEmpty())
             EmptyState(
                 Art.Gate,
@@ -308,7 +305,7 @@ fun ProtectionScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
                             MenuRow(
-                                Icons.Outlined.Block,
+                                Glyph.Block,
                                 person?.name ?: number,
                                 if (person == null) "" else number,
                             )

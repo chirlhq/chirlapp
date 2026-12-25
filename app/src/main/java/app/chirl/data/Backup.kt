@@ -1,5 +1,7 @@
 package app.chirl.data
 
+import app.chirl.sms.TrashedMessage
+import app.chirl.sms.TrashedPart
 import app.chirl.Note
 import app.chirl.Person
 import app.chirl.Preferences
@@ -20,10 +22,21 @@ data class Backup(
     val preferences: Preferences,
     val links: Map<String, String>,
     val scheduled: List<SavedText>,
-)
+    /** Texts received and sent, when the person includes them. */
+    val texts: List<KeptText> = emptyList(),
+    /** Photo messages. Their pictures follow the backup, in the order of [TrashedPart.file]. */
+    val pictures: List<TrashedMessage> = emptyList(),
+) {
+    val files: Int
+        get() = pictures.sumOf { message -> message.parts.count { it.file != null } }
+}
 
 @Serializable
 data class SavedText(val id: String, val number: String, val body: String, val at: Long)
+
+/** One text from Android's own store. Stars and lanes find it again by its number and time. */
+@Serializable
+data class KeptText(val number: String, val body: String, val at: Long, val sent: Boolean, val read: Boolean = true)
 
 data class Change(
     val people: Int,
@@ -31,6 +44,10 @@ data class Change(
     val reminders: Int,
     val scheduled: Int,
     val conflicts: List<String>,
+    val texts: Int = 0,
+    val pictures: Int = 0,
+    /** Texts that only the SMS app may put back, and Chirl is not it. */
+    val held: Int = 0,
 )
 
 data class Merged(val backup: Backup, val change: Change)
@@ -59,6 +76,8 @@ fun decode(text: String): Backup {
     b.reminders.checkIds(Reminder::id)
     b.scheduled.checkIds(SavedText::id)
     require(b.people.all { it.phone.isNotBlank() })
+    // The pictures are read one after another, so their numbers must count up without a gap.
+    require(b.pictures.flatMap { it.parts }.mapNotNull { it.file }.withIndex().all { (i, file) -> i == file })
     return b
 }
 
@@ -80,11 +99,12 @@ fun portable(b: Backup): Backup {
             callLines = defaults.callLines,
             dismissed = defaults.dismissed,
             onboarded = defaults.onboarded,
+            movedIn = defaults.movedIn,
         ),
     )
 }
 
-private fun Preferences.combine(other: Preferences) =
+internal fun Preferences.combine(other: Preferences) =
     copy(
         favourites = other.favourites + favourites,
         preferred = other.preferred + preferred,
@@ -94,11 +114,19 @@ private fun Preferences.combine(other: Preferences) =
         shelved = other.shelved + shelved,
         lanes = other.lanes + lanes,
         offersFor = if (offersFor == 0) other.offersFor else offersFor,
+        codesFor = if (codesFor == defaults.codesFor) other.codesFor else codesFor,
+        blockedFor = if (blockedFor == 0) other.blockedFor else blockedFor,
+        firstLane = if (firstLane == defaults.firstLane) other.firstLane else firstLane,
+        signature = signature.ifEmpty { other.signature },
         trusted = trusted + other.trusted,
+        stars = stars + other.stars,
         theme = if (theme == defaults.theme) other.theme else theme,
+        wallpaper = wallpaper || other.wallpaper,
+        black = black || other.black,
         reducedMotion = reducedMotion || other.reducedMotion,
         haptics = haptics && other.haptics,
         swipes = swipes && other.swipes,
+        rowSwipes = rowSwipes || other.rowSwipes,
         suggestions = suggestions && other.suggestions,
         filterSpam = filterSpam || other.filterSpam,
         silenceUnknown = silenceUnknown || other.silenceUnknown,
@@ -168,15 +196,29 @@ fun merge(
 
     val saved = mine.scheduled.map { it.id }.toSet()
     val scheduled = theirs.scheduled.filterNot { it.id in saved }
+    val here = mine.texts.mapTo(HashSet()) { Triple(it.number, it.at, it.body) }
+    val texts = theirs.texts.filter { here.add(Triple(it.number, it.at, it.body)) }
+    val known = mine.pictures.mapTo(HashSet()) { it.key }
+    val pictures = theirs.pictures.filter { known.add(it.key) }
     val backup = mine.copy(
         people = mine.people + people,
         photos = theirs.photosFor(people) + mine.photos,
         notes = mine.notes + notes,
         reminders = mine.reminders + reminders,
-        preferences = mine.preferences.combine(theirs.preferences),
+        // A contact can have another id here. Their star and main number follow, as their notes do.
+        preferences =
+            mine.preferences.combine(
+                theirs.preferences.copy(
+                    favourites = theirs.preferences.favourites.mapKeys { target(it.key) },
+                    preferred = theirs.preferences.preferred.mapKeys { target(it.key) },
+                )
+            ),
         links = theirs.links + mine.links,
         scheduled = mine.scheduled + scheduled,
+        // Only the missing ones: the rest are already in Android's store.
+        texts = texts,
+        pictures = pictures,
     )
-    val change = Change(people.size, notes.size, reminders.size, scheduled.size, conflicts)
+    val change = Change(people.size, notes.size, reminders.size, scheduled.size, conflicts, texts.size, pictures.size)
     return Merged(backup, change)
 }

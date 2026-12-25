@@ -40,8 +40,11 @@ internal class Outbox(
     /** Addresses with a message that is not stored yet. */
     val sending = busy.asStateFlow()
 
-    /** Null when this conversation is already sending, so nothing was done. */
-    suspend fun send(number: String, body: String, photos: List<File>, line: Int): Boolean? {
+    /**
+     * Null when this conversation is already sending, so nothing was done. [draft] is what stands in
+     * the composer, which can differ from [body] by the signature.
+     */
+    suspend fun send(number: String, body: String, photos: List<File>, line: Int, draft: String = body): Boolean? {
         val address = key(number)
         if (address in busy.value) return null
         busy.update { it + address }
@@ -50,7 +53,7 @@ internal class Outbox(
                 try {
                     val saved = gateway.send(number, body, photos, line)
                     if (saved) {
-                        drafts.sent(number, body)
+                        drafts.sent(number, draft)
                         withContext(Dispatchers.IO) { photos.forEach { it.delete() } }
                     }
                     saved

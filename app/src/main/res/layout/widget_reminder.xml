@@ -1,11 +1,15 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_surface"
+    android:background="@drawable/widget_warm"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="16dp">
+    android:paddingStart="20dp"
+    android:paddingTop="16dp"
+    android:paddingEnd="20dp"
+    android:paddingBottom="16dp">
 
     <LinearLayout
         android:id="@+id/widget_body"
@@ -23,8 +27,9 @@
             android:ellipsize="end"
             android:maxLines="2"
             android:text="@string/widget_reminder"
-            android:textColor="@color/widget_text"
-            android:textSize="14sp" />
+            android:textColor="@color/widget_on_warm"
+            android:fontFamily="sans-serif-medium"
+            android:textSize="20sp" />
 
         <TextView
             android:id="@+id/widget_due"
@@ -32,20 +37,19 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="@color/widget_text"
-            android:textSize="12sp" />
+            android:textColor="@color/widget_on_warm"
+            android:textSize="15sp" />
     </LinearLayout>
 
-    <TextView
+    <ImageView
         android:id="@+id/widget_action"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:minWidth="48dp"
-        android:background="@drawable/widget_primary"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_marginStart="14dp"
+        android:background="@drawable/widget_on_warm"
         android:contentDescription="@string/widget_add"
-        android:gravity="center"
-        android:paddingHorizontal="6dp"
-        android:text="@string/widget_plus"
-        android:textColor="@color/widget_on_primary"
-        android:textSize="26sp" />
+        android:scaleType="center"
+        android:src="@drawable/ic_stat_plus"
+        android:tint="@color/widget_warm"
+        tools:ignore="UseAppTint" />
 </LinearLayout>

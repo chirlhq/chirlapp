@@ -17,12 +17,14 @@ class PlacesTest {
         Places(saved).apply {
             lane("Offers")
             callFilter("missed")
+            unread(true)
             scroll("inbox.Offers", 12, 40)
         }
         // Android hands the same values to the next model after closing Chirl.
         val again = Places(SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
         assertEquals("Offers", again.lane.value)
         assertEquals("missed", again.callFilter.value)
+        assertEquals(true, again.unread.value)
         assertArrayEquals(intArrayOf(12, 40), again.scroll("inbox.Offers"))
         assertNull(again.scroll("inbox.Money"))
     }

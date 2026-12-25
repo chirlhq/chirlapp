@@ -20,7 +20,16 @@ internal const val CARD_TYPE = "text/x-vcard"
 private const val CARD_LIMIT = 20 * 1024 * 1024
 
 internal fun Person.card(photo: ByteArray? = null) =
-    Card(name, numbers, listOf(email).filter(String::isNotBlank), company, birthday, photo = photo)
+    Card(name, numbers, listOf(email).filter(String::isNotBlank), company, cardBirthday(birthday), photo = photo)
+
+/** A birthday as cards write it. One typed in words keeps its day, month and year. */
+internal fun cardBirthday(typed: String): String =
+    if (typed.isBlank() || runCatching { java.time.LocalDate.parse(typed) }.isSuccess) typed
+    else
+        app.chirl.reminders.parseBirthday(typed)?.toString()?.let { day ->
+            // The day is written "--04-12", and the year takes the place of the first two marks.
+            Regex("\\b\\d{4}\\b").find(typed)?.let { it.value + day.drop(1) } ?: day
+        } ?: typed
 
 /** The same details as plain words, for a text or an app without contact cards. */
 internal fun Person.words() =

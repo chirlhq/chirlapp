@@ -5,9 +5,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,7 +44,7 @@ internal fun LetterStrip(
             }
         }
     BoxWithConstraints(modifier.fillMaxHeight().clearAndSetSemantics {}) {
-        val step = min(maxHeight / titles.size, 22.dp)
+        val step = min(maxHeight / titles.size, 25.dp)
         // With little height some letters are left out, but sliding still reaches every one.
         val every = ceil(13.dp / step).toInt().coerceAtLeast(1)
         Column(
@@ -75,8 +73,8 @@ internal fun LetterStrip(
                 val on = index == (held ?: here)
                 Box(Modifier.fillMaxWidth().height(step), Alignment.Center) {
                     if (index % every == 0 || on) {
-                        if (on) Box(Modifier.size(16.dp).background(colors.primary, CircleShape))
-                        Letter(title, 10, if (on) colors.onPrimary else colors.onSurfaceVariant)
+                        if (on) Box(Modifier.size(min(step, 22.dp)).background(colors.primary, RoundedCornerShape(9.dp)))
+                        Letter(title, 12, if (on) colors.onPrimary else colors.onSurfaceVariant)
                     }
                 }
             }
@@ -103,7 +101,7 @@ internal fun LetterStrip(
 @Composable
 private fun Letter(title: String, size: Int, color: androidx.compose.ui.graphics.Color) {
     when (title) {
-        "Favourites" -> Icon(Icons.Filled.Star, null, Modifier.size((size + 2).dp), color)
+        "Favourites" -> Icon(Glyph.StarOn, null, Modifier.size((size + 2).dp), color)
         else ->
             Text(
                 if (title == "Numbers") "#" else title,

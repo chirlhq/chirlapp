@@ -1,5 +1,7 @@
 package app.chirl
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Density
@@ -14,9 +16,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -31,20 +31,27 @@ val ACTION = 44.dp
 
 /** The main action of a list. It floats in the corner, so the list keeps the whole width. */
 @Composable
-fun FloatingAction(text: String, icon: ImageVector, modifier: Modifier = Modifier, tap: () -> Unit) {
+fun FloatingAction(
+    text: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.tertiaryContainer,
+    /** The only action of its page. */
+    tall: Boolean = false,
+    tap: () -> Unit,
+) {
     val touches = remember { MutableInteractionSource() }
     Surface(
         tap,
         modifier.squish(touches, .93f),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primary,
-        shadowElevation = 3.dp,
+        shape = RoundedCornerShape(if (tall) 22.dp else 20.dp),
+        color = color,
         interactionSource = touches,
     ) {
         Row(
-            Modifier.heightIn(min = 48.dp).padding(start = 16.dp, end = 20.dp),
+            Modifier.heightIn(min = if (tall) 64.dp else 56.dp).padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Icon(icon, null, Modifier.size(20.dp))
             Text(text, maxLines = 1, style = MaterialTheme.typography.labelLarge)
@@ -73,7 +80,7 @@ fun Capped(content: @Composable () -> Unit) {
 fun RowCall(label: String, tap: () -> Unit) {
     SpringIconButton(tap) {
         Icon(
-            Icons.Outlined.Phone,
+            Glyph.Phone,
             label,
             Modifier.size(22.dp),
             tint = MaterialTheme.colorScheme.primary,
@@ -90,16 +97,27 @@ fun ColumnScope.ListWithAction(
     show: Boolean = true,
     /** Space beside the action, for a list that reaches the screen edge. */
     side: Dp = 0.dp,
+    tall: Boolean = false,
     /** A quieter action beside it. */
     also: @Composable () -> Unit = {},
     list: @Composable BoxScope.(PaddingValues) -> Unit,
 ) {
     val still = LocalReducedMotion.current
     Box(Modifier.weight(1f).fillMaxWidth()) {
-        list(PaddingValues(bottom = if (show) (if (cramped()) 132.dp else 76.dp) else 12.dp))
+        list(PaddingValues(bottom = if (show) (if (cramped()) 152.dp else 96.dp) else 28.dp))
+        if (show) {
+            // The list fades out behind the action. Taps still reach it.
+            val page = MaterialTheme.colorScheme.background
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(if (cramped()) 160.dp else 104.dp)
+                    .background(Brush.verticalGradient(0f to page.copy(alpha = 0f), .4f to page))
+            )
+        }
         androidx.compose.animation.AnimatedVisibility(
             show,
-            Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = 12.dp),
+            Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = 24.dp),
             enter =
                 if (still) EnterTransition.None
                 else fadeIn(tween(160)) + scaleIn(spring(.7f, 420f), .8f),
@@ -112,7 +130,7 @@ fun ColumnScope.ListWithAction(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     also()
-                    FloatingAction(text, icon, tap = tap)
+                    FloatingAction(text, icon, tall = tall, tap = tap)
                 }
             else
                 Row(
@@ -120,7 +138,7 @@ fun ColumnScope.ListWithAction(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     also()
-                    FloatingAction(text, icon, tap = tap)
+                    FloatingAction(text, icon, tall = tall, tap = tap)
                 }
         }
     }

@@ -4,9 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,7 +15,7 @@ import app.chirl.*
 import app.chirl.sms.groupId
 
 /** More people than this makes most carriers refuse a group message. */
-private const val MAX_GROUP = 10
+internal const val MAX_GROUP = 10
 
 @Composable
 internal fun ColumnScope.NewMessage(
@@ -42,7 +39,10 @@ internal fun ColumnScope.NewMessage(
                 when {
                     number in chosen -> chosen - number
                     chosen.size < MAX_GROUP -> chosen + number
-                    else -> chosen
+                    else -> {
+                        model.notices.fail("A group message can have up to $MAX_GROUP people")
+                        chosen
+                    }
                 }
             query = ""
         }
@@ -59,7 +59,7 @@ internal fun ColumnScope.NewMessage(
                     true,
                     { chosen = chosen - number },
                     { Text(state.owner(number)?.name ?: number) },
-                    trailingIcon = { Icon(Icons.Outlined.Close, "Remove", Modifier.size(18.dp)) },
+                    trailingIcon = { Icon(Glyph.Close, "Remove", Modifier.size(18.dp)) },
                 )
             }
         }
@@ -73,14 +73,14 @@ internal fun ColumnScope.NewMessage(
     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
         if (!group && address.isEmpty())
             item(key = "group") {
-                MenuRow(Icons.Outlined.GroupAdd, "New group", "Everyone sees every reply") {
+                MenuRow(Glyph.AddPerson, "New group", "Everyone sees every reply") {
                     group = true
                 }
             }
         if (typed && found.none { matchNumber(it.second, address) })
             item(key = "typed") {
                 MenuRow(
-                    Icons.Outlined.ChatBubbleOutline,
+                    Glyph.Message,
                     address,
                     if (group) "Add this number" else "Write message",
                 ) {
@@ -110,7 +110,7 @@ internal fun ColumnScope.NewMessage(
         ) {
             Text(if (chosen.size > 1) "Write to ${chosen.size} people" else "Write message")
             Spacer(Modifier.width(8.dp))
-            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null)
+            Icon(Glyph.Send, null)
         }
 }
 
@@ -135,7 +135,7 @@ private fun SharedBanner(shared: Shared, drop: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            SpringIconButton(drop) { Icon(Icons.Outlined.Close, "Don’t send this") }
+            SpringIconButton(drop) { Icon(Glyph.Close, "Don’t send this") }
         }
     }
 }
@@ -169,7 +169,7 @@ internal fun GroupSheet(
             }
             item {
                 SwitchRow(
-                    Icons.Outlined.NotificationsOff,
+                    Glyph.BellOff,
                     "Mute",
                     "New messages arrive without an alert.",
                     muted,

@@ -18,6 +18,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import android.widget.Toast
+import app.chirl.chat.codeTitle
+import app.chirl.emblem
 import app.chirl.MainActivity
 import app.chirl.initRegion
 import app.chirl.smart.Code
@@ -135,6 +137,7 @@ internal fun showCode(context: Context, message: SmsGateway.Received, code: Code
     fun builder() =
         Notification.Builder(context, CHANNEL)
             .setSmallIcon(app.chirl.R.drawable.ic_bird)
+            .setLargeIcon(emblem(context, app.chirl.R.drawable.ic_stat_key))
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setContentIntent(open)
             .setAutoCancel(true)
@@ -143,25 +146,23 @@ internal fun showCode(context: Context, message: SmsGateway.Received, code: Code
         Notification.Action.Builder(null, label, broadcast(key))
             .apply { if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(true) }
             .build()
-    // "AX-NOVABK-S" reads as NOVABK. A saved contact keeps its name.
     // The sender as Android names it, such as JM-JIONET-S, so it matches the Messages list.
     val who = name
+    // What the code is for, in the words that Codes uses.
+    val title = codeTitle(message.body, message.number, name.takeIf { it != message.number })
     val purpose = codePurpose(message.body)
     val locked = context.getSystemService(KeyguardManager::class.java).isDeviceLocked
     val alert =
         builder()
-            // Who sent it comes first. The code is on the line below and on the button.
-            .setContentTitle(who)
-            .setContentText(listOfNotNull(purpose, code.spaced).joinToString(", "))
+            .setContentTitle(title)
+            .setContentText(code.spaced)
             // Pulled down, the whole text shows, so the person can see what the code is for.
-            .setStyle(Notification.BigTextStyle().setBigContentTitle(who).bigText(marked(message.body, code.value)))
+            .setStyle(Notification.BigTextStyle().setBigContentTitle(title).bigText(marked(message.body, code.value)))
             .setVisibility(Notification.VISIBILITY_SECRET)
             .setDeleteIntent(broadcast(CLOSED))
-            // The button is the code itself: tapping it copies exactly what it shows.
-            .addAction(action(code.spaced, COPY))
+            .addAction(action("Copy code", COPY))
     if (message.row != null) alert.addAction(action("Delete", DELETE))
-    if (expiry != null)
-        alert.setShowWhen(true).setWhen(expiry).setUsesChronometer(true).setChronometerCountDown(true)
+    alert.expires(expiry)
     manager.cancel(tag(message.thread), LOCKED)
     if (locked) {
         // Only one of the two makes a sound.
@@ -174,8 +175,7 @@ internal fun showCode(context: Context, message: SmsGateway.Received, code: Code
                 .apply {
                     val (head, line) = lockedLines(who, purpose)
                     setContentTitle(head).setContentText(line)
-                    if (expiry != null)
-                        setShowWhen(true).setWhen(expiry).setUsesChronometer(true).setChronometerCountDown(true)
+                    expires(expiry)
                 }
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 // Before Android 12 a button could not ask to unlock first, so there is none.
@@ -184,6 +184,12 @@ internal fun showCode(context: Context, message: SmsGateway.Received, code: Code
         )
     }
     manager.notify(tag(message.thread), CODE, alert.build())
+}
+
+/** Counts down by itself. The words "Expires in" would leave no room for what the code is for. */
+private fun Notification.Builder.expires(at: Long?) {
+    if (at == null) return
+    setShowWhen(true).setWhen(at).setUsesChronometer(true).setChronometerCountDown(true)
 }
 
 /** After unlocking, the real alert is visible and the stand-in has no use. */

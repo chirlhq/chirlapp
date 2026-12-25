@@ -1,5 +1,6 @@
 package app.chirl
 
+import android.os.SystemClock
 import android.Manifest
 import android.app.NotificationManager
 import android.app.role.RoleManager
@@ -111,21 +112,28 @@ fun Context.grants(handlers: Handlers = Handlers()): Map<Access, Grant> {
 @Composable
 fun accessRequester(refresh: () -> Unit): (Access) -> Unit {
     val context = LocalContext.current
+    // Android answers at once, showing nothing, after "Don't ask again". Then only its settings help.
+    val asked = remember { Asked() }
     val external =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            val role = asked.role
+            asked.role = null
+            if (role != null && asked.unseen() && !context.getSystemService(RoleManager::class.java).isRoleHeld(role))
+                context.openSettings(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
             refresh()
         }
     var denied by remember { mutableStateOf(emptySet<Access>()) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             result ->
-            val asked = Access.entries.filter { it.permission() in result.keys }
+            val wanted = Access.entries.filter { it.permission() in result.keys }
             denied =
                 denied +
                     Access.entries.filter { item ->
                         context.missingPermissions(item).any { it in result.keys }
                     }
-            denied = (denied - asked.toSet()) + asked.filter { result[it.permission()] == false }
+            denied = (denied - wanted.toSet()) + wanted.filter { result[it.permission()] == false }
+            if (asked.unseen() && result.values.any { !it }) context.openSettings(context.appSettings())
             refresh()
         }
     LifecycleResumeEffect(Unit) {
@@ -140,20 +148,43 @@ fun accessRequester(refresh: () -> Unit): (Access) -> Unit {
             grant == Grant.Ready || grant == Grant.Unavailable || grant == Grant.NeedsHandler ->
                 Unit
             grant == Grant.Settings || item in denied ->
-                external.launch(
-                    Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        ("package:" + context.packageName).toUri(),
-                    )
-                )
+                external.launch(context.appSettings())
             role != null &&
-                context.getSystemService(RoleManager::class.java).isRoleHeld(role) ->
+                context.getSystemService(RoleManager::class.java).isRoleHeld(role) -> {
+                asked.now()
                 permission.launch(context.missingPermissions(item).toTypedArray())
-            role != null ->
+            }
+            role != null -> {
+                asked.now(role)
                 external.launch(
                     context.getSystemService(RoleManager::class.java).createRequestRoleIntent(role)
                 )
-            perm != null -> permission.launch(arrayOf(perm))
+            }
+            perm != null -> {
+                asked.now()
+                permission.launch(arrayOf(perm))
+            }
         }
     }
+}
+
+/** When Android was last asked for something, and for which role. */
+private class Asked {
+    var role: String? = null
+    private var at = 0L
+
+    fun now(role: String? = null) {
+        this.role = role
+        at = SystemClock.elapsedRealtime()
+    }
+
+    /** Nobody can read and answer a question this fast, so there was none. */
+    fun unseen() = SystemClock.elapsedRealtime() - at < 400
+}
+
+private fun Context.appSettings() =
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:$packageName").toUri())
+
+private fun Context.openSettings(intent: Intent) {
+    runCatching { startActivity(intent) }
 }

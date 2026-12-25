@@ -1,5 +1,6 @@
 package app.chirl.reminders
 
+import app.chirl.Glyph
 import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.foundation.BorderStroke
@@ -8,8 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
@@ -169,13 +168,13 @@ internal fun WhenPicker(chosen: When, title: String) {
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             val evening = LocalDate.now().atTime(EVENING)
-            Preset("In 1 hour", Icons.Outlined.Schedule, chosen.preset, Modifier.weight(1f)) {
+            Preset("In 1 hour", Glyph.Clock, chosen.preset, Modifier.weight(1f)) {
                 val at = System.currentTimeMillis() + HOUR
                 chosen.choose(Instant.ofEpochMilli(at).atZone(zone).toLocalDateTime(), it, at)
             }
             Preset(
                 "Evening",
-                Icons.Outlined.WbTwilight,
+                Glyph.Dusk,
                 chosen.preset,
                 Modifier.weight(1f),
                 clock(context, evening.epoch(zone)),
@@ -183,7 +182,7 @@ internal fun WhenPicker(chosen: When, title: String) {
             ) {
                 chosen.choose(evening, it)
             }
-            Preset("Tomorrow", Icons.Outlined.WbSunny, chosen.preset, Modifier.weight(1f)) {
+            Preset("Tomorrow", Glyph.Sun, chosen.preset, Modifier.weight(1f)) {
                 chosen.choose(tomorrow(), it)
             }
         }

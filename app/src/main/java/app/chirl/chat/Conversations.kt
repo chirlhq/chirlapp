@@ -34,11 +34,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Notes
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Forward
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,9 +57,9 @@ import app.chirl.art.Art
 import app.chirl.art.EmptyState
 import app.chirl.phone.placeVoiceCall
 import app.chirl.sms.*
-import java.time.Instant
+import app.chirl.phone.displayNumber
+import androidx.compose.ui.semantics.heading
 import java.time.LocalDate
-import java.time.ZoneId
 import kotlinx.coroutines.launch
 
 @Composable
@@ -93,20 +88,20 @@ internal fun ColumnScope.Inbox(
     fun laneOf(c: Conversation) = c.chosenLane(prefs) ?: state.lanes[c.address] ?: c.quickLane(prefs)
     val counts =
         remember(open, state.lanes, prefs.lanes) { open.filter { it.unread > 0 }.groupingBy(::laneOf).eachCount() }
-    val shown = remember(open, shelf, lane, archive, state.lanes, prefs.lanes) { if (archive) shelf else open.filter { laneOf(it) == lane } }
-    val parcels = state.parcels
-    val journeys = state.journeys
-    val dues = state.dues
+    val unreadOnly by model.places.unread.collectAsStateWithLifecycle()
+    val inLane = remember(open, lane, state.lanes, prefs.lanes) { open.filter { laneOf(it) == lane } }
+    val shown =
+        remember(shelf, inLane, archive, unreadOnly) {
+            if (archive) shelf else if (unreadOnly) inLane.filter { it.unread > 0 } else inLane
+        }
     val draftFor = remember(state.drafts) { state.drafts.orEmpty().associateBy { addressKey(it.number) } }
     var moving by remember { mutableStateOf(false) }
     var keeping by remember { mutableStateOf(false) }
-    // Anything still waiting here was given up on.
-    LaunchedEffect(Unit) { model.dropShared() }
     val access = state.grants[Access.Sms]
     val drafts = state.drafts.orEmpty()
     val known = remember(state.conversations) { state.conversations.map { it.address }.toSet() }
     val draftOnly =
-        if (archive || lane != Lane.Personal) emptyList()
+        if (archive || unreadOnly || lane != Lane.Personal) emptyList()
         else drafts.filter { addressKey(it.number) !in known }
     val handled = access == Grant.Ready
     val picked = rememberSaveable(saver = Selection.Saver) { Selection() }
@@ -126,24 +121,10 @@ internal fun ColumnScope.Inbox(
         }
     ListWithAction(
         "New message",
-        Icons.Outlined.Edit,
+        Glyph.Edit,
         { go(Screen(Page.NewMessage)) },
-        show = !selecting && !archive,
-        also = {
-            // Planned texts stay reachable after SMS access is gone, because they need attention then.
-            if (handled || state.scheduled.isNotEmpty()) SpringTonalButton({ go(Screen(Page.Scheduled)) }, Modifier.heightIn(min = 48.dp)) {
-                if (state.scheduled.any { it.hold != Hold.None }) {
-                    Icon(
-                        Icons.Outlined.ErrorOutline,
-                        "Needs you",
-                        Modifier.size(18.dp),
-                        MaterialTheme.colorScheme.error,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text("Scheduled")
-            }
-        },
+        // The button beside the tabs does this.
+        show = false,
     ) { room ->
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = room) {
         if (handled && !selecting && !archive) {
@@ -153,42 +134,25 @@ internal fun ColumnScope.Inbox(
                     Lanes(lane, counts) { model.places.lane(it.name) }
                 }
             }
-            when (lane) {
-                Lane.Personal -> {}
-                Lane.Money -> {
-                    if (dues.isNotEmpty()) item { CardDues(dues, go) }
-                    item {
-                        MenuRow(Icons.Outlined.AccountBalanceWallet, "Bills and spending", "What your bank texts say") {
-                            go(Screen(Page.Finance))
-                        }
-                    }
-                }
-                Lane.Updates -> {
-                    if (journeys.isNotEmpty()) item { Trips(journeys, go) }
-                    if (parcels.isNotEmpty()) item { Deliveries(parcels, go) }
-                    item {
-                        MenuRow(Icons.Outlined.Password, "Codes", "Login and payment codes, cleared after a day") {
-                            go(Screen(Page.Codes))
-                        }
-                    }
-                }
-                Lane.Offers ->
-                    item {
-                        MenuRow(
-                            Icons.Outlined.AutoDelete,
-                            "Clear old offers",
-                            if (prefs.offersFor == 0) "Off. Offers stay until you delete them"
-                            else "Older than ${prefs.offersFor} days go to Trash",
-                        ) {
-                            keeping = true
-                        }
-                    }
-            }
         }
+        // Planned texts live in Reminders. One that needs the person shows here too, and so do all of
+        // them after SMS access is gone.
+        if (!selecting && !archive && state.scheduled.isNotEmpty() && (!handled || lane == Lane.Personal && state.scheduled.any { it.hold != Hold.None }))
+            item(key = "scheduled") {
+                val stuck = state.scheduled.any { it.hold != Hold.None }
+                MenuRow(
+                    if (stuck) Glyph.Warn else Glyph.Clock,
+                    "Scheduled texts",
+                    if (stuck) "One of them needs you"
+                    else if (state.scheduled.size == 1) "1 text" else "${state.scheduled.size} texts",
+                ) {
+                    go(Screen(Page.Scheduled))
+                }
+            }
         if (access == Grant.Ask)
             item {
                 MenuRow(
-                    Icons.Outlined.ChatBubbleOutline,
+                    Glyph.Message,
                     "Turn on SMS access",
                     "Chirl needs it to show, send and receive your texts.",
                 ) {
@@ -196,10 +160,10 @@ internal fun ColumnScope.Inbox(
                 }
             }
         if (draftOnly.isNotEmpty() && !selecting) {
-            item { Heading("Drafts") }
+            item { app.chirl.SectionHead("Drafts") }
             items(draftOnly, key = { "draft-" + it.number }) { draft ->
                 MenuRow(
-                    Icons.Outlined.Edit,
+                    Glyph.Edit,
                     groupMembers(draft.number)?.let(state::names)
                         ?: state.owner(draft.number)?.name
                         ?: draft.number,
@@ -216,14 +180,31 @@ internal fun ColumnScope.Inbox(
                 else -> {
                     if (!selecting)
                         item {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) { Heading(if (archive) "Conversations" else lane.title) }
-                                if (shown.isNotEmpty())
-                                    TextButton(picked::start) { Text("Select") }
-                                if (!archive) MoreMenu(go)
+                            Row(
+                                Modifier.padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.weight(1f)) { app.chirl.SectionHead(if (archive) "Conversations" else lane.title) }
+                                if (archive) {
+                                    if (shown.isNotEmpty()) TextButton(picked::start) { Text("Select") }
+                                } else {
+                                    PickChip("Unread", unreadOnly) { model.places.unread(!unreadOnly) }
+                                    SpringIconButton({ go(Screen(Page.Starred)) }) {
+                                        Icon(Glyph.Star, "Starred texts")
+                                    }
+                                    MoreMenu(go, if (shown.isNotEmpty()) picked::start else null)
+                                }
                             }
                         }
-                    if (shown.isEmpty())
+                    val top = !archive && !selecting && !unreadOnly
+                    if (top && lane == Lane.Updates) item(key = "updates") { UpdatesTop(state, go) }
+                    if (top && lane == Lane.Offers) item(key = "offers") { OffersTop(state) { keeping = true } }
+                    // In Money the senders stand between two rows of their own, in one group.
+                    val money = top && lane == Lane.Money
+                    val before = if (money) 1 else 0
+                    val rows = shown.size + if (money) 2 else 0
+                    if (money) item(key = "money") { ListRow(0, rows) { MoneyTop(go) } }
+                    if (shown.isEmpty() && !money && !(top && (lane == Lane.Updates || lane == Lane.Offers && state.offers.isNotEmpty())))
                         item {
                             if (archive)
                                 EmptyState(
@@ -231,33 +212,63 @@ internal fun ColumnScope.Inbox(
                                     "Nothing archived",
                                     "Archived conversations wait here until a new message arrives.",
                                 )
+                            else if (unreadOnly && inLane.isNotEmpty())
+                                EmptyState(Art.Trays, "All read in ${lane.title}") {
+                                    SpringTonalButton({ model.places.unread(false) }) { Text("Show all") }
+                                }
                             else if (open.isEmpty()) EmptyState(Art.Trays, "No messages yet")
                             else EmptyState(Art.Trays, "Nothing in ${lane.title}")
                         }
-                    items(
+                    itemsIndexed(
                         shown,
-                        key = { "thread-" + it.address },
-                        contentType = { "thread" },
-                    ) { conversation ->
-                        val key = conversation.address
-                        val at = conversation.latest.timestamp
-                        Box(if (LocalReducedMotion.current) Modifier else Modifier.animateItem()) {
-                            ConversationRow(
-                                conversation,
-                                state,
-                                draftFor[conversation.address],
-                                selecting,
-                                selected = conversation.address in picked.ids,
-                                hold = { picked.toggle(conversation.address) },
-                            ) {
-                                if (selecting) picked.toggle(conversation.address)
-                                else go(Screen(Page.Chat, conversation.latest.number))
+                        key = { _, it -> "thread-" + it.address },
+                        contentType = { _, _ -> "thread" },
+                    ) { i, conversation ->
+                        ListRow(
+                            i + before,
+                            rows,
+                            if (LocalReducedMotion.current) Modifier else Modifier.animateItem(),
+                        ) {
+                            val row = @Composable {
+                                ConversationRow(
+                                    conversation,
+                                    state,
+                                    draftFor[conversation.address],
+                                    selecting,
+                                    selected = conversation.address in picked.ids,
+                                    hold = { picked.toggle(conversation.address) },
+                                ) {
+                                    if (selecting) picked.toggle(conversation.address)
+                                    else go(Screen(Page.Chat, conversation.latest.number))
+                                }
                             }
+                            if (prefs.rowSwipes && !selecting) {
+                                val number = conversation.latest.number
+                                val stamp = mapOf(conversation.address to conversation.latest.timestamp)
+                                val shelve = { on: Boolean ->
+                                    model.change { if (on) it.copy(shelved = it.shelved + stamp) else it.copy(shelved = it.shelved - stamp.keys) }
+                                }
+                                SwipeRow(
+                                    if (callable(conversation)) Swipe("Call", Glyph.Phone) { placeVoiceCall(context, number) } else null,
+                                    Swipe(if (archive) "Restore" else "Archive", if (archive) Glyph.Unarchive else Glyph.Archive, leaves = true) {
+                                        shelve(!archive)
+                                        model.notices.offer(moved(1, if (archive) "back" else "to Archived"), "Undo") { shelve(archive) }
+                                    },
+                                    row,
+                                )
+                            } else row()
                         }
                     }
+                    if (money)
+                        item(key = "accounts") {
+                            ListRow(rows - 1, rows) {
+                                MenuRow(Glyph.Card, "Accounts", "Payments and bills, by account", quiet = true) { go(Screen(Page.Accounts)) }
+                            }
+                        }
+                    if (top && lane == Lane.Offers) item(key = "quiet") { Footnote("Offers never make a sound.") }
                     if (!archive && !selecting && shelf.isNotEmpty())
                         item(key = "archived") {
-                            MenuRow(Icons.Outlined.Archive, "Archived", "${shelf.size}") {
+                            MenuRow(Glyph.Archive, "Archived", "${shelf.size}") {
                                 go(Screen(Page.Archived))
                             }
                         }
@@ -286,8 +297,20 @@ internal fun ColumnScope.Inbox(
         }
     }
     }
-    if (moving)
-        MoveDialog(selected.map { laneOf(it) }.distinct().singleOrNull(), { moving = false }) { to ->
+    if (moving) {
+        val one = selected.singleOrNull()?.latest
+        MoveSheet(
+            one?.let { state.owner(it.number)?.name ?: it.number },
+            selected.map { laneOf(it) }.distinct().singleOrNull(),
+            { moving = false },
+            one?.takeUnless { state.directory.blocked(it.number) }?.let {
+                {
+                    model.block(it.number, true)
+                    moving = false
+                    picked.close()
+                }
+            },
+        ) { to ->
             val keys = selected.map { it.address }
             val before = prefs.lanes
             model.change { it.copy(lanes = it.lanes + keys.associateWith { to.name }) }
@@ -298,8 +321,9 @@ internal fun ColumnScope.Inbox(
                 model.change { it.copy(lanes = it.lanes - keys.toSet() + before.filterKeys { k -> k in keys }) }
             }
         }
+    }
     if (keeping)
-        KeepDialog(prefs.offersFor, { keeping = false }) { days ->
+        KeepSheet(prefs.offersFor, { keeping = false }) { days ->
             model.change { it.copy(offersFor = days) }
             keeping = false
         }
@@ -308,25 +332,30 @@ internal fun ColumnScope.Inbox(
             val keys = selected.map { it.address }.toSet()
             val some = keys.isNotEmpty()
             val unpin = some && prefs.pinned.containsAll(keys)
-            SelectionAction(Icons.Outlined.PushPin, if (unpin) "Unpin" else "Pin", some) {
-                val flip = { on: Boolean -> model.change { it.copy(pinned = if (on) it.pinned + keys else it.pinned - keys) } }
-                flip(!unpin)
+            SelectionAction(Glyph.Pin, if (unpin) "Unpin" else "Pin", some) {
+                // Undo gives back exactly the ones that were pinned before.
+                val before = prefs.pinned.intersect(keys)
+                model.change { it.copy(pinned = if (unpin) it.pinned - keys else it.pinned + keys) }
                 picked.close()
-                model.notices.offer(if (unpin) "Unpinned" else "Pinned", "Undo") { flip(unpin) }
+                model.notices.offer(if (unpin) "Unpinned" else "Pinned", "Undo") {
+                    model.change { it.copy(pinned = it.pinned - keys + before) }
+                }
             }
             val unmute = some && prefs.muted.containsAll(keys)
             SelectionAction(
-                if (unmute) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
+                if (unmute) Glyph.Bell else Glyph.BellOff,
                 if (unmute) "Unmute" else "Mute",
                 some,
             ) {
-                val flip = { on: Boolean -> model.change { it.copy(muted = if (on) it.muted + keys else it.muted - keys) } }
-                flip(!unmute)
+                val before = prefs.muted.intersect(keys)
+                model.change { it.copy(muted = if (unmute) it.muted - keys else it.muted + keys) }
                 picked.close()
-                model.notices.offer(if (unmute) "Notifications on" else "Muted", "Undo") { flip(unmute) }
+                model.notices.offer(if (unmute) "Notifications on" else "Muted", "Undo") {
+                    model.change { it.copy(muted = it.muted - keys + before) }
+                }
             }
             SelectionAction(
-                if (archive) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
+                if (archive) Glyph.Unarchive else Glyph.Archive,
                 if (archive) "Restore" else "Archive",
                 some,
             ) {
@@ -338,11 +367,11 @@ internal fun ColumnScope.Inbox(
                 picked.close()
                 model.notices.offer(moved(keys.size, if (archive) "back" else "to Archived"), "Undo") { shelve(archive) }
             }
-            SelectionAction(Icons.Outlined.SwapHoriz, "Move", some && selected.none { it.latest.members.isNotEmpty() }) {
+            SelectionAction(Glyph.Swap, "Move", some && selected.none { it.latest.members.isNotEmpty() }) {
                 moving = true
             }
             SelectionAction(
-                Icons.Outlined.MarkChatRead,
+                Glyph.Read,
                 "Read",
                 selected.any { it.unread > 0 },
             ) {
@@ -350,10 +379,18 @@ internal fun ColumnScope.Inbox(
                 picked.close()
                 model.notices.tell(if (keys.size == 1) "Marked as read" else "${keys.size} marked as read")
             }
-            SelectionAction(Icons.Outlined.Delete, "Delete", selected.isNotEmpty(), danger = true) {
+            SelectionAction(Glyph.Bin, "Delete", selected.isNotEmpty(), danger = true) {
                 trash(selected.flatMap { it.messages }, picked::close)
             }
         }
+}
+
+/** A bank, a shop and a group have no number to call, and a likely scam gets no quick way to call it. */
+private fun callable(conversation: Conversation): Boolean {
+    val latest = conversation.latest
+    if (latest.members.isNotEmpty() || latest.number.isBlank() || app.chirl.smart.isService(latest.number)) return false
+    val received = conversation.messages.firstOrNull { it.incoming }
+    return latest.personId.isNotEmpty() || received == null || app.chirl.smart.scamSigns(latest.number, received.written).isEmpty()
 }
 
 /** "Moved 3 conversations to Money", in the words the notices use. */
@@ -381,26 +418,6 @@ internal fun Conversation.shelved(prefs: Preferences) =
     (prefs.shelved[address] ?: -1) >= latest.timestamp
 
 @Composable
-internal fun Heading(text: String) {
-    Text(
-        text,
-        Modifier.padding(top = 12.dp, bottom = 4.dp),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-private fun dayLabel(date: LocalDate): String =
-    when (date) {
-        LocalDate.now() -> "Today"
-        LocalDate.now().minusDays(1) -> "Yesterday"
-        else -> date.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
-    }
-
-private fun date(time: Long): LocalDate =
-    Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
-
-@Composable
 private fun ConversationRow(
     conversation: Conversation,
     state: AppState,
@@ -421,19 +438,15 @@ private fun ConversationRow(
     val weight = if (unread) FontWeight.SemiBold else FontWeight.Normal
     Row(
         Modifier.fillMaxWidth()
-            .padding(vertical = if (selecting) 2.dp else 0.dp)
-            .background(
-                if (selected) colors.secondaryContainer else Color.Transparent,
-                RoundedCornerShape(20.dp),
-            )
+            .background(if (selected) colors.secondaryContainer else Color.Transparent)
             .combinedClickable(onLongClickLabel = "Select", onLongClick = hold, onClick = open)
             .semantics { this.selected = selected }
-            .padding(vertical = 10.dp)
-            .padding(end = if (selecting) 12.dp else 0.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .heightIn(min = 74.dp)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selecting) CheckCircle(selected, Modifier.padding(start = 8.dp))
+        if (selecting) CheckCircle(selected)
         Face(person, group = group, number = latest.number)
         Column(Modifier.weight(1f)) {
             Row(
@@ -443,15 +456,15 @@ private fun ConversationRow(
                 Text(
                     name,
                     Modifier.weight(1f, fill = false),
-                    fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (conversation.address in state.prefs?.pinned.orEmpty())
-                    Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), colors.onSurfaceVariant)
+                    Icon(Glyph.Pin, "Pinned", Modifier.size(14.dp), colors.onSurfaceVariant)
                 if (conversation.address in state.prefs?.muted.orEmpty())
                     Icon(
-                        Icons.Outlined.NotificationsOff,
+                        Glyph.BellOff,
                         "Muted",
                         Modifier.size(14.dp),
                         colors.onSurfaceVariant,
@@ -476,23 +489,23 @@ private fun ConversationRow(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        Column(horizontalAlignment = Alignment.End) {
-            val day = date(latest.timestamp)
-            Text(
-                if (day == LocalDate.now()) latest.time else localTime(latest.timestamp, "d MMM"),
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = weight,
-            )
+        Column(Modifier.align(Alignment.Top).padding(top = 3.dp), Arrangement.spacedBy(4.dp), Alignment.End) {
+            When(rowTime(latest.timestamp))
             if (unread)
-                Text(
-                    conversation.unread.toString(),
-                    Modifier.padding(top = 4.dp)
+                Box(
+                    Modifier.defaultMinSize(22.dp, 22.dp)
                         .background(colors.primary, CircleShape)
-                        .padding(horizontal = 7.dp, vertical = 1.dp)
-                        .semantics { contentDescription = "${conversation.unread} unread" },
-                    color = colors.onPrimary,
-                    style = MaterialTheme.typography.labelSmall,
-                )
+                        .padding(horizontal = 6.dp)
+                        .semantics(mergeDescendants = true) { contentDescription = "${conversation.unread} unread" },
+                    Alignment.Center,
+                ) {
+                    Text(
+                        conversation.unread.toString(),
+                        Modifier.silent(),
+                        color = colors.onPrimary,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
         }
     }
 }
@@ -505,6 +518,8 @@ internal fun ColumnScope.Thread(
     model: ConnectModel,
     back: () -> Unit,
     trash: (List<Interaction>, () -> Unit) -> Unit,
+    /** A text to show first, such as the one tapped in Starred. */
+    find: String? = null,
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -539,12 +554,22 @@ internal fun ColumnScope.Thread(
     }
     LifecycleResumeEffect(address) {
         OpenChat.address = address
+        // The chat itself shows what did not go out.
+        messages.firstOrNull()?.let { app.chirl.sms.hideUnsent(context, it.thread) }
         resumed = true
         onPauseOrDispose {
             if (OpenChat.address == address) OpenChat.address = null
             resumed = false
         }
     }
+    // Calls stand between the texts, so the page tells one story. A group has no calls.
+    val calls =
+        remember(state.events, address, person, group) {
+            if (group) emptyList()
+            else state.events.filter { it.id.startsWith("call-") && (if (person != null) it.personId == person.id else it.address == address) }
+        }
+    val story = remember(messages, calls) { newestFirst(messages, calls) }
+    val callLines = callLineNames(state)
     val list = rememberLazyListState()
     val atEnd by remember { derivedStateOf { list.firstVisibleItemIndex == 0 } }
     // A text counts as read once the newest messages are in view, not while scrolled up.
@@ -599,6 +624,11 @@ internal fun ColumnScope.Thread(
         }
     }
 
+    val suspect =
+        remember(messages, person, group, state.prefs?.trusted) {
+            person == null && !group && address !in state.prefs?.trusted.orEmpty() &&
+                messages.firstOrNull { it.incoming }?.let { app.chirl.smart.scamSigns(number, it.written).isNotEmpty() } == true
+        }
     val picked = rememberSaveable(address, saver = Selection.Saver) { Selection() }
     val selected = messages.filter { it.id in picked.ids }
     val selecting = picked.active
@@ -607,8 +637,12 @@ internal fun ColumnScope.Thread(
         SelectionTop(selected.size, messages.size, picked::close) { all ->
             picked.choose(if (all) messages.map { it.id } else emptyList())
         }
-    else Row(verticalAlignment = Alignment.CenterVertically) {
-        SpringIconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+    else Row(
+        Modifier.heightIn(min = 60.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        BackButton(back)
         Row(
             Modifier.weight(1f)
                 .clickable {
@@ -622,35 +656,39 @@ internal fun ColumnScope.Thread(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Face(person, group = group, number = number)
+            Face(person, 42.dp, group = group, number = number)
             Column {
                 Text(
-                    if (group) state.names(members) else person?.name ?: number,
+                    if (group) state.names(members) else person?.name ?: displayNumber(number),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, lineHeight = 24.sp),
                 )
                 Text(
                     when {
                         group -> "${members.size} people"
                         person == null && app.chirl.smart.isService(number) -> "Business sender"
-                        else -> "View timeline"
+                        person == null -> "Not in your contacts"
+                        else -> story.firstOrNull()?.let { lastWords(it) } ?: "No texts yet"
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
                     color = colors.onSurfaceVariant,
                 )
             }
         }
-        if (replies && !group) {
+        // Calling back is what a scam wants, so its page has no button for it.
+        if (replies && !group && !suspect) {
             SpringIconButton({ placeVoiceCall(context, number) }) {
-                Icon(Icons.Outlined.Call, "Call")
+                Icon(Glyph.Phone, "Call")
             }
             VideoButton(person, number)
         }
     }
 
+    // A fake bill is easiest to see beside the sender of the real ones.
+    val honest = remember(state.payments) { state.money.firstOrNull { it.asks() && it.money.channel != app.chirl.smart.Channel.Card }?.message?.number }
     val newest = messages.firstOrNull()
     // Saved, so a photo opened from the chat or a turn of the phone keeps the New message button.
     var seen by rememberSaveable(address) { mutableStateOf(newest?.id) }
@@ -664,28 +702,49 @@ internal fun ColumnScope.Thread(
         }
     }
     LaunchedEffect(atEnd) { if (atEnd) waiting = false }
+    // Once only, so coming back or a new text does not scroll away from where the person was.
+    var found by rememberSaveable(address, find) { mutableStateOf(find == null) }
+    LaunchedEffect(messages.isEmpty(), find) {
+        val at = if (found) -1 else story.indexOfFirst { it.id == find }
+        if (at >= 0) {
+            list.scrollToItem(at)
+            found = true
+        }
+    }
     Box(Modifier.weight(1f).fillMaxWidth()) {
         if (messages.isEmpty() && state.messages == Content.Loading) Loading(Modifier.align(Alignment.Center))
         LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true) {
             itemsIndexed(
-                messages,
+                story,
                 key = { _, it -> it.id },
-                contentType = { _, _ -> "message" },
+                contentType = { _, it -> if (it.id.startsWith("call-")) "call" else "message" },
             ) { index, message ->
                 val still = LocalReducedMotion.current
                 Column(
                     if (still) Modifier
-                    else Modifier.animateItem(tween(120), spring(.7f, 420f), tween(90))
+                    else Modifier.animateItem(tween(120), Springs.sent(), tween(90))
                 ) {
-                    val day = date(message.timestamp)
-                    if (messages.getOrNull(index + 1)?.let { date(it.timestamp) } != day)
+                    val day = dayOf(message.timestamp)
+                    if (story.getOrNull(index + 1)?.let { dayOf(it.timestamp) } != day)
                         Text(
-                            dayLabel(day),
-                            Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            style = MaterialTheme.typography.bodySmall,
+                            lastDay(day),
+                            Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp).semantics { heading() },
+                            style = MaterialTheme.typography.labelMedium,
                             color = colors.onSurfaceVariant,
                         )
+                    if (message.id.startsWith("call-")) {
+                        Column(Modifier.padding(vertical = 4.dp)) {
+                            CallPill(message, hueOf(person)) { go(message.destination()) }
+                            if (!message.missed)
+                                Text(
+                                    callFoot(message, callLines),
+                                    Modifier.padding(start = 16.dp, top = 4.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                        }
+                        return@Column
+                    }
                     message.sender?.let {
                         Text(
                             state.owner(it)?.name ?: it,
@@ -710,6 +769,16 @@ internal fun ColumnScope.Thread(
                             { problem = it },
                             go,
                             busy = message.id in retrying,
+                            starred = state.prefs?.starred(message) == true,
+                            signs =
+                                remember(message.written, person, group, state.prefs?.trusted) {
+                                    if (!message.incoming || person != null || group || address in state.prefs?.trusted.orEmpty())
+                                        emptyList()
+                                    else app.chirl.smart.scamSigns(number, message.written)
+                                },
+                            honest = honest,
+                            block = { model.block(number, true) }.takeUnless { state.directory.blocked(number) },
+                            trust = { model.change { it.copy(trusted = it.trusted + address) } },
                         ) {
                             if (message.unconfirmed) resend = message
                             else again(message)
@@ -723,7 +792,7 @@ internal fun ColumnScope.Thread(
                 { scope.launch { list.animateScrollToItem(0) } },
                 Modifier.align(Alignment.BottomCenter).padding(8.dp),
             ) {
-                Icon(Icons.Outlined.KeyboardArrowDown, null)
+                Icon(Glyph.Down, null)
                 Text("New message")
             }
     }
@@ -765,7 +834,7 @@ internal fun ColumnScope.Thread(
         SelectionActions {
             // Long press already chooses messages, so picking words happens in a window of its own.
             SelectionAction(
-                Icons.Outlined.TextFields,
+                Glyph.Letters,
                 "Select text",
                 selected.size == 1 && selected.single().written.isNotBlank(),
             ) {
@@ -773,7 +842,7 @@ internal fun ColumnScope.Thread(
                 picked.close()
             }
             SelectionAction(
-                Icons.Outlined.ContentCopy,
+                Glyph.Copy,
                 "Copy",
                 selected.any { it.written.isNotBlank() },
             ) {
@@ -785,7 +854,7 @@ internal fun ColumnScope.Thread(
                 picked.close()
             }
             SelectionAction(
-                Icons.AutoMirrored.Outlined.Forward,
+                Glyph.Forward,
                 "Forward",
                 selected.any { it.written.isNotBlank() || it.media.any(Media::forwards) },
             ) {
@@ -800,13 +869,28 @@ internal fun ColumnScope.Thread(
                     val words = chosenNow.map { it.written }.filter(String::isNotBlank)
                     if (words.isEmpty() && files.isEmpty()) problem = "Couldn’t read this attachment."
                     else {
+                        if (files.size < media.size)
+                            model.notices.fail("Forwarding ${files.size} of ${media.size} attachments")
                         model.share(words.joinToString("\n"), files)
                         picked.close()
                         go(Screen(Page.NewMessage))
                     }
                 }
             }
-            SelectionAction(Icons.Outlined.Delete, "Delete", selected.isNotEmpty(), danger = true) {
+            val unstar = selected.isNotEmpty() && selected.all { state.prefs?.starred(it) == true }
+            SelectionAction(
+                if (unstar) Glyph.StarOn else Glyph.Star,
+                if (unstar) "Unstar" else "Star",
+                selected.isNotEmpty(),
+            ) {
+                val these = selected
+                model.change { it.star(these, !unstar) }
+                picked.close()
+                model.notices.offer(if (unstar) "Star removed" else "Starred", "Undo") {
+                    model.change { it.star(these, unstar) }
+                }
+            }
+            SelectionAction(Glyph.Bin, "Delete", selected.isNotEmpty(), danger = true) {
                 // An empty chat has nothing to show, so deleting all of it goes back too.
                 val everything = selected.size == messages.size
                 trash(selected, picked::close)
@@ -831,7 +915,7 @@ internal fun ColumnScope.Thread(
             { go(Screen(Page.Summary, "chat:$number")) },
             Modifier.padding(bottom = 4.dp).heightIn(min = 48.dp),
         ) {
-            Icon(Icons.AutoMirrored.Outlined.Notes, null, Modifier.size(20.dp))
+            Icon(Glyph.Note, null, Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text("Sum up $missed new messages")
         }
@@ -848,48 +932,27 @@ internal fun ColumnScope.Thread(
             problem = it
             if (it != null) haptics.performHapticFeedback(HapticFeedbackType.Reject)
         },
-    ) {
-        if (lines.size > 1 || choice !is LineChoice.Ready)
-            LineMenu(lines, (choice as? LineChoice.Ready)?.id, picking, { picking = it }) { line ->
-                problem = null
-                model.change { it.copy(lines = it.lines + (address to line)) }
-            }
-    }
-}
-
-@Composable
-private fun LineMenu(
-    lines: List<SmsLine>,
-    current: Int?,
-    open: Boolean,
-    setOpen: (Boolean) -> Unit,
-    choose: (Int) -> Unit,
-) {
-    Box {
-        TextButton({ setOpen(true) }, enabled = lines.isNotEmpty()) {
-            Text(
-                lines.find { it.id == current }?.label
-                    ?: if (lines.isEmpty()) "No SIM" else "Choose SIM"
-            )
-        }
-        DropdownMenu(open && lines.isNotEmpty(), { setOpen(false) }) {
-            lines.forEach { line ->
-                DropdownMenuItem(
-                    { Text(line.label) },
-                    {
-                        setOpen(false)
-                        choose(line.id)
-                    },
-                )
+        from = lines.find { it.id == (choice as? LineChoice.Ready)?.id }?.label.takeIf { lines.size > 1 },
+        choose = { picking = true }.takeIf { lines.size > 1 || choice !is LineChoice.Ready },
+    )
+    if (picking && lines.isNotEmpty())
+        ChirlSheet("Send from", { picking = false }) {
+            Group {
+                lines.forEach { line ->
+                    AnswerRow(line.label, chosen = line.id == (choice as? LineChoice.Ready)?.id) {
+                        picking = false
+                        problem = null
+                        model.change { it.copy(lines = it.lines + (address to line.id)) }
+                    }
+                }
             }
         }
-    }
 }
 
 @Composable
 internal fun VideoButton(person: Person?, number: String) {
     var asking by remember { mutableStateOf(false) }
-    SpringIconButton({ asking = true }) { Icon(Icons.Outlined.Videocam, "Video call") }
+    SpringIconButton({ asking = true }) { Icon(Glyph.Video, "Video call") }
     if (asking)
         VideoSheet(person ?: Person("", number, number, hue = 3), number) { asking = false }
 }
@@ -901,6 +964,11 @@ private fun Bubble(
     report: (String) -> Unit,
     go: (Screen) -> Unit,
     busy: Boolean,
+    starred: Boolean,
+    signs: List<String>,
+    honest: String?,
+    block: (() -> Unit)?,
+    trust: () -> Unit,
     retry: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -909,9 +977,8 @@ private fun Bubble(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
     ) {
-        val shape =
-            if (mine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
-            else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
+        val shape = if (mine) Corners.Mine else Corners.Theirs
+        val links = signs.isNotEmpty() && findLinks(message.written).isNotEmpty()
         message.media.forEach { MediaTile(it, shape, go, report) }
         message.download?.let { DownloadCard(message, it, shape, download) }
         // A photo without text has no caption, and a waiting one has nothing to show yet.
@@ -924,49 +991,106 @@ private fun Bubble(
                 lineHeight = 54.sp,
             )
         else if (text.isNotBlank() || (message.media.isEmpty() && message.download == null))
-            Surface(
-                Modifier.widthIn(max = 300.dp),
-                shape = shape,
-                color = if (mine) colors.secondaryContainer else colors.surfaceContainer,
-                contentColor = if (mine) colors.onSecondaryContainer else colors.onSurface,
-            ) {
-                Text(linked(text), Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+            Said(mine) {
+                Text(
+                    // A suspicious link stays off until the person says that the sender is fine.
+                    if (signs.isNotEmpty()) struckLinks(text)
+                    // A link in your own bubble keeps the colour of the words, which is easy to read there.
+                    else linked(text, if (mine) colors.onPrimary else colors.primary),
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
             }
         if (message.code != null) CopyCode(message)
-        if (message.failed)
+        if (message.failed || message.undelivered)
             TextButton(retry, enabled = !busy) {
                 Icon(
-                    Icons.Outlined.ErrorOutline,
+                    Glyph.Warn,
                     null,
                     Modifier.size(16.dp),
                     tint = colors.error,
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    if (message.unconfirmed) "May not have sent. Send again" else "Not sent. Retry",
+                    when {
+                        message.undelivered -> "Not delivered. Send again"
+                        message.unconfirmed -> "May not have sent. Send again"
+                        else -> "Not sent. Retry"
+                    },
                     color = colors.error,
                 )
             }
         else
-            Text(
-                message.time +
-                    when {
-                        !mine -> ""
-                        message.pending -> ", sending"
-                        message.delivered -> ", delivered"
-                        else -> ", sent"
-                    },
-                Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
+            Row(
+                Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (starred) Icon(Glyph.StarOn, "Starred", Modifier.size(14.dp), colors.primary)
+                Text(
+                    message.time +
+                        when {
+                            links -> ", link turned off"
+                            !mine -> ""
+                            message.pending -> ", sending"
+                            message.delivered -> ", delivered"
+                            else -> ", sent"
+                        },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        if (signs.isNotEmpty()) ScamCard(signs, honest?.takeIf { BILLS.containsMatchIn(text) }, block, trust)
+    }
+}
+
+/** A scam that talks about a bill can be checked against the real one. */
+private val BILLS = Regex("""\b(?:bill|electric\w*|power|gas|water)\b""", RegexOption.IGNORE_CASE)
+
+/** Says why, so the person can judge. */
+@Composable
+private fun ScamCard(signs: List<String>, honest: String?, block: (() -> Unit)?, trust: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    SpeakCard(Modifier.padding(top = 16.dp), colors.errorContainer, colors.onErrorContainer, padding = PaddingValues(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Icon(Glyph.Warn, null, Modifier.size(30.dp))
+            Text("This may be a scam", style = MaterialTheme.typography.headlineSmall.copy(fontSize = 27.sp, lineHeight = 31.sp))
+        }
+        Column(Modifier.padding(start = 4.dp)) {
+            signs.forEach { sign ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("•", Modifier.silent())
+                    Text(sign, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp))
+                }
+            }
+        }
+        honest?.let { Text("Your real bills come from $it.", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp)) }
+        Joined(
+            listOfNotNull(block?.let { Part("Block", Glyph.Shield, tap = it) }, Part("Not a scam", tap = trust)),
+            quiet = colors.background,
+            main = if (block != null) 0 else -1,
+            height = 60.dp,
+            round = 28.dp,
+            strong = colors.error,
+            onStrong = colors.onError,
+        )
+    }
+}
+
+/** The words as they came, with each link struck out and not tappable. */
+@Composable
+private fun struckLinks(text: String): AnnotatedString {
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    return remember(text, quiet) {
+        buildAnnotatedString {
+            append(text)
+            findLinks(text).forEach { addStyle(SpanStyle(color = quiet, textDecoration = TextDecoration.LineThrough), it.range.first, it.range.last + 1) }
+        }
     }
 }
 
 /** Web and mail addresses underlined in the link colour. Tapping one opens it. */
 @Composable
-internal fun linked(text: String): AnnotatedString {
-    val color = MaterialTheme.colorScheme.primary
+internal fun linked(text: String, color: Color = MaterialTheme.colorScheme.primary): AnnotatedString {
     return remember(text, color) {
         val links = findLinks(text)
         if (links.isEmpty()) AnnotatedString(text)

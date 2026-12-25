@@ -39,6 +39,30 @@ class SmsModelTest {
     }
 
     @Test
+    fun aSendAfterTheRestartIsNotLost() {
+        val sent = SendAttempt(1, 1, 1, startedAt = 5_000)
+        assertFalse(sent.lost(6_000, restarted = true, booted = 4_000))
+        assertTrue(sent.lost(6_000, restarted = true, booted = 5_500))
+    }
+
+    @Test
+    fun aLateSuccessClearsAFailureNobodyReported() {
+        val unheard = three.copy(failed = true, unheard = true)
+        assertTrue(unheard.sentPart(0, true).sentPart(1, true).sentPart(2, true).allSent)
+        assertTrue(unheard.sentPart(0, true).failed)
+        // A real failure is final.
+        assertFalse(unheard.sentPart(0, false).sentPart(0, true).sentPart(1, true).sentPart(2, true).allSent)
+    }
+
+    @Test
+    fun linksKeepEveryRecipientAndEveryWord() {
+        assertEquals(SmsLink(listOf("+1", "+2"), "a & b"), smsLink("+1,%2B2?body=a%20%26%20b", null))
+        assertEquals(SmsLink(emptyList(), "1+1"), smsLink("?body=1+1", null))
+        assertEquals("own", smsLink("+1?body=other", "own").body)
+        assertEquals("50%", smsLink("+1?body=50%", null).body)
+    }
+
+    @Test
     fun statusReportsAreNotOverstated() {
         assertEquals(Delivery.Delivered, deliveryStatus(0))
         assertEquals(Delivery.Pending, deliveryStatus(0x20))

@@ -20,6 +20,8 @@ data class Trip(
     val time: LocalTime? = null,
     val seat: String? = null,
     val cancelled: Boolean = false,
+    /** "Booked", "Confirmed", "Waiting 12" or "RAC 4", as the railway says it. */
+    val status: String? = null,
 )
 
 private fun rule(text: String) = Regex(text, RegexOption.IGNORE_CASE)
@@ -33,7 +35,9 @@ private val BUS = rule("""\bbus\b""")
 private val TRAIN_NUMBER = rule("""\b(?:trn|train(?: no\.?)?)\s*[:\-]?\s*(\d{5})\b""")
 private val FLIGHT_NUMBER = rule("""\bflight\s+(?:no\.?\s*)?([a-z0-9]{2})\s?(\d{3,4})\b""")
 // Station and airport codes are capitals: "BCT-NDLS", "DEL to BOM". Places are names: "Pune to Goa".
-private val CODES = Regex("""\b([A-Z]{3,5})\s*(?:-|to)\s*([A-Z]{3,5})\b""")
+private val CODES = Regex("""\b([A-Z]{3,12})\s*(?:-|to)\s*([A-Z]{3,12})\b""")
+// Capitals that name a part of the ticket, not a place.
+private val PARTS = setOf("PNR", "TRN", "DOJ", "TRAIN", "FLIGHT", "BUS", "COACH", "BERTH", "SEAT", "CLASS", "STATUS", "SMS")
 private val PLACES = Regex("""\b([A-Z][a-z]+(?: [A-Z][a-z]+)?) to ([A-Z][a-z]+(?: [A-Z][a-z]+)?)\b""")
 private val DOJ = rule("""\bdoj\s*[:\-]?\s*(\d{1,2})-(\d{1,2})-(\d{2,4})\b""")
 private val NAMED = rule("""\b(\d{1,2})[\s\-]([a-z]{3})[a-z]*(?:[\s\-,]+(\d{4}))?\b""")
@@ -41,6 +45,10 @@ private val CLOCK = Regex("""\b([01]?\d|2[0-3]):([0-5]\d)\b""")
 private val BERTH = Regex("""\b([A-Z]{1,2}\d{1,2})\s+(?:berth\s+)?(\d{1,3})\b""")
 private val COACH_BERTH = rule("""\bcoach\s+([a-z]{1,2}\d{1,2})\s*,?\s*berth\s+(\d{1,3})\b""")
 private val SEAT = rule("""\bseats?\s*(?:no\.?)?\s*[:\-]?\s*([a-z]?\d{1,3}[a-z]?)\b""")
+private val WAITING = Regex("""\b(?:[A-Z]{2})?WL\s*/?\s*(\d{1,3})\b""")
+private val RAC = Regex("""\bRAC\s*/?\s*(\d{1,3})?\b""")
+private val CONFIRMED = Regex("""\bCNF\b|(?i:\bconfirmed\b)""")
+private val BOOKED = rule("""\bbooked\b""")
 private val CANCELLED = rule("""\bcancel(?:led|lation)\b""")
 private val MONTH_NAMES = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
@@ -75,7 +83,12 @@ fun readTrip(text: String, sender: String, sentAt: Long = 0, zone: ZoneId = Zone
             else -> return null
         }
     val sent = Instant.ofEpochMilli(sentAt).atZone(zone).toLocalDate()
-    val route = CODES.find(text) ?: PLACES.find(text)
+    val route =
+        CODES.findAll(text).firstOrNull { it.groupValues[1] !in PARTS && it.groupValues[2] !in PARTS } ?: PLACES.find(text)
+    // "PUNE-MUMBAI" are names in capitals. "BCT-NDLS" are codes and stay as they are.
+    val named = route != null && route.groupValues.drop(1).any { it.length > 4 }
+    fun place(i: Int) =
+        route?.groupValues?.get(i)?.let { if (named && it.all(Char::isUpperCase)) it.lowercase().replaceFirstChar(Char::uppercase) else it }
     return Trip(
         kind,
         pnr,
@@ -85,8 +98,8 @@ fun readTrip(text: String, sender: String, sentAt: Long = 0, zone: ZoneId = Zone
                 TripKind.Flight -> FLIGHT_NUMBER.find(text)?.let { it.groupValues[1].uppercase() + " " + it.groupValues[2] }
                 TripKind.Bus -> null
             },
-        from = route?.groupValues?.get(1),
-        to = route?.groupValues?.get(2),
+        from = place(1),
+        to = place(2),
         day = journeyDay(text, sent),
         time = CLOCK.find(text)?.let { LocalTime.of(it.groupValues[1].toInt(), it.groupValues[2].toInt()) },
         seat =
@@ -94,6 +107,10 @@ fun readTrip(text: String, sender: String, sentAt: Long = 0, zone: ZoneId = Zone
                 (COACH_BERTH.find(text) ?: BERTH.find(text))?.let { it.groupValues[1].uppercase() + " " + it.groupValues[2] }
             else SEAT.find(text)?.groupValues?.get(1)?.uppercase(),
         cancelled = CANCELLED.containsMatchIn(text),
+        status =
+            WAITING.findAll(text).lastOrNull()?.let { "Waiting " + it.groupValues[1] }
+                ?: RAC.findAll(text).lastOrNull()?.let { ("RAC " + it.groupValues[1]).trim() }
+                ?: if (CONFIRMED.containsMatchIn(text)) "Confirmed" else if (BOOKED.containsMatchIn(text)) "Booked" else null,
     )
 }
 
@@ -109,6 +126,7 @@ private fun Trip.filledFrom(older: Trip) =
         day = day ?: older.day,
         time = time ?: older.time,
         seat = seat ?: older.seat,
+        status = status ?: older.status,
     )
 
 /**

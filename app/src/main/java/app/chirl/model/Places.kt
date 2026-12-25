@@ -15,7 +15,23 @@ class Places(private val handle: SavedStateHandle) {
     val lane: StateFlow<String> = handle.getStateFlow(LANE, "Personal")
 
     fun lane(name: String) {
+        handle[FIRST] = true
         handle[LANE] = name
+    }
+
+    /** Messages shows only conversations with something unread. */
+    /** The lane the person wants first, until they turn to another one. */
+    fun firstLane(name: String) {
+        if (!handle.contains(FIRST)) {
+            handle[FIRST] = true
+            handle[LANE] = name
+        }
+    }
+
+    val unread: StateFlow<Boolean> = handle.getStateFlow(UNREAD, false)
+
+    fun unread(only: Boolean) {
+        handle[UNREAD] = only
     }
 
     /** Empty for all calls, "missed", or a SIM. */
@@ -56,6 +72,8 @@ class Places(private val handle: SavedStateHandle) {
 
     private companion object {
         const val LANE = "lane"
+        const val FIRST = "lane.first"
+        const val UNREAD = "unread"
         const val CALLS = "callFilter"
         const val SCROLL = "scroll."
         const val LINK_PAGE = "link.page"

@@ -19,14 +19,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Business
-import androidx.compose.material.icons.filled.Cake
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,15 +40,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.util.UUID
 import kotlinx.coroutines.launch
-
-internal val avatarPalette =
-    listOf(
-        Color(0xFFC6E6D0),
-        Color(0xFFFFE0B9),
-        Color(0xFFB5E8DE),
-        Color(0xFFFFD2DA),
-        Color(0xFFC9E2FF),
-    )
 
 @Composable
 fun ContactForm(
@@ -185,7 +168,7 @@ fun ContactForm(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                avatarPalette.forEachIndexed { i, color ->
+                hues().forEachIndexed { i, (color) ->
                     Box(
                         Modifier.size(48.dp)
                             .selectable(hue == i, role = Role.RadioButton) { hue = i }
@@ -246,18 +229,18 @@ fun ContactForm(
                             else null,
                     )
                     SpringIconButton({ others = others.filterIndexed { n, _ -> n != i } }) {
-                        Icon(Icons.Default.Close, "Remove this number")
+                        Icon(Glyph.Close, "Remove this number")
                     }
                 }
             }
             if (others.size < 8)
-                QuickAction("Add number", Icons.Default.Phone, Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                QuickAction("Add number", Glyph.Phone, Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     others = others + ""
                 }
             listOf(
-                    Triple("email", "Add email", Icons.Default.Email),
-                    Triple("company", "Add company", Icons.Default.Business),
-                    Triple("birthday", "Add birthday", Icons.Default.Cake),
+                    Triple("email", "Add email", Glyph.Mail),
+                    Triple("company", "Add company", Glyph.Shop),
+                    Triple("birthday", "Add birthday", Glyph.Cake),
                 )
                 .forEach { (key, title, icon) ->
                     if (key in expanded) {
@@ -358,7 +341,7 @@ fun ContactForm(
                         strokeWidth = 2.dp,
                     )
                 else {
-                    Icon(Icons.Default.Check, null)
+                    Icon(Glyph.Check, null)
                     Spacer(Modifier.width(10.dp))
                     Text(if (initial == null) "Save contact" else "Save changes")
                 }
@@ -398,7 +381,7 @@ fun ContactForm(
 
 internal fun validMobile(raw: String): Boolean {
     val number = raw.trim()
-    return number.matches(Regex("""[+]?[0-9() .-]+""")) && number.count(Char::isDigit) in 7..15
+    return number.matches(Regex("""[+]?[0-9() .-]+""")) && number.count(Char::isDigit) in 3..15
 }
 
 internal fun initials(name: String): String =
@@ -471,7 +454,7 @@ fun QuickAction(
             color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.titleMedium,
         )
-        Icon(Icons.Default.Add, null, tint = MaterialTheme.colorScheme.primary)
+        Icon(Glyph.Plus, null, tint = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -485,7 +468,7 @@ fun SimSelector(
     if (availableLabels.size > 1)
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             availableLabels.forEachIndexed { i, label ->
-                FilterChip(selected == i, { onSelect(i) }, label = { Text(label) })
+                PickChip(label, selected == i) { onSelect(i) }
             }
         }
 }

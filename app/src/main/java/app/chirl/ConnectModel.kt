@@ -6,6 +6,10 @@ import app.chirl.widget.Widgets
 import android.app.Application
 import app.chirl.phone.MissedCalls
 import app.chirl.model.Vault
+import app.chirl.data.BackupPlan
+import app.chirl.phone.CallSettings
+import kotlinx.coroutines.flow.drop
+import app.chirl.data.BackupPlans
 import app.chirl.data.Merged
 import app.chirl.data.ArchiveException
 import android.net.Uri
@@ -102,6 +106,7 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
                 state.update { it.copy(planned = loaded) }
             }
         }
+        viewModelScope.launch { notesRevision.drop(1).collect { profile.loadNotes() } }
         viewModelScope.launch { graph.recordings.revision.collect { loadRecordings() } }
         viewModelScope.launch {
             // The composer keeps its own text, so the rest of the app only needs drafts once typing
@@ -134,8 +139,11 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
                 .collectLatest {
                     delay(300)
                     attempt {
-                        links.settle(state.value).forEach { (old, now) ->
-                            profile.move(old, now, repos.reminders::move)
+                        // Moving changes what is watched here, which would stop the move halfway.
+                        withContext(kotlinx.coroutines.NonCancellable) {
+                            links.settle(state.value).forEach { (old, now) ->
+                                attempt { profile.move(old, now, repos.reminders::move) }
+                            }
                         }
                     }
                 }
@@ -150,7 +158,9 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
             profile.change {
                 // Only notices that still exist are worth remembering, so the list stays small.
                 val alive = shown.mapTo(HashSet(), Interaction::id)
-                val kept = if (shown.isEmpty()) it.dismissed else it.dismissed.filterTo(HashSet()) { id -> id in alive }
+                // Bills count too, so without the texts nothing can be said to be gone.
+                val whole = state.value.calls is Content.Ready && state.value.messages is Content.Ready
+                val kept = if (shown.isEmpty() || !whole) it.dismissed else it.dismissed.filterTo(HashSet()) { id -> id in alive }
                 it.copy(dismissed = kept + events.map(Interaction::id))
             }
             attempt {
@@ -164,40 +174,119 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
         }
     }
 
-    fun saveBackup(target: Uri, passphrase: CharArray, done: (Boolean) -> Unit) {
+    private val plans = BackupPlans(app)
+    private val backing = MutableStateFlow<BackupPlan?>(null)
+    /** What the person chose about backups. Null until it is read. */
+    val backup = backing.asStateFlow()
+
+    init {
+        viewModelScope.launch { attempt { plans.arm() } }
+        // A tile changed a setting while Chirl was open, so the copy here would overwrite it.
+        viewModelScope.launch { CallSettings.outside.drop(1).collect { attempt { profile.replace {} } } }
+    }
+
+    fun readBackupPlan() = planned { }
+
+    /** Changes the plan, then shows what is really stored. */
+    private fun planned(work: suspend () -> Unit): Job =
         viewModelScope.launch {
-            val saved = attempt { vault.save(target, passphrase) }
-            passphrase.fill(' ')
-            done(saved)
+            attempt(work)
+            backing.value = plans.load()
+        }
+
+    fun changeBackup(change: (BackupPlan) -> BackupPlan) =
+        planned { plans.save(change(plans.load())) }
+
+    /** [failed] runs when the place was not kept, so nothing goes on waiting for it. */
+    fun chooseBackup(target: Uri, failed: () -> Unit) = planned {
+        var kept = false
+        attempt { kept = plans.choose(target) }
+        if (!kept) {
+            notices.fail("That place can’t be used. Choose another.")
+            failed()
         }
     }
 
-    fun openBackup(
-        source: Uri,
-        passphrase: CharArray,
-        done: (Merged?, ArchiveException?) -> Unit,
-    ) {
+    fun lockBackup(passphrase: CharArray, failed: () -> Unit) = planned {
+        if (!attempt { plans.lock(passphrase) }) {
+            notices.fail("Couldn’t set the passphrase. Try again.")
+            failed()
+        }
+    }
+
+    fun backUpNow() {
+        viewModelScope.launch {
+            var saved = false
+            attempt { saved = plans.run() }
+            backing.value = plans.load()
+            if (saved) notices.tell("Backup saved and checked")
+            else notices.fail("Couldn’t save the backup. Nothing in Chirl changed.")
+        }
+    }
+
+    /** What the Restore page shows. It lives here, so turning the phone does not lose it. */
+    data class Restoring(
+        val file: Uri? = null,
+        val busy: String? = null,
+        val problem: String? = null,
+        val found: Merged? = null,
+        val done: Boolean = false,
+    )
+
+    private val restoreNow = MutableStateFlow(Restoring())
+    val restoring = restoreNow.asStateFlow()
+
+    /** Set once the page is gone, so the end is told as a notice instead. */
+    private var restoreLeft = false
+
+    fun restoreFrom(file: Uri) = restoreNow.update { it.copy(file = file, problem = null) }
+
+    fun restoreFresh() = restoreNow.update { it.copy(problem = null) }
+
+    fun openRestore() {
+        restoreLeft = false
+    }
+
+    fun leaveRestore() {
+        restoreLeft = true
+        if (restoreNow.value.busy == null) restoreNow.value = Restoring()
+    }
+
+    fun openBackup(passphrase: CharArray) {
+        val source = restoreNow.value.file ?: return
+        if (restoreNow.value.busy != null) return
+        restoreNow.update { it.copy(busy = "Checking the backup", problem = null) }
         viewModelScope.launch {
             try {
-                done(vault.open(source, passphrase), null)
+                val found = vault.open(source, passphrase)
+                restoreNow.update { it.copy(busy = null, found = found) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                done(null, e as? ArchiveException)
+                restoreNow.update { it.copy(busy = null, problem = (e as? ArchiveException).words()) }
             } finally {
                 passphrase.fill(' ')
             }
+            if (restoreLeft) restoreNow.value = Restoring()
         }
     }
 
-    fun restoreBackup(merged: Merged, done: (Boolean) -> Unit) {
+    fun restoreBackup() {
+        val merged = restoreNow.value.found ?: return
+        if (restoreNow.value.busy != null) return
+        restoreNow.update { it.copy(busy = "Restoring", problem = null) }
         viewModelScope.launch {
             var restored = false
             profile.replace { restored = attempt { vault.restore(merged) } }
             history.reloadAll()
             profile.loadNotes()
             loadReminders()
-            done(restored)
+            val problem = "Couldn’t restore. Everything is as it was before."
+            restoreNow.update { it.copy(busy = null, done = restored, problem = problem.takeIf { !restored }) }
+            if (restoreLeft) {
+                if (restored) notices.tell("Your backup is restored") else notices.fail(problem)
+                restoreNow.value = Restoring()
+            }
         }
     }
 
@@ -270,6 +359,8 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
             }
         viewModelScope.launch {
             if (!profile.open()) return@launch
+            // A second window, or a tile, may have changed a setting meanwhile.
+            attempt { profile.replace {} }
             // While Chirl is away, [changes] still reports what changed. Coming back reads
             // everything only when access changed, after a long time away, or on Retry.
             val now = android.os.SystemClock.elapsedRealtime()
@@ -376,7 +467,10 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
                     if (files.isEmpty()) "Chirl couldn’t read this file"
                     else "Chirl took ${files.size} of $offered files"
                 )
-            if (text.isBlank() && files.isEmpty()) return@launch
+            if (text.isBlank() && files.isEmpty()) {
+                if (offered == 0) notices.fail("There was nothing in it that Chirl can send")
+                return@launch
+            }
             share(text, files)
             places.open(Screen(Page.NewMessage))
         }
@@ -389,16 +483,31 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
         val value = handed.value ?: return
         hand(null)
         addToDraft(number, value.text)
-        if (value.files.isNotEmpty())
-            ready.update { it + (addressKey(number) to value.files.map(File::getPath)) }
+        if (value.files.isNotEmpty()) attach(number) { it + value.files.map(File::getPath) }
     }
 
-    private val ready = MutableStateFlow(emptyMap<String, List<String>>())
+    // Kept by Android too, so attachments survive Chirl being closed in the background.
+    private val ready =
+        MutableStateFlow(
+            handle.get<Array<String>>(WAITING_FILES).orEmpty()
+                .map { it.substringBefore('\n') to it.substringAfter('\n') }
+                .filter { File(it.second).exists() }
+                .groupBy({ it.first }, { it.second })
+        )
 
-    /** Files for a conversation that its composer has not picked up yet. */
+    /** What waits to be sent in each conversation. It stays when the composer leaves the screen. */
     val files = ready.asStateFlow()
 
-    fun takeFiles(number: String) = ready.update { it - addressKey(number) }
+    /** Changes what waits in one conversation, up to what one message can carry. */
+    fun attach(number: String, change: (List<String>) -> List<String>) {
+        val key = addressKey(number)
+        val wanted = change(ready.value[key].orEmpty()).distinct()
+        val most = app.chirl.sms.MAX_PHOTOS
+        if (wanted.size > most) notices.fail("One message can carry $most attachments. The rest were left out.")
+        ready.update { if (wanted.isEmpty()) it - key else it + (key to wanted.take(most)) }
+        handle[WAITING_FILES] =
+            ready.value.flatMap { (chat, paths) -> paths.map { chat + "\n" + it } }.toTypedArray()
+    }
 
     /** [clearDraft] when the words came from the composer, which now has nothing left to send. */
     fun plan(text: Planned, clearDraft: Boolean, done: (Boolean) -> Unit) {
@@ -409,8 +518,27 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
         }
     }
 
-    fun cancelPlanned(id: String, done: () -> Unit) {
-        viewModelScope.launch { if (attempt { planned.delete(id) }) done() }
+    /** Saves a text that is already scheduled. [done] is true once nothing is left to do here. */
+    fun editPlanned(text: Planned, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            var waiting = true
+            val saved = attempt { waiting = planned.edit(text) }
+            if (saved && !waiting) notices.fail(GONE_OUT)
+            done(saved)
+        }
+    }
+
+    fun cancelPlanned(text: Planned, done: () -> Unit) {
+        viewModelScope.launch {
+            var waiting = true
+            if (!attempt { waiting = planned.delete(text.id) }) {
+                notices.fail("Couldn’t cancel this text. Try again.")
+                return@launch
+            }
+            done()
+            if (waiting) notices.offer("Scheduled text cancelled", "Undo") { plan(text, clearDraft = false) {} }
+            else notices.fail(GONE_OUT)
+        }
     }
 
     fun suggestDraft(number: String, body: String) = graph.drafts.suggest(number, body)
@@ -421,9 +549,15 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
         body: String,
         photos: List<File>,
         line: Int,
+        /** What stands in the composer, without the signature. */
+        draft: String = body,
         done: (Boolean) -> Unit,
     ) {
-        viewModelScope.launch { graph.outbox.send(number, body, photos, line)?.let(done) }
+        viewModelScope.launch {
+            val saved = graph.outbox.send(number, body, photos, line, draft) ?: return@launch
+            if (saved && photos.isNotEmpty()) attach(number) { it - photos.map(File::getPath).toSet() }
+            done(saved)
+        }
     }
 
     fun retryMessage(event: Interaction, line: Int, done: (Boolean) -> Unit) {
@@ -468,10 +602,15 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
         state.update { it.copy(blocked = blocked) }
     }
 
-    fun block(number: String, on: Boolean) {
+    fun block(number: String, on: Boolean) = block(listOf(number), on)
+
+    /** All numbers of one person together, so one Undo gives all of them back. */
+    fun block(numbers: List<String>, on: Boolean) {
         viewModelScope.launch {
-            if (attempt { if (on) blocking.block(number) else blocking.unblock(number) })
-                notices.offer(if (on) "Blocked" else "Unblocked", "Undo") { block(number, !on) }
+            // Undo leaves a number alone that was blocked, or free, before.
+            val changing = numbers.filter { state.value.directory.blocked(it) != on }.ifEmpty { numbers }
+            if (attempt { changing.forEach { if (on) blocking.block(it) else blocking.unblock(it) } })
+                notices.offer(if (on) "Blocked" else "Unblocked", "Undo") { block(changing, !on) }
             else notices.fail("Couldn’t change the block list. Check phone access in Setup.")
             loadBlocked()
         }
@@ -545,7 +684,9 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
 
     /** Gives the notes of a deleted contact to someone who still exists. */
     fun moveNotes(from: String, to: String) {
-        viewModelScope.launch { attempt { profile.move(from, to, repos.reminders::move) } }
+        viewModelScope.launch {
+            if (!attempt { profile.move(from, to, repos.reminders::move) }) notices.fail("Couldn’t move these notes. Try again.")
+        }
     }
 
     fun setRingtone(person: Person, sound: android.net.Uri?, done: (Boolean) -> Unit) {
@@ -566,5 +707,7 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
         const val DRAFTS_SETTLE = 400L
         const val SHARED_TEXT = "shared.text"
         const val SHARED_FILES = "shared.files"
+        const val WAITING_FILES = "waiting-files"
+        const val GONE_OUT = "This text has already gone out"
     }
 }

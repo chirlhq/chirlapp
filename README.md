@@ -20,7 +20,7 @@ It is in development (version 0.9.16) and not yet in the Play Store.
 - Replaces the phone and SMS apps: calls, video calls, texts and photo messages.
 - One timeline per person, with private notes and reminders.
 - Finance texts, one-time codes and spam kept apart from conversations.
-- Encrypted backup to a file you choose.
+- Encrypted backup to a file you choose, by hand or daily or weekly.
 
 ## Privacy
 
@@ -79,8 +79,13 @@ The drawings are made in `design/hairline`, one `.js` file each. Open a `hairlin
 - Contacts: favourites, several numbers with a main one, photos, ringtone and SIM per person, block, mute, share, import and export of .vcf files, duplicate finder and merge. Phone contacts are edited in the phone’s own editor. Local entries stay in Chirl.
 - Activity shows at most one suggestion: a missed call, then an unanswered text, then a bill due soon. A dial attempt nobody answered does not clear it. The notification centre lists calls and updates, and dismissing one never touches the call or text.
 - Calls use the current dialer by default. Opting into the Android dialer role enables Telecom integration and call history with the appropriate grants. Exercise incoming calls and notification controls on an emulator. Multi-SIM, Bluetooth and locked-screen behaviour need hardware testing.
-- The keypad finds people while you type, by the letters on the keys, by initials or by any part of a number (`phone/KeypadSearch.kt`). Holding 0 types +, holding delete clears the number, and Call with nothing typed brings back the last number called.
-- The call screen shows the saved name, silences ringing, sends a reply when declining, and switches between two calls. While the phone is at the ear a proximity lock turns the screen off. The emulator only has a speaker, so this needs a real phone.
+- The keypad finds people while you type, by the letters on the keys, by initials or by any part of a number (`phone/KeypadSearch.kt`). A number copied in the last ten minutes can be pasted with one tap; Chirl reads it only then. Holding 0 types +, holding delete clears the number, and Call with nothing typed brings back the last number called.
+- The call screen shows the person, why they may be calling (a missed call, a last text) and one tray with the buttons. Slide or tap to answer. It silences ringing, sends a reply when declining, and switches between two calls. While you call someone, one tap texts them a reason, and you can choose a text or a reminder for when nobody answers. During a call, notes keep the time they were written (`phone/CallPanels.kt`). A locked phone hides the history. After a call one page offers a note, a reminder and a text (`phone/CallAfter.kt`). While the phone is at the ear a proximity lock turns the screen off. The emulator only has a speaker, so this needs a real phone.
+- On a wide screen, such as an unfolded phone, the list stays on the left and what you open appears on the right (`Panes.kt`).
+- Shared pieces live in `Parts.kt` and `Joined.kt`, and people's colours in `Faces.kt`. A new screen uses these and draws nothing of its own. `tools/gallery.sh OUT` takes a picture of every screen with made-up people.
+- Swiping a conversation to call or archive is off until turned on in Inbox rules, because a sideways swipe moves between tabs (`SwipeRow.kt`).
+- Appearance: system, light or dark, wallpaper colours on Android 12 and newer, and a pure black dark theme.
+- A text from an unsaved ordinary number is marked as a possible scam when it tells a known story, presses you and wants something (`smart/Scam.kt`). Its links stay off until you tap Not a scam. The rules are fixed and can miss one.
 - Until Chirl is the SMS app, Messages saves encrypted text drafts and the system SMS app sends them. Video opens WhatsApp for the user to initiate the call.
 
 ### Texts and photo messages
@@ -95,7 +100,7 @@ The drawings are made in `design/hairline`, one `.js` file each. Open a `hairlin
 | E05 | Scheduled texts with a set SIM. One that is more than 10 minutes late is held and needs a tap. Never sent twice. |
 | Emoji | Picker with recent emoji. A message of one to three emoji is drawn large. |
 | Delete | Hold a message or conversation to select it, then delete one or many. Deleted messages stay encrypted in Trash for 30 days, photos included, and can be restored. `Trash.kt` checks the copy before it removes an original, and finishes interrupted work at the next start. Uninstalling Chirl deletes Trash. |
-| Codes | Login and delivery codes are recognised on the phone with fixed rules (`smart/Codes.kt`). The alert has Copy code and Delete, and shows a countdown if the text says how long the code lasts. The code never appears on the lock screen. Codes that arrive while Chirl is the SMS app move to Trash after 24 hours, except from saved contacts. Older ones wait for "Delete old codes". |
+| Codes | Login and delivery codes are recognised on the phone with fixed rules (`smart/Codes.kt`). The alert is named after the sender, such as Quikpy login code. It has Copy code and Delete, and shows a countdown if the text says how long the code lasts. The code never appears on the lock screen. Codes that arrive while Chirl is the SMS app move to Trash after 24 hours, except from saved contacts. Older ones wait for "Delete old codes". |
 | RCS | Not available. Android has no public RCS API, and the permission it needs is only given to system and carrier apps. Groups work as MMS, where everyone sees every reply. |
 
 - Android's MMS service does the network work. `MmsPdu.kt` reads and writes the message format, because Android hides its own. Some carriers do not offer MMS, and Chirl then says so before sending.
@@ -124,8 +129,8 @@ The drawings are made in `design/hairline`, one `.js` file each. Open a `hairlin
 | Video calls | Carrier video (ViLTE) through Android's call system when the SIM offers it: start, switch from voice, accept or refuse a request, camera off, flip, back to voice. WhatsApp is a hand-off and needs a tap. |
 | F03 | Payments and bills are read from bank texts with fixed rules (`smart/Money.kt`, `smart/Ledger.kt`). Only service senders count, never a person. Unknown values say so, and each one can be corrected. No balance is guessed. |
 | C02 | Search understands phrases such as "missed calls" or "UPI payments today" (`smart/Query.kt`, `smart/Find.kt`). Other words search people, texts, notes and reminders. |
-| G02, G03 | An encrypted `.chirl` file with Chirl's contacts, notes, reminders, scheduled texts and settings (`model/Vault.kt`, `data/Archive.kt`). Saving reads the file again to check it. Restoring shows what it adds, replaces nothing, pauses scheduled texts and rolls back on failure. Calls, texts, phone contacts and recordings are not in it. |
-| G04 | Quick dial and Next reminder widgets. |
+| G02, G03 | An encrypted `.chirl` file with Chirl's contacts, notes, reminders, scheduled texts, settings and, if you leave them on, texts (`model/Vault.kt`, `data/Archive.kt`). It can run daily or weekly while the phone charges and is not in use (`data/BackupPlans.kt`). Android forgets the schedule when an app is force-stopped, so Chirl sets it again when it opens. The passphrase is never stored, only the key made from it. Saving reads the file again to check it. Restoring shows what it adds, replaces nothing, pauses scheduled texts and rolls back on failure. Photo messages follow the backup, each locked on its own, so only one is in memory at a time (`data/PhotoBox.kt`). A message already on the phone is not added twice, and only the SMS app can add texts. Calls, phone contacts and recordings are not in it. A backup with photos needs this version or newer to open. |
+| G04 | Quick dial and Next reminder widgets. Quick Settings tiles for the keypad and for silencing unknown callers (`phone/Tiles.kt`). |
 | H01 | Android gives call audio only to apps that came with the phone (`CAPTURE_AUDIO_OUTPUT`). Chirl shows Record only when that is granted, so **an ordinary install cannot record calls**. Recording asks for everyone's consent each time and stops on hold, video, a new participant or the end of the call. |
 | H02 | Audio files from other apps can be added to a person on any phone. They are encrypted in pieces (`recording/SealedAudio.kt`) and linked to a call when the time fits. |
 | H03 | Off until turned on. Summaries quote the main sentences, plans and questions from a chat or recording (`smart/Gist.kt`). This is fixed rules, not a language model. Recordings need Android 13 and a speech recogniser on the phone; Chirl never uses one on the internet. Nothing is sent or saved without a tap. |

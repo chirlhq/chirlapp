@@ -15,8 +15,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         CrashGuard.install(this)
         enableEdgeToEdge()
+        // Chirl draws its own colour under the system buttons.
+        window.isNavigationBarContrastEnforced = false
         // A link not opened yet is kept by the model, with all of its parts.
-        if (savedInstanceState == null) accept(intent)
+        // From Recents, Android hands over the link that once started Chirl. It was opened then.
+        val again = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null) { if (!again) accept(intent) }
         else Rebuilt.start(window.decorView)
         setContent { ConnectApp(model) }
     }
@@ -38,7 +42,7 @@ class MainActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     private fun receive(intent: Intent) {
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().take(5000)
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty().take(5000)
         val uris =
             if (intent.action == Intent.ACTION_SEND)
                 listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
@@ -62,13 +66,19 @@ class MainActivity : ComponentActivity() {
         val uri = intent.data ?: return
         if (intent.action == Intent.ACTION_SENDTO) {
             val text =
-                intent.getStringExtra("sms_body") ?: intent.getStringExtra(Intent.EXTRA_TEXT)
-            val request =
-                app.chirl.sms.composeRequest(uri.schemeSpecificPart.orEmpty(), text)
-            if (request == null) model.places.open(Screen(Page.NewMessage))
-            else {
-                model.suggestDraft(request.number, request.body)
-                model.places.open(Screen(Page.Chat, request.number))
+                intent.getStringExtra("sms_body") ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+            val link = app.chirl.sms.smsLink(uri.encodedSchemeSpecificPart.orEmpty(), text)
+            val people = link.numbers.distinctBy(::addressKey)
+            if (people.isEmpty() || people.size > app.chirl.chat.MAX_GROUP) {
+                // Nobody is chosen yet, so the words wait until someone is.
+                if (link.body.isNotBlank()) model.share(link.body, emptyList())
+                model.places.open(Screen(Page.NewMessage))
+            } else {
+                if (intent.getBooleanExtra(app.chirl.phone.ANSWERS, false))
+                    app.chirl.phone.DialActivity.answered(this, people.first())
+                val chat = people.singleOrNull() ?: app.chirl.sms.groupId(people)
+                model.suggestDraft(chat, link.body)
+                model.places.open(Screen(Page.Chat, chat))
             }
             return
         }

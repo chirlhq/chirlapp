@@ -23,7 +23,7 @@ The rules, first match wins (`smart/Lanes.kt`, `laneOf`):
 | 1 | the person moved this sender | their choice |
 | 2 | saved contact | Personal |
 | 3 | sender ends in `-P` | Offers |
-| 4 | ends in `-T` | Money |
+| 4 | ends in `-T` | Money, or Updates when it is a login code |
 | 5 | ends in `-S` or `-G` | Updates, or Money when it reports a payment |
 | 6 | other business sender: a code | Updates |
 | 7 | other business sender: a payment or bill | Money |
@@ -54,6 +54,7 @@ The rules, first match wins (`smart/Lanes.kt`, `laneOf`):
 - Saved as `offersFor`. Runs at most once a day, when a text arrives (`sms/OfferCleanup.kt`).
 - Only senders with letters are touched, so no text from a person is ever removed.
 - Removed texts go to Chirl's Trash and can be restored.
+- Starred texts are skipped. The same is true for old codes (`sms/CodeCleanup.kt`).
 
 ### 5. show deliveries
 
@@ -78,9 +79,40 @@ The rules, first match wins (`smart/Lanes.kt`, `laneOf`):
 - Payments to that card after the statement that add up to the total clear it.
 - An unpaid card stays three days past its due day, in the error colour.
 
-### 8. test with made-up texts only
+### 8. star a text
 
-- Rules: `LanesTest`, `DeliveriesTest`, `TripsTest` and `CardDuesTest`, written test-first.
+- Hold a text in a conversation, then **Star**. The star icon beside the lane title opens **Starred** (`chat/Starred.kt`).
+- Tap a starred text to open the conversation at that text.
+- Saved as `stars`, by address and time, because Android gives a restored text a new row. Kept in backups.
+
+### 9. swipe a conversation
+
+- Inbox rules → **Swipe a conversation**. Right calls, left archives, with Undo. Off by default, because a sideways swipe moves between tabs.
+- A bank, a shop, a group and a likely scam cannot be called by a swipe.
+- Saved as `rowSwipes`.
+
+### 10. show only unread
+
+- **Unread** beside the lane title hides conversations with nothing new. It stays on in every lane until it is turned off.
+- Saved with the screen, not in settings (`model/Places.kt`).
+
+### 11. welcome a person who switches
+
+- Shown once, after setup, when SMS access is on (`MoveIn.kt`). It counts the texts in each lane.
+- With SMS Organizer installed it adds what cannot be moved: stars, reminders, and texts that are only in its Google Drive backup.
+- Chirl looks for that one app by name and reads nothing from it.
+
+### 12. warn about a scam
+
+- Shown under a text that looks like one, with the reasons (`smart/Scam.kt`, `scamSigns`).
+- Only for an ordinary phone number that is not saved. A business sender or a contact is never marked.
+- The text must tell a known story (bank or KYC, electricity, parcel, police), press you, and want a link, a call or a code. A prize or easy money needs no pressing.
+- Links in it stay off. **Block** stops the number. **Not a scam** turns the links on and is saved as `trusted`.
+- The rules can miss a scam.
+
+### 13. test with made-up texts only
+
+- Rules: `LanesTest`, `DeliveriesTest`, `TripsTest`, `CardDuesTest` and `ScamTest`, written test-first.
 - Screens: on the emulator, with `adb emu sms send` from made-up senders such as `AD-SHOPIX-P`, `JM-NOVABK-T`, `JM-SHOPIX-S`.
 - Never a real sender's text in a test, a screenshot or a log.
 
@@ -88,8 +120,8 @@ The rules, first match wins (`smart/Lanes.kt`, `laneOf`):
 
 | Version | What |
 | --- | --- |
-| 0.9.18 | spending by month, movie and event tickets, boarding gate and delay changes |
-| 0.9.19 | a scam check for texts: a +91 mobile claiming to be a bank, the electricity board or KYC, with a link. Plus a Today card on Activity |
+| 0.9.18 | movie and event tickets, boarding gate and delay changes |
+| 0.9.19 | a Today card on Activity |
 | later | senders outside India: names and short codes, "Reply STOP", other languages |
 
 ## rules

@@ -2,6 +2,7 @@
 
 package app.chirl.phone
 
+import android.telephony.PhoneNumberUtils
 import android.Manifest
 import android.app.*
 import android.content.*
@@ -46,22 +47,29 @@ fun accounts(context: Context): List<PhoneAccountHandle> {
 
 /**
  * Starts a call. Without [account] it uses the SIM chosen for this number, then the general choice.
- * [video] is a video call over the mobile network.
+ * [video] is a video call over the mobile network. True once the call is on its way, so a keypad
+ * knows that the digits are no longer needed.
  */
 fun placeVoiceCall(
     context: Context,
     number: String,
     account: PhoneAccountHandle? = null,
     video: Boolean = false,
-) {
-    val value = number.trim()
+): Boolean {
+    // Numbers such as 1800-FLOWERS are dialled by the letters on the keys.
+    val value = PhoneNumberUtils.convertKeypadLettersToDigits(number.trim())
     val manager = context.getSystemService(TelecomManager::class.java)
     val uri = Uri.fromParts("tel", value, null)
-    if (value.isBlank() || SystemClock.elapsedRealtime() - lastDial < 1200) return
-    // Adding a second call is fine once the first one is connected.
-    if (CallRegistry.current.let { it != null && it.state != Call.STATE_ACTIVE && it.state != Call.STATE_HOLDING }) {
-        openCall(context)
-        return
+    if (value.isBlank()) return false
+    // Nothing below may stand in the way of an emergency call. Android ends other calls for it.
+    val emergency = isEmergency(context, value)
+    if (!emergency) {
+        if (SystemClock.elapsedRealtime() - lastDial < 1200) return false
+        // Adding a second call is fine once the first one is connected.
+        if (CallRegistry.current.let { it != null && it.state != Call.STATE_ACTIVE && it.state != Call.STATE_HOLDING }) {
+            openCall(context)
+            return false
+        }
     }
     lastDial = SystemClock.elapsedRealtime()
     val ours = manager.defaultDialerPackage == context.packageName
@@ -72,17 +80,15 @@ fun placeVoiceCall(
     ) {
         try {
             val lines = accounts(context)
-            val emergency =
-                context.getSystemService(TelephonyManager::class.java).isEmergencyNumber(value)
             if (!emergency && account != null && account !in lines) {
                 Toast.makeText(context, "That line is no longer available", Toast.LENGTH_LONG)
                     .show()
-                return
+                return false
             }
             val usable = if (video) videoLines(context) else lines
-            if (video && usable.isEmpty()) {
+            if (!emergency && video && usable.isEmpty()) {
                 Toast.makeText(context, "Your SIM doesn’t offer video calls", Toast.LENGTH_LONG).show()
-                return
+                return false
             }
             var selected = account
             if (!emergency && account == null) {
@@ -95,7 +101,7 @@ fun placeVoiceCall(
                     LineUse.Missing -> {
                         lastDial = -2000L
                         DialActivity.choose(context, value, video, use == LineUse.Missing)
-                        return
+                        return false
                     }
                 }
             }
@@ -104,22 +110,22 @@ fun placeVoiceCall(
                 Bundle().apply {
                     if (!emergency && selected != null)
                         putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, selected)
-                    if (video)
+                    if (video && !emergency)
                         putInt(
                             TelecomManager.EXTRA_START_CALL_WITH_VIDEO_STATE,
                             VideoProfile.STATE_BIDIRECTIONAL,
                         )
                 },
             )
-            return
+            return true
         } catch (_: SecurityException) {
             /* Let the system dialer handle the request. */
         } catch (_: IllegalArgumentException) {
             Toast.makeText(context, "Check this number", Toast.LENGTH_SHORT).show()
-            return
+            return false
         } catch (_: UnsupportedOperationException) {
             Toast.makeText(context, "Calling is unavailable", Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
     }
     val candidate =
@@ -127,10 +133,21 @@ fun placeVoiceCall(
             ?: manager.systemDialerPackage
     if (candidate == null || candidate == context.packageName) {
         Toast.makeText(context, "Choose a phone app in Settings", Toast.LENGTH_SHORT).show()
-        return
+        return false
     }
     launchExternal(context, Intent(Intent.ACTION_DIAL, uri).setPackage(candidate))
+    return true
 }
+
+private fun isEmergency(context: Context, number: String): Boolean =
+    try {
+        context.getSystemService(TelephonyManager::class.java).isEmergencyNumber(number)
+    } catch (_: IllegalStateException) {
+        // The phone service is restarting. Android still knows the number when the call is placed.
+        PhoneNumberUtils.isEmergencyNumber(number)
+    } catch (_: UnsupportedOperationException) {
+        false
+    }
 
 class ConnectInCallService : InCallService() {
     override fun onCallAdded(call: Call) {
@@ -212,13 +229,27 @@ object CallRegistry {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var ear: EarSensor? = null
 
+    /** Digits a number still has to send, such as after "98765;12". The person says when. */
+    val waiting = mutableStateMapOf<Call, String>()
+
+    /** Why the last call ended, when Android knows more than that it ended. */
+    internal var cause: DisconnectCause? = null
+
+    /** The call screens in sight. A new one can open before the old one is gone. */
+    private var screens = 0
+
     /** The call screen is open and has the same buttons, so its alert stays quiet. */
-    var showing = false
-        set(value) {
-            if (field == value) return
-            field = value
-            publish()
-        }
+    val showing
+        get() = screens > 0
+
+    internal fun screen(open: Boolean) {
+        val before = showing
+        screens = (screens + if (open) 1 else -1).coerceAtLeast(0)
+        if (showing != before) publish()
+    }
+
+    /** The ringing call whose screen was opened because no alert may be shown. */
+    private var opened: Call? = null
 
     private fun identify(call: Call) {
         val context = service?.applicationContext ?: return
@@ -274,12 +305,13 @@ object CallRegistry {
         get() =
             available().maxByOrNull {
                 when (it.state) {
-                    Call.STATE_RINGING -> 5
+                    // A caller kept quiet must not take the screen from someone you talk to.
+                    Call.STATE_RINGING -> if (ScreeningService.silenced(it.number())) 2 else 6
                     Call.STATE_DIALING,
                     Call.STATE_CONNECTING,
-                    Call.STATE_SELECT_PHONE_ACCOUNT -> 4
-                    Call.STATE_ACTIVE -> 3
-                    Call.STATE_HOLDING -> 2
+                    Call.STATE_SELECT_PHONE_ACCOUNT -> 5
+                    Call.STATE_ACTIVE -> 4
+                    Call.STATE_HOLDING -> 3
                     else -> 1
                 }
             }
@@ -313,7 +345,24 @@ object CallRegistry {
         val callback =
             object : Call.Callback() {
                 override fun onStateChanged(call: Call, state: Int) {
+                    if (state == Call.STATE_DISCONNECTED) cause = call.details.disconnectCause
                     publish()
+                }
+
+                override fun onPostDialWait(call: Call, remainingPostDialSequence: String) {
+                    if (remainingPostDialSequence.isBlank()) waiting.remove(call)
+                    else waiting[call] = remainingPostDialSequence
+                }
+
+                override fun onConnectionEvent(call: Call, event: String, extras: Bundle?) {
+                    val says =
+                        when (event) {
+                            "android.telecom.event.CALL_MERGE_FAILED" -> "Couldn’t merge the calls"
+                            "android.telecom.event.CALL_HOLD_FAILED" -> "Couldn’t put the call on hold"
+                            "android.telecom.event.CALL_SWITCH_FAILED" -> "Couldn’t switch calls"
+                            else -> return
+                        }
+                    service?.let { Toast.makeText(it, says, Toast.LENGTH_LONG).show() }
                 }
 
                 override fun onDetailsChanged(call: Call, details: Call.Details) {
@@ -334,6 +383,7 @@ object CallRegistry {
                 override fun onParentChanged(call: Call, parent: Call?) = publish()
             }
         attached[call] = callback
+        cause = null
         call.registerCallback(callback)
         watchVideo(call, call.videoCall)
         identify(call)
@@ -345,10 +395,19 @@ object CallRegistry {
 
     fun detach(call: Call) {
         attached.remove(call)?.let { call.unregisterCallback(it) }
+        service?.let { IfMissed.over(it, call, people[call]) }
         people.remove(call)
+        waiting.remove(call)
+        if (opened === call) opened = null
         videos.remove(call)?.close()
         lookups.remove(call)
         publish()
+    }
+
+    /** Sends the digits that waited, or lets them go. */
+    fun sendWaiting(call: Call, yes: Boolean) {
+        waiting.remove(call)
+        call.postDialContinue(yes)
     }
 
     fun release() {
@@ -356,6 +415,8 @@ object CallRegistry {
         attached.clear()
         service?.let { app.chirl.recording.CallRecorder.follow(it, null) }
         people.clear()
+        waiting.clear()
+        opened = null
         videos.values.forEach { it.close() }
         videos.clear()
         lookups.clear()
@@ -399,6 +460,21 @@ object CallRegistry {
                 Intent(ctx, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE,
             )
+        // Opens the call with its quick replies. A hidden number cannot be texted.
+        val reply =
+            call.number().takeIf { ringing && !silenced && it.isNotBlank() && call.details.can(Call.Details.CAPABILITY_RESPOND_VIA_TEXT) }?.let {
+                Notification.Action.Builder(
+                        null,
+                        "Text back",
+                        PendingIntent.getActivity(
+                            ctx,
+                            1,
+                            Intent(ctx, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(REPLY, true),
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                        ),
+                    )
+                    .build()
+            }
         fun action(key: String): PendingIntent {
             val id = System.identityHashCode(call)
             return PendingIntent.getBroadcast(
@@ -409,6 +485,7 @@ object CallRegistry {
             )
         }
         val caption = call.title()
+        val line = call.details.accountHandle?.takeIf { accounts(ctx).size > 1 }?.let { "on " + lineLabel(ctx, it) }
         val sound = audio ?: ctx.callAudioState
         val muted = sound?.isMuted == true
         val route = sound?.route
@@ -446,16 +523,22 @@ object CallRegistry {
                         else -> caption
                     }
                 )
-                .setContentText(if (ringing) caption else status)
+                .setContentText(if (ringing) listOfNotNull(caption, line).joinToString(", ") else status)
+                .setLargeIcon(faceIcon(ctx, people[call]))
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
         // Telecom binds this service. Ongoing calls don't run in a foreground service.
         val fullScreen = ringing && !silenced && (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent())
         if (fullScreen) note.setFullScreenIntent(open, true)
         if (Build.VERSION.SDK_INT >= 31 && fullScreen) {
-            val who = android.app.Person.Builder().setName(caption).setImportant(true).build()
+            val who = alertPerson(ctx, caption, people[call])
+            // The style has its own title, so this line says the rest.
+            note.setContentText(listOfNotNull(if (call.video) "Incoming video call" else "Incoming call", line).joinToString(", "))
             note.setStyle(Notification.CallStyle.forIncomingCall(who, action("decline"), action("answer")))
+            reply?.let(note::addAction)
         } else if (ringing) {
-            note.addAction(0, "Decline", action("decline")).addAction(0, "Answer", action("answer"))
+            note.addAction(0, "Decline", action("decline"))
+            reply?.let(note::addAction)
+            note.addAction(0, "Answer", action("answer"))
         } else {
             fun button(icon: Int, label: String, intent: PendingIntent) =
                 Notification.Action.Builder(Icon.createWithResource(ctx, icon), label, intent).build()
@@ -493,7 +576,7 @@ object CallRegistry {
             val pill = Build.VERSION.SDK_INT >= 31 && (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent())
             val plain = note.build()
             if (pill) {
-                val who = android.app.Person.Builder().setName(caption).setImportant(true).build()
+                val who = alertPerson(ctx, caption, people[call])
                 note.setFullScreenIntent(open, false)
                     .setStyle(Notification.CallStyle.forOngoingCall(who, action("end")))
                 controls.forEach { note.addAction(it) }
@@ -515,13 +598,30 @@ object CallRegistry {
             return
         }
         if (manager.areNotificationsEnabled()) manager.notify(ALERT, note.build())
-        else if (ringing && !silenced) openCall(ctx)
+        // Once for each call. Someone who puts the screen away must not get it back at once.
+        else if (ringing && !silenced && opened !== call) {
+            opened = call
+            openCall(ctx)
+        }
     }
 
-    fun sendDtmf(digit: Char) {
-        val call = current?.takeIf { it.state == Call.STATE_ACTIVE } ?: return
+    private val tones = Handler(Looper.getMainLooper())
+    private var sounding: Call? = null
+    private val hush = Runnable {
+        sounding?.stopDtmfTone()
+        sounding = null
+    }
+
+    /** False when the call cannot take digits now, so the screen does not show them as sent. */
+    fun sendDtmf(digit: Char): Boolean {
+        val call = current?.takeIf { it.state == Call.STATE_ACTIVE || it.state == Call.STATE_DIALING } ?: return false
+        // A quick second key ends the first tone, or its own would be cut short.
+        tones.removeCallbacks(hush)
+        hush.run()
         call.playDtmfTone(digit)
-        Handler(Looper.getMainLooper()).postDelayed({ call.stopDtmfTone() }, 160)
+        sounding = call
+        tones.postDelayed(hush, 160)
+        return true
     }
 }
 
@@ -570,20 +670,41 @@ class CallActionReceiver : BroadcastReceiver() {
     }
 }
 
+/** Asks the call screen to open with its quick replies. */
+private const val REPLY = "reply"
+
 class CallActivity : ComponentActivity() {
+    private var replying by mutableStateOf(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(REPLY, false)) replying = true
+    }
+
+    /** The page after a call is open, perhaps with a note that is half written. */
+    private var after = false
+
+    override fun onRestart() {
+        super.onRestart()
+        // The call ended while this was out of sight, so there is nothing left to show.
+        if (CallRegistry.current == null && !after) finish()
+    }
+
     override fun onStart() {
         super.onStart()
-        CallRegistry.showing = true
+        CallRegistry.screen(true)
     }
 
     override fun onStop() {
-        CallRegistry.showing = false
+        CallRegistry.screen(false)
         super.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        window.isNavigationBarContrastEnforced = false
+        if (savedInstanceState == null) replying = intent.getBooleanExtra(REPLY, false)
         setContent {
             // Shown at once with the defaults. Saved choices follow a moment later.
             val prefs by
@@ -596,20 +717,44 @@ class CallActivity : ComponentActivity() {
                         // Locked storage must not stop a call.
                     }
                 }
-            ConnectTheme(prefs.theme, prefs.reducedMotion, prefs.haptics) {
+            ConnectTheme(prefs.theme, prefs.reducedMotion, prefs.haptics, prefs.wallpaper, prefs.black) { CallFit {
                 val call = CallRegistry.current
                 val revision = CallRegistry.revision
-                // Who the call was with, so its end can be shown for a moment before closing.
-                var last by remember { mutableStateOf<String?>(null) }
-                if (call != null) last = call.title()
-                if (call == null) {
-                    last?.let { CallEnded(it) }
+                // Kept from the last moment of the call, because Android forgets it at once.
+                var last by remember { mutableStateOf<Ended?>(null) }
+                var since by remember { mutableLongStateOf(0L) }
+                if (call != null) {
+                    val line =
+                        remember(call, revision) {
+                            call.details.accountHandle?.takeIf { accounts(this).size > 1 }?.let { lineLabel(this, it) }
+                        }
+                    val started = call.details.connectTimeMillis
+                    val now = Ended(call.title(), CallRegistry.people[call], call.number(), line, 0, call.details.accountHandle)
+                    SideEffect {
+                        after = false
+                        last = now
+                        since = started
+                    }
+                    VoiceScreen(call, revision, replying = replying, replied = { replying = false }) { finish() }
+                } else {
+                    val ended =
+                        remember {
+                            val talked = if (since > 0) (System.currentTimeMillis() - since) / 1000 else 0
+                            last?.let {
+                                Ended(it.name, it.person, it.number, it.line, talked, it.account, endWords(CallRegistry.cause))
+                            }
+                        }
+                    SideEffect { after = true }
                     LaunchedEffect(Unit) {
-                        if (last != null) kotlinx.coroutines.delay(1200)
+                        val number = IfMissed.write ?: return@LaunchedEffect
+                        IfMissed.write = null
+                        openChat(this@CallActivity, number)
                         finish()
                     }
-                } else VoiceScreen(call, revision) { finish() }
-            }
+                    if (ended != null) CallEnded(ended, rememberUnlocked()) { finish() }
+                    else LaunchedEffect(Unit) { finish() }
+                }
+            } }
         }
     }
 }

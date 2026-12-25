@@ -1,0 +1,397 @@
+package app.chirl
+
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.SavedStateHandle
+import androidx.test.platform.app.InstrumentationRegistry
+import app.chirl.reminders.Reminder
+import app.chirl.reminders.ReminderKind
+import app.chirl.smart.findCode
+import app.chirl.sms.Planned
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import android.net.Uri
+import android.telecom.Call
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.chirl.phone.*
+
+/** Made-up people, calls and texts, placed around today. The same ones as on the design boards. */
+internal object Sample {
+    private val zone = ZoneId.systemDefault()
+    val today: LocalDate = LocalDate.now()
+
+    fun at(days: Long, hour: Int, minute: Int) =
+        today.plusDays(days).atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+
+    private fun ago(minutes: Long) = System.currentTimeMillis() - minutes * 60_000
+
+    fun date(days: Long, pattern: String): String =
+        today.plusDays(days).format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
+
+    val people =
+        listOf(
+            Person("priya", "Priya Nair", "4155550123", hue = 1, starred = true),
+            Person("bela", "Bela Rao", "4155550145", hue = 3),
+            Person("akash", "Akash Mehta", "4155550166", hue = 4),
+            Person("mum", "Mum", "4155550177", hue = 2, starred = true),
+            Person("kabir", "Kabir Shah", "4155557740", hue = 0, starred = true),
+            Person("dev", "Dev Thomas", "4155550188", hue = 5),
+            Person("anya", "Anya Sen", "4155550199", hue = 1),
+        )
+
+    private var next = 1000
+
+    private fun call(who: String, label: String, time: Long, missed: Boolean = false, new: Boolean = false) =
+        Interaction(
+            "call-${next++}", "", label, localTime(time), people.first { it.id == who }.phone, time,
+            incoming = !label.startsWith("Outgoing"), missed = missed, unread = new,
+        )
+
+    private fun text(from: String, body: String, time: Long, mine: Boolean = false, new: Boolean = false): Interaction {
+        val number = people.find { it.id == from }?.phone ?: from
+        val code = if (mine) null else findCode(body)
+        return Interaction(
+            "sms-${next++}", "", body, localTime(time), number, time, incoming = !mine, unread = new,
+            thread = from.hashCode().toLong(), delivered = mine, code = code,
+            codeExpiry = code?.validFor?.let { time + it },
+        )
+    }
+
+    private val calls =
+        listOf(
+            call("bela", "Incoming call, 6m 0s", ago(25)),
+            call("akash", "Missed call", ago(42), missed = true, new = true),
+            call("mum", "Incoming call, 24m 0s", ago(180)),
+            call("mum", "Missed call", at(-1, 20, 40), missed = true, new = true),
+            call("kabir", "Outgoing call, 4m 0s", at(-1, 18, 20)),
+            call("dev", "Outgoing call", at(-1, 16, 2)),
+            call("mum", "Outgoing call, 18m 0s", at(-1, 9, 30)),
+            call("akash", "Outgoing call, 15m 0s", at(-3, 19, 10)),
+            call("priya", "Incoming call, 28m 0s", at(-4, 18, 4)),
+            call("bela", "Outgoing call, 21m 0s", at(-4, 18, 32)),
+        )
+
+    private val texts =
+        listOf(
+            text("priya", "Dinner on Friday at 8?", ago(20), mine = true),
+            text("priya", "Yes, see you there. Table for two booked", ago(12), new = true),
+            text("bela", "Found the photo from the old house", at(-4, 19, 10)),
+            text("bela", "You kept it all these years!", at(-4, 19, 14), mine = true),
+            text("bela", "Thanks for the call, see you Saturday", ago(15), new = true),
+            text("kabir", "Platform 4, near the stairs", ago(100), mine = true),
+            text("mum", "Reached safely", ago(170)),
+            text("akash", "Call me later", ago(330)),
+            text("dev", "Sent the keys with Anya", at(-2, 17, 5), mine = true),
+            text("anya", "Look at this one", at(-3, 11, 0)),
+            text("QP-QUIKPY-T", "482913 is your Quikpy login OTP. Valid for 10 minutes. Never share this code.", ago(6), new = true),
+            text("AD-NOVABK-T", "771204 is the OTP for your payment of Rs.1,240 on card 4021. Do not share.", ago(130)),
+            text("JM-SHOPIX-S", "6630 is the delivery code for your Desk lamp. Tell it to the driver.", ago(220)),
+            text("AD-NOVABK-T", "Rs.1,240.00 spent on Novabank Card XX4021 at Green Leaf Grocers on ${date(0, "dd-MM-yy")}.", ago(17), new = true),
+            text("AD-NOVABK-T", "Rs.500.00 debited from A/c XX2231 to Metro recharge via UPI. Ref 512233445566.", at(-1, 8, 12)),
+            text("AD-NOVABK-T", "Rs.850.00 credited to A/c XX2231 from Kabir Shah via UPI. Ref 512233445511.", at(-1, 21, 2)),
+            text("AD-NOVABK-T", "Rs.500.00 debited from A/c XX2231 to Corner Books via UPI. Ref 512233441100.", at(-3, 13, 30)),
+            text("AD-NOVABK-T", "Rs.4,200.00 debited from A/c XX2231 to Lake View Rent via UPI. Ref 512233440001.", at(-9, 10, 0)),
+            text("AD-NOVABK-T", "Rs.6,150.00 spent on Novabank Card XX4021 at Harbour Travel.", at(-14, 10, 0)),
+            text("AD-NOVABK-T", "Your Novabank Card XX4021 statement: total due Rs.6,310.00, minimum due Rs.320.00, due on ${date(4, "dd-MM-yyyy")}.", at(-2, 9, 0)),
+            text("VM-CITYPW-S", "Your bill of Rs.2,180.00 is due on ${date(4, "dd-MM-yyyy")}. Ignore if paid.", at(-2, 9, 20)),
+            text("VM-CITYPW-S", "Your bill of Rs.1,940.00 is due on ${date(-28, "dd-MM-yyyy")}. Ignore if paid.", at(-35, 9, 20)),
+            text("JM-RAILTK-S", "PNR 4125558890, Train 01234, ${date(2, "dd-MMM-yyyy")}, Pune to Mumbai, Dep 07:15, C2 41. Status: booked.", at(-22, 9, 20)),
+            text("JM-SHOPIX-S", "Your order SX-20418 of Desk lamp is out for delivery today.", ago(300)),
+            text("JX-FRESHO-P", "40% off vegetables this week. Use code GREEN40. Offer ends ${date(3, "d MMMM")}. Shop now.", ago(200)),
+            text("JD-KITABO-P", "Buy two books, get one free. Use code THIRDFREE before ${date(6, "d MMMM")}. T&C apply.", at(-1, 11, 0)),
+            text("AX-MOVIBO-P", "Weekday tickets at a lower price. Book now and save.", at(-2, 11, 0)),
+            text("+915555010199", "Dear customer, your electricity will be cut tonight at 9:30 PM. Update your KYC now: http://power-kyc.example/pay", ago(75)),
+        )
+
+    private fun List<Interaction>.sorted() = sortedByDescending { it.timestamp }
+
+    private fun remind(id: String, text: String, time: Long, who: String = "", kind: ReminderKind = ReminderKind.Personal) =
+        Reminder(id, text, time, personId = who, kind = kind)
+
+    suspend fun state(prefs: Preferences = Preferences(onboarded = true, movedIn = true)): AppState {
+        val starred = texts.filter { it.label.startsWith("PNR") || it.label == "Reached safely" }.map { app.chirl.chat.starKey(addressKey(it.number), it.timestamp) }
+        return AppState(
+                drafts = emptyList(),
+                prefs = prefs.copy(stars = starred.toSet()),
+                grants = Access.entries.associateWith { Grant.Ready },
+                people = people.content(),
+                calls = bindPeople(calls.sorted().content(), people),
+                messages = bindPeople(texts.sorted().content(), people),
+                notes = listOf(Note("n1", "priya", "Vegetarian. Loves filter coffee. Birthday 12 March.", at(-30, 9, 0))).content(),
+                reminders =
+                    listOf(
+                            remind("r1", "Send Bela the address", ago(33), "bela"),
+                            remind("r2", "Return the sketches", at(1, 9, 0), "priya"),
+                            remind("r3", "Ask about the train", at(1, 18, 30), "kabir"),
+                            remind("r4", "Pay card bill", at(4, 10, 0)),
+                        )
+                        .content(),
+                planned = listOf(Planned("p1", "4155550177", "Happy new year, Mum", at(7, 0, 0), 1)).content(),
+                recordings = Content.Empty,
+                trash = Content.Empty,
+                blocked = listOf("+915555010111", "+915555010112"),
+            )
+            .withActivity()
+    }
+}
+
+/**
+ * Saves a picture of every screen for comparing with the design boards. It needs the separate
+ * gallery app, so a normal test run skips it. See tools/gallery.sh.
+ */
+class GalleryTest {
+    @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+    private val tools = InstrumentationRegistry.getInstrumentation()
+    private val asked = InstrumentationRegistry.getArguments()
+
+    @Before fun separateApp() = assumeTrue(tools.targetContext.packageName.endsWith(".gallery"))
+
+    @Suppress("UNCHECKED_CAST")
+    private fun put(model: ConnectModel, state: AppState) {
+        val field = ConnectModel::class.java.getDeclaredField("state").apply { isAccessible = true }
+        (field.get(model) as MutableStateFlow<AppState>).value = state
+    }
+
+    private val screens =
+        linkedMapOf(
+            "Activity" to Screen(Page.Activity),
+            "Calls" to Screen(Page.Calls),
+            "KeypadEmpty" to Screen(Page.Dial),
+            "Keypad" to Screen(Page.Dial, "4155"),
+            "Messages" to Screen(Page.Messages),
+            "MessagesMoney" to Screen(Page.Messages, item = "Money"),
+            "MessagesUpdates" to Screen(Page.Messages, item = "Updates"),
+            "MessagesOffers" to Screen(Page.Messages, item = "Offers"),
+            "Contacts" to Screen(Page.Contacts),
+            "Person" to Screen(Page.Timeline, "priya"),
+            "Chat" to Screen(Page.Chat, "4155550145"),
+            "Scam" to Screen(Page.Chat, "+915555010199"),
+            "Starred" to Screen(Page.Starred),
+            "Money" to Screen(Page.Finance),
+            "Accounts" to Screen(Page.Accounts),
+            "Bill" to Screen(Page.Transaction),
+            "Trip" to Screen(Page.Trip, "4125558890"),
+            "Rules" to Screen(Page.Rules),
+            "SearchEmpty" to Screen(Page.Search, ""),
+            "Privacy" to Screen(Page.Privacy),
+            "Restore" to Screen(Page.Restore),
+            "Setup" to Screen(Page.Setup),
+            "Alerts" to Screen(Page.Alerts),
+            "ContactTools" to Screen(Page.ContactTools),
+            "Scheduled" to Screen(Page.Scheduled),
+            "Upcoming" to Screen(Page.Upcoming),
+            "Codes" to Screen(Page.Codes),
+            "Reminders" to Screen(Page.Reminders),
+            "Search" to Screen(Page.Search, "missed calls this week"),
+            "Settings" to Screen(Page.Settings),
+            "Appearance" to Screen(Page.Appearance),
+            "Backup" to Screen(Page.Backup),
+            "MoveIn" to Screen(Page.MoveIn),
+            "Suggestions" to Screen(Page.Suggestions),
+            "Widgets" to Screen(Page.Widgets),
+            "Protection" to Screen(Page.Protection),
+            "Calling" to Screen(Page.Calling),
+            "NewMessage" to Screen(Page.NewMessage),
+            "Details" to Screen(Page.Details, "priya"),
+            "AddContact" to Screen(Page.AddContact),
+            "Reminder" to Screen(Page.Reminder, "priya"),
+            "Schedule" to Screen(Page.Schedule, "4155550177"),
+            "Notifications" to Screen(Page.Notifications),
+        )
+
+    private fun save(name: String) {
+        ui.waitForIdle()
+        Thread.sleep(450)
+        val shot = tools.uiAutomation.takeScreenshot()
+        val folder = File(tools.targetContext.getExternalFilesDir(null), "gallery").apply { mkdirs() }
+        File(folder, "$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun everyScreen() {
+        // Chirl is the phone app when it is really used. The gallery only borrows what that allows.
+        tools.uiAutomation.adoptShellPermissionIdentity()
+        val only = asked.getString("only")?.split(',')?.toSet()
+        val look = asked.getString("look").orEmpty()
+        var prefs =
+            Preferences(
+                onboarded = true,
+                movedIn = true,
+                theme = if ("dark" in look || "black" in look) "Dark" else "Light",
+                black = "black" in look,
+                wallpaper = "wallpaper" in look,
+            )
+        val state = runBlocking { Sample.state(prefs) }
+        lateinit var model: ConnectModel
+        ui.runOnUiThread { model = ConnectModel(tools.targetContext.applicationContext as android.app.Application, SavedStateHandle()) }
+        // The model reads its own empty storage first. The made-up state then replaces it.
+        Thread.sleep(1200)
+        put(model, state)
+        ui.runOnUiThread { ui.activity.enableEdgeToEdge() }
+        ui.setContent { ConnectApp(model) }
+        for ((name, screen) in screens) {
+            if (only != null && name !in only) continue
+            put(model, state)
+            val target =
+                when (name) {
+                    "Bill" -> state.payments.first { it.money.due != null && it.message.number.startsWith("VM") }.let { Screen(Page.Transaction, it.message.id) }
+                    else -> screen
+                }
+            ui.runOnUiThread {
+                target.item?.takeIf { screen.page == Page.Messages }?.let(model.places::lane)
+                    ?: if (screen.page == Page.Messages) model.places.lane("Personal") else Unit
+                model.places.open(target)
+            }
+            save(name + look)
+        }
+        if (only == null || "Welcome" in only) {
+            put(model, state.copy(prefs = prefs.copy(onboarded = false), grants = state.grants + (Access.Sms to Grant.Ask) + (Access.Contacts to Grant.Ask)))
+            save("Welcome$look")
+        }
+    }
+
+    private fun set(target: Any, name: String, value: Any?) =
+        target.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(target, value)
+
+    private fun <T> blank(type: Class<T>): T {
+        val unsafe = Class.forName("sun.misc.Unsafe")
+        val it = unsafe.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        @Suppress("UNCHECKED_CAST")
+        return unsafe.getMethod("allocateInstance", Class::class.java).invoke(it, type) as T
+    }
+
+    /** A call that never was. Android gives apps no way to make one, so its fields are filled by hand. */
+    private fun call(number: String, state: Int, seconds: Long = 0, out: Boolean = false, faked: Boolean = false): Call {
+        val details = blank(Call.Details::class.java)
+        set(details, "mState", state)
+        set(details, "mHandle", Uri.fromParts("tel", number, null))
+        set(details, "mHandlePresentation", android.telecom.TelecomManager.PRESENTATION_ALLOWED)
+        set(details, "mConnectTimeMillis", if (seconds > 0) System.currentTimeMillis() - seconds * 1000 else 0L)
+        set(details, "mCallCapabilities", Call.Details.CAPABILITY_HOLD or Call.Details.CAPABILITY_RESPOND_VIA_TEXT)
+        set(details, "mCallDirection", if (out) Call.Details.DIRECTION_OUTGOING else Call.Details.DIRECTION_INCOMING)
+        if (faked) set(details, "mCallerNumberVerificationStatus", android.telecom.Connection.VERIFICATION_STATUS_FAILED)
+        return blank(Call::class.java).also {
+            set(it, "mDetails", details)
+            set(it, "mState", state)
+            set(it, "mConferenceableCalls", ArrayList<Call>())
+            set(it, "mUnmodifiableConferenceableCalls", emptyList<Call>())
+        }
+    }
+
+    /** Run with CLASS=app.chirl.GalleryTest#calls. */
+    @Test
+    fun calls() {
+        val look = asked.getString("look").orEmpty()
+        val akash = Sample.people.first { it.id == "akash" }
+        val priya = Sample.people.first { it.id == "priya" }
+        val mum = Sample.people.first { it.id == "mum" }
+        val now = System.currentTimeMillis()
+        val missed = Moment.Talk("Missed call", End.Missed, now - 50 * 60_000)
+        val later = Moment.Text("Call me later", false, now - 5 * 3_600_000)
+        fun talked(minutes: Int, days: Int) = Moment.Talk("You talked for $minutes minutes", End.Other, now - days * 86_400_000L)
+        val venkat = Person("venkat", "Venkatanarasimha Subramaniam", "4155550111", hue = 4)
+        val longName = call(venkat.phone, Call.STATE_RINGING)
+        val ringing = call(akash.phone, Call.STATE_RINGING)
+        val unknown = call("+915555010142", Call.STATE_RINGING, faked = true)
+        val talking = call(akash.phone, Call.STATE_ACTIVE, 204)
+        val dialing = call(priya.phone, Call.STATE_DIALING, out = true)
+        val second = call(mum.phone, Call.STATE_RINGING)
+        val shows =
+            linkedMapOf<String, @Composable () -> Unit>(
+                "Incoming" to { VoiceScreen(ringing, 0, true, { _, _, _ -> story(listOf(missed, later), null, 0) }) {} },
+                "LongName" to { VoiceScreen(longName, 0, true, { _, _, _ -> story(listOf(missed, later), null, 0) }) {} },
+                "RingUnknown" to { VoiceScreen(unknown, 0, true, { _, _, _ -> Story(known = true) }) {} },
+                "RingLocked" to { VoiceScreen(ringing, 0, false, { _, _, _ -> Story() }) {} },
+                "CallingOut" to { VoiceScreen(dialing, 0, true, { _, _, _ -> story(listOf(talked(28, 4)), null, 0) }) {} },
+                "InCall" to { VoiceScreen(talking, 0, true, { _, _, _ -> Story() }) {} },
+                "SecondCall" to { VoiceScreen(second, 0, true, { _, _, _ -> story(listOf(talked(24, 0)), null, 0) }) {} },
+                "CallEnded" to { CallEnded(Ended(akash.name, akash, akash.phone, "Personal", 204), true) {} },
+                "MoveSender" to { app.chirl.chat.MoveSheet("AX-MOVIBO-P", app.chirl.smart.Lane.Offers, {}, {}) {} },
+                "DeclineSend" to { ReplySheet(akash, akash.name, akash.phone, {}) {} },
+            )
+        @Suppress("UNCHECKED_CAST")
+        val attached = CallRegistry::class.java.getDeclaredField("attached").apply { isAccessible = true }.get(CallRegistry) as MutableMap<Call, Call.Callback>
+        var name by mutableStateOf("")
+        ui.runOnUiThread { ui.activity.enableEdgeToEdge() }
+        ui.setContent {
+            ConnectTheme(if ("dark" in look) "Dark" else "Light", false, false, "wallpaper" in look, false) {
+                key(name) {
+                    val shown = shows[name]
+                    if (shown != null) shown()
+                }
+            }
+        }
+        for (each in shows.keys) {
+            ui.runOnUiThread {
+                attached.clear()
+                if (each == "SecondCall") listOf(talking, second).forEach { attached[it] = object : Call.Callback() {} }
+                CallRegistry.people += mapOf(talking to akash, ringing to akash, dialing to priya, second to mum, longName to venkat)
+                CallRegistry.revision++
+                name = each
+            }
+            Thread.sleep(900)
+            save(each + look)
+        }
+    }
+
+    /** The widgets, then real alerts in the shade. Run with CLASS=app.chirl.GalleryTest#outside. */
+    @Test
+    fun outside() {
+        val look = asked.getString("look").orEmpty()
+        val context = tools.targetContext.applicationContext
+        val prefs = Preferences(onboarded = true, favourites = mapOf("priya" to true, "mum" to true, "kabir" to true))
+        val dial = runBlocking { app.chirl.widget.quickDial(context, Sample.people to prefs) }
+        val reminders = app.chirl.reminders.LocalReminders(context)
+        val soon = app.chirl.reminders.Reminder("later", "Return the sketches", System.currentTimeMillis() + 80_000_000)
+        runBlocking { reminders.put(soon) }
+        val next = runBlocking { app.chirl.widget.reminder(context) }
+        ui.runOnUiThread {
+            val box = android.widget.LinearLayout(ui.activity).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(48, 300, 48, 0)
+                setBackgroundColor(0xFF7F92D3.toInt())
+            }
+            val dp = context.resources.displayMetrics.density
+            listOf(dial to 110, next to 92).forEach { (views, height) ->
+                box.addView(
+                    views.apply(context, box),
+                    android.widget.LinearLayout.LayoutParams(-1, (height * dp).toInt()).apply { bottomMargin = (10 * dp).toInt() },
+                )
+            }
+            ui.activity.setContentView(box)
+        }
+        save("HomeWidgets$look")
+        val body = "482913 is your Quikpy login OTP. Valid for 10 minutes. Never share this code."
+        app.chirl.sms.showCode(
+            context,
+            app.chirl.sms.SmsGateway.Received(7, "QP-QUIKPY-T", body, 1, true, 1),
+            app.chirl.smart.findCode(body)!!,
+            "QP-QUIKPY-T",
+        )
+        runBlocking { reminders.put(soon.copy(id = "due", text = "Call Akash back", dueAt = System.currentTimeMillis() - 1000, number = "4155550166")) }
+        Thread.sleep(800)
+        tools.uiAutomation.executeShellCommand("cmd statusbar expand-notifications").close()
+        Thread.sleep(1500)
+        save("Alerts2$look")
+        tools.uiAutomation.executeShellCommand("cmd statusbar collapse").close()
+        runBlocking { listOf("due", "later").forEach { reminders.delete(it) } }
+        app.chirl.sms.hideCode(context, 7)
+    }
+}

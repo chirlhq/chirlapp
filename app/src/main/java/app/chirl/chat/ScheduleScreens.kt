@@ -7,9 +7,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -90,17 +87,13 @@ internal fun ScheduleScreen(
                 dialog = ""
                 guard.stay()
             },
-            title = { Text(if (dialog == "Discard") "Discard changes?" else "Cancel this text?") },
-            text =
-                if (dialog == "Discard") null
-                else ({ Text("It won’t be sent. The words are deleted too.") }),
+            title = { Text("Discard changes?") },
             confirmButton = {
                 TextButton({
-                    val discard = dialog == "Discard"
                     dialog = ""
-                    if (discard) back() else model.cancelPlanned(existing!!.id) { back() }
+                    back()
                 }) {
-                    Text(if (dialog == "Discard") "Discard" else "Cancel text")
+                    Text("Discard")
                 }
             },
             dismissButton = {
@@ -108,7 +101,7 @@ internal fun ScheduleScreen(
                     dialog = ""
                     guard.stay()
                 }) {
-                    Text(if (dialog == "Discard") "Keep editing" else "Keep it")
+                    Text("Keep editing")
                 }
             },
         )
@@ -189,10 +182,7 @@ internal fun ScheduleScreen(
             TextButton({
                 // Cancelling can be undone, so it happens at once with Undo.
                 val before = existing ?: return@TextButton
-                model.cancelPlanned(before.id) {
-                    back()
-                    model.notices.offer("Scheduled text cancelled", "Undo") { model.plan(before, clearDraft = false) {} }
-                }
+                model.cancelPlanned(before, back)
             }, Modifier.align(Alignment.CenterHorizontally)) {
                 Text("Cancel this text", color = MaterialTheme.colorScheme.error)
             }
@@ -211,16 +201,18 @@ internal fun ScheduleScreen(
                             chosen.epoch,
                             sim,
                         )
-                    model.plan(plan, clearDraft = existing == null) { done ->
+                    val finish = { done: Boolean ->
                         busy = false
                         if (done) back() else problem = "Couldn’t save this text. Try again."
                     }
+                    if (existing == null) model.plan(plan, clearDraft = true, finish)
+                    else model.editPlanned(plan, finish)
                 }
             },
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 48.dp),
             enabled = !busy,
         ) {
-            Icon(Icons.AutoMirrored.Outlined.Send, null)
+            Icon(Glyph.Send, null)
             Spacer(Modifier.width(8.dp))
             Text(if (existing == null) "Schedule SMS" else "Save changes")
         }
@@ -236,7 +228,7 @@ internal fun ScheduledList(state: AppState, go: (Screen) -> Unit, retry: () -> U
             go(Screen(Page.Schedule, number))
         }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        ListWithAction("Schedule", Icons.Outlined.Schedule, { choosing = true }) { room ->
+        ListWithAction("Schedule", Glyph.Clock, { choosing = true }) { room ->
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = room,
@@ -258,7 +250,7 @@ internal fun ScheduledList(state: AppState, go: (Screen) -> Unit, retry: () -> U
                 val (waiting, coming) = state.scheduled.partition { it.hold != Hold.None }
                 for ((title, group) in listOf("Needs you" to waiting, "Coming up" to coming)) {
                     if (group.isEmpty()) continue
-                    item(key = title) { Heading(title) }
+                    item(key = title) { app.chirl.SectionHead(title) }
                     items(group, key = { it.id }) { plan ->
                         Group { PlannedRow(plan, state) { go(editPlanned(plan)) } }
                     }
@@ -311,7 +303,7 @@ internal fun PlannedHint(plans: List<Planned>, go: (Screen) -> Unit) {
     TextButton({
         go(if (plans.size == 1) editPlanned(first) else Screen(Page.Scheduled))
     }) {
-        Icon(Icons.Outlined.Schedule, null, Modifier.size(18.dp))
+        Icon(Glyph.Clock, null, Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text(
             when {

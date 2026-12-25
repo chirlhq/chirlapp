@@ -17,7 +17,8 @@ import android.view.Surface
 
 /**
  * Two pretend SIMs. Calls through them run in Android's real call system, so the screens, alerts and
- * history can be checked without a phone line. A number ending in 9 refuses video.
+ * history can be checked without a phone line. A number ending in 9 refuses video,
+ * and one ending in 8 never picks up.
  */
 class FakeCarrier : ConnectionService() {
     override fun onCreateOutgoingConnection(
@@ -28,7 +29,8 @@ class FakeCarrier : ConnectionService() {
             it.setAddress(request.address, TelecomManager.PRESENTATION_ALLOWED)
             it.setDialing()
             join(it)
-            main.postDelayed({ if (it.state == Connection.STATE_DIALING) it.setActive() }, 3_000)
+            if (request.address?.schemeSpecificPart?.endsWith('8') != true)
+                main.postDelayed({ if (it.state == Connection.STATE_DIALING) it.setActive() }, 3_000)
         }
 
     override fun onCreateIncomingConnection(

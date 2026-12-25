@@ -1,3 +1,7 @@
 <resources>
     <color name="ic_launcher_background">#006B4D</color>
+    <!-- The page and the bird, before the first screen is drawn. -->
+    <color name="splash_back">#F7F8F6</color>
+    <color name="splash_bird">#006B4D</color>
+    <bool name="day">true</bool>
 </resources>

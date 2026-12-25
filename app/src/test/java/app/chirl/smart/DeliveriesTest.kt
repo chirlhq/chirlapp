@@ -22,6 +22,7 @@ class DeliveriesTest {
         assertEquals(Stage.Shipped, stage("Your order for Blue Running Shoes has been shipped. Track: shopix.in/t/88"))
         assertEquals(Stage.Shipped, stage("Dispatched: your Shopix package is on its way"))
         assertEquals(Stage.OutForDelivery, stage("Out for delivery: Blue Running Shoes will reach you today. Share OTP 4410 with the agent"))
+        assertEquals(Stage.OutForDelivery, stage("Your order for Desk Lamp will be delivered today by 6 PM"))
         assertEquals(Stage.Delivered, stage("Delivered: your package was handed over to you at 2:14 PM."))
         assertEquals(Stage.Missed, stage("We tried to deliver your package today but could not reach you. We will try again tomorrow."))
     }

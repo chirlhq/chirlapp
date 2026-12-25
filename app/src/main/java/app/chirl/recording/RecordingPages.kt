@@ -1,5 +1,9 @@
 package app.chirl.recording
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.Manifest
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -15,8 +19,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -88,7 +90,7 @@ internal fun RecordingsScreen(state: AppState, go: (Screen) -> Unit, retry: () -
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
     ListWithAction(
         "Add recording",
-        Icons.Outlined.Add,
+        Glyph.Plus,
         { if (!busy) picker.launch(arrayOf("audio/*")) },
         true,
     ) { space ->
@@ -175,8 +177,13 @@ private class Player(recordings: Recordings, recording: Recording, private val a
         }
     }
 
+    /** Another sound, such as a call, does not give way. */
+    var busy by mutableStateOf(false)
+        private set
+
     fun play() {
-        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
+        busy = audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (busy) return
         player.start()
         playing = true
     }
@@ -221,18 +228,35 @@ internal fun RecordingScreen(
         return
     }
     val person = state.ownerOf(recording)
-    val player =
-        remember(recording.id) {
-            runCatching {
-                    Player(recordings, recording, context.getSystemService(AudioManager::class.java))
+    // Turning the phone carries on from the same moment.
+    var at by rememberSaveable(recording.id) { mutableLongStateOf(0L) }
+    var opening by remember(recording.id) { mutableStateOf(true) }
+    // A long recording takes a moment to open, so the page does not wait for it.
+    val player by
+        produceState<Player?>(null, recording.id) {
+            // Held out here, so a page left while the file opens still closes it.
+            var made: Player? = null
+            try {
+                withContext(Dispatchers.IO) {
+                    made =
+                        runCatching {
+                                Player(recordings, recording, context.getSystemService(AudioManager::class.java))
+                            }
+                            .getOrNull()
                 }
-                .getOrNull()
+                if (at > 0) made?.seek(at)
+                value = made
+                opening = false
+                awaitCancellation()
+            } finally {
+                made?.close()
+            }
         }
-    DisposableEffect(player) { onDispose { player?.close() } }
-    LifecycleStartEffect(player) { onStopOrDispose { if (player?.playing == true) player.pause() } }
+    player?.position?.let { SideEffect { at = it } }
+    LifecycleStartEffect(player) { onStopOrDispose { if (player?.playing == true) player?.pause() } }
     LaunchedEffect(player, player?.playing) {
         while (isActive && player?.playing == true) {
-            player.tick()
+            player?.tick()
             delay(100)
         }
     }
@@ -271,7 +295,9 @@ internal fun RecordingScreen(
             dismissButton = { TextButton({ deleting = false }) { Text("Cancel") } },
         )
     PageColumn {
-        if (player == null || player.failed)
+        val player = player
+        if (opening) Loading()
+        else if (player == null || player.failed)
             EmptyState(
                 Art.Reel,
                 "This recording can’t be played",
@@ -299,6 +325,8 @@ internal fun RecordingScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
+                    if (player.busy)
+                        Text("Another sound is playing. Try again after the call.", style = MaterialTheme.typography.bodyMedium)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -315,7 +343,7 @@ internal fun RecordingScreen(
                                 else RoundedCornerShape(28.dp),
                         ) {
                             Icon(
-                                if (player.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                if (player.playing) Glyph.Pause else Glyph.Play,
                                 null,
                                 Modifier.size(20.dp),
                             )
@@ -349,13 +377,13 @@ internal fun RecordingScreen(
         Group {
             val call = remember(recording, state.events) { recording.call(state.events) }
             MenuRow(
-                Icons.Outlined.Person,
+                Glyph.Person,
                 person.name,
                 if (call != null) call.label + " " + whenLabel(call.timestamp) else "No matching call in history",
             ) {
                 go(Screen(if (person.id.isEmpty()) Page.Unknown else Page.Timeline, person.id.ifEmpty { recording.number }))
             }
-            MenuRow(Icons.Outlined.DeleteOutline, "Delete recording", "") { deleting = true }
+            MenuRow(Glyph.Bin, "Delete recording", "") { deleting = true }
         }
     }
 }

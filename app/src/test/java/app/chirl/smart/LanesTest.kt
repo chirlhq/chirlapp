@@ -19,6 +19,11 @@ class LanesTest {
     }
 
     @Test
+    fun aLoginCodeIsAnUpdate() {
+        assertEquals(Lane.Updates, lane("QP-QUIKPY-T", "482913 is your Quikpy login OTP. Valid for 10 minutes."))
+    }
+
+    @Test
     fun peopleArePersonalWhateverTheyWrite() {
         assertEquals(Lane.Personal, lane("+919876500012", "50% off at the mall, coming?"))
         assertEquals(Lane.Personal, lane("9876500012", "Sent you Rs 500 for the cab"))

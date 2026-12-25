@@ -17,6 +17,7 @@ import android.telephony.SmsManager
 import android.telephony.SmsMessage
 import android.telephony.SubscriptionManager
 import app.chirl.data.PrivateStore
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -85,9 +86,28 @@ class SmsGateway(context: Context) {
     private fun save(list: List<SendAttempt>) = store.write(KEY, Json.encodeToString(list))
 
     /** Returns false when nothing was saved, so the caller must keep the text. */
-    suspend fun send(number: String, body: String, line: Int?): Boolean =
+    suspend fun send(number: String, body: String, line: Int?): Boolean = post(number, body, line) != null
+
+    /** Waits until Android says whether the text left the phone. Null when it takes too long to know. */
+    suspend fun settled(row: Long): Boolean? =
         withContext(Dispatchers.IO) {
-            if (body.isBlank() || !canReply(number) || !isSmsApp(context)) return@withContext false
+            repeat(60) {
+                val type =
+                    resolver.query(uri(row), arrayOf(Sms.TYPE), null, null, null)
+                        ?.use { if (it.moveToFirst()) it.getInt(0) else null }
+                when (type) {
+                    Sms.MESSAGE_TYPE_SENT -> return@withContext true
+                    Sms.MESSAGE_TYPE_FAILED, null -> return@withContext false
+                }
+                delay(500)
+            }
+            null
+        }
+
+    /** Hands a text to Android and gives its row, or null when it could not even try. */
+    suspend fun post(number: String, body: String, line: Int?): Long? =
+        withContext(Dispatchers.IO) {
+            if (body.isBlank() || !canReply(number) || !isSmsApp(context)) return@withContext null
             lock.withLock {
                 val values =
                     ContentValues().apply {
@@ -106,9 +126,9 @@ class SmsGateway(context: Context) {
                     }
                 val row =
                     resolver.insert(Sms.CONTENT_URI, values)?.let(ContentUris::parseId)
-                        ?: return@withLock false
+                        ?: return@withLock null
                 transmit(row, number, body, line)
-                true
+                row
             }
         }
 
@@ -131,8 +151,14 @@ class SmsGateway(context: Context) {
                             put(Sms.DATE, System.currentTimeMillis())
                             put(Sms.SUBSCRIPTION_ID, line)
                         },
-                        "_id=? AND type=?",
-                        arrayOf(row.toString(), Sms.MESSAGE_TYPE_FAILED.toString()),
+                        // A text the network could not deliver was sent, so it can go again too.
+                        "_id=? AND (type=? OR (type=? AND status=?))",
+                        arrayOf(
+                            "$row",
+                            "${Sms.MESSAGE_TYPE_FAILED}",
+                            "${Sms.MESSAGE_TYPE_SENT}",
+                            "${Sms.STATUS_FAILED}",
+                        ),
                     )
                 if (claimed != 1) return@withLock false
                 transmit(row, message.first, message.second, line)
@@ -140,7 +166,7 @@ class SmsGateway(context: Context) {
             }
         }
 
-    private fun transmit(row: Long, number: String, body: String, line: Int?) {
+    private suspend fun transmit(row: Long, number: String, body: String, line: Int?) {
         try {
             requireNotNull(line) { "No line" }
             val sms = manager(context, line)
@@ -159,6 +185,8 @@ class SmsGateway(context: Context) {
                 delivered += callback(SMS_DELIVERED, row, attempt, part)
             }
             sms.sendMultipartTextMessage(number, null, parts, sent, delivered)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             fail(row, SmsManager.RESULT_ERROR_GENERIC_FAILURE)
         }
@@ -182,16 +210,22 @@ class SmsGateway(context: Context) {
 
     private fun uri(row: Long) = ContentUris.withAppendedId(Sms.CONTENT_URI, row)
 
-    private fun fail(row: Long, code: Int) {
-        resolver.update(
-            uri(row),
-            ContentValues().apply {
-                put(Sms.TYPE, Sms.MESSAGE_TYPE_FAILED)
-                put(Sms.ERROR_CODE, code)
-            },
-            null,
-            null,
-        )
+    private suspend fun fail(row: Long, code: Int) {
+        val changed =
+            resolver.update(
+                uri(row),
+                ContentValues().apply {
+                    put(Sms.TYPE, Sms.MESSAGE_TYPE_FAILED)
+                    put(Sms.ERROR_CODE, code)
+                },
+                null,
+                null,
+            )
+        if (changed == 0) return
+        val (number, thread) =
+            resolver.query(uri(row), arrayOf(Sms.ADDRESS, Sms.THREAD_ID), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0).orEmpty() to it.getLong(1) else null } ?: return
+        showUnsent(context, thread, number, unsure = code == UNCONFIRMED)
     }
 
     private suspend fun track(data: Uri, change: (SendAttempt, Int) -> SendAttempt) =
@@ -214,8 +248,9 @@ class SmsGateway(context: Context) {
     suspend fun onSent(data: Uri, result: Int) {
         val (before, after) =
             track(data) { it, part -> it.sentPart(part, result == Activity.RESULT_OK) } ?: return
-        if (after.failed && !before.failed) fail(after.row, result)
-        else if (after.allSent && !before.allSent)
+        if (after.failed && !after.unheard && (!before.failed || before.unheard)) fail(after.row, result)
+        else if (after.allSent && !before.allSent) {
+            hideUnsent(context, after.row)
             resolver.update(
                 uri(after.row),
                 ContentValues().apply {
@@ -229,6 +264,12 @@ class SmsGateway(context: Context) {
                 null,
                 null,
             )
+        }
+    }
+
+    private fun hideUnsent(context: Context, row: Long) {
+        resolver.query(uri(row), arrayOf(Sms.THREAD_ID), null, null, null)
+            ?.use { if (it.moveToFirst()) hideUnsent(context, thread = it.getLong(0)) }
     }
 
     suspend fun onDelivered(data: Uri, pdu: ByteArray?, format: String?) {
@@ -273,10 +314,10 @@ class SmsGateway(context: Context) {
             lock.withLock {
                 val now = System.currentTimeMillis()
                 val all = attempts()
-                val lost = all.filter { it.lost(now, restarted) }
+                val lost = all.filter { it.lost(now, restarted, bootedAt()) }
                 if (lost.isEmpty()) return@withLock
                 lost.forEach { fail(it.row, UNCONFIRMED) }
-                save(all.map { if (it in lost) it.copy(failed = true) else it })
+                save(all.map { if (it in lost) it.copy(failed = true, unheard = true) else it })
             }
         }
 
@@ -303,6 +344,9 @@ class SmsGateway(context: Context) {
             val number = first.displayOriginatingAddress ?: return@withContext null
             val body = messages.joinToString("") { it.displayMessageBody.orEmpty() }
             val sentAt = first.timestampMillis
+            // A text that cannot be saved must still be seen, so the alert carries its words.
+            val unsaved = Received(-1, number, body, line, saved = false, sentAt = sentAt)
+            try {
             lock.withLock {
                 val thread = Telephony.Threads.getOrCreateThreadId(context, number)
                 val repeated =
@@ -344,6 +388,11 @@ class SmsGateway(context: Context) {
                     date = now,
                     sentAt = sentAt,
                 )
+            }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                unsaved
             }
         }
 

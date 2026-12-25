@@ -27,3 +27,17 @@ class ArchiveTest {
         assertFalse(file.contentEquals(sealArchive(json, password, iterations = 100_000)))
     }
 }
+
+class ArchiveKeyTest {
+    private val json = """{"text":"hello"}""".toByteArray()
+
+    @Test
+    fun aFileMadeWithTheKeyOpensWithThePassphrase() {
+        val key = newKey("a long passphrase".toCharArray())
+        val file = sealArchive(json, key)
+        assertArrayEquals(json, openArchive(file, "a long passphrase".toCharArray()))
+        assertArrayEquals(json, openArchive(file, key))
+        assertFalse(file.contentEquals(sealArchive(json, key)))
+        assertThrows(ArchiveException::class.java) { openArchive(file, newKey("another one".toCharArray())) }
+    }
+}

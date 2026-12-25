@@ -43,8 +43,12 @@ class LeaveGuard {
         waiting = null
     }
 
-    /** The screen let go, by Discard or Save. Returns the link to open now, if any. */
-    fun take(): Screen? = waiting.takeIf { asker == null }?.also { waiting = null }
+    /** The link to open now that the screen let go, by Discard or Save. Only reads. */
+    val ready: Screen?
+        get() = waiting.takeIf { asker == null }
+
+    /** Takes [ready], so it opens once. */
+    fun take(): Screen? = ready?.also { waiting = null }
 }
 
 val LocalLeaveGuard = staticCompositionLocalOf { LeaveGuard() }

@@ -1,0 +1,5 @@
+<resources>
+    <color name="splash_back">#141715</color>
+    <color name="splash_bird">#A5E6C9</color>
+    <bool name="day">false</bool>
+</resources>

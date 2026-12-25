@@ -1,0 +1,649 @@
+package app.chirl
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+/*
+ * Cards, rows, buttons and sheets. With Look.kt and Joined.kt, this is everything a screen is
+ * built from. A screen passes values in and gets taps back. Nothing here knows the app's state.
+ */
+
+/** Every outline in Chirl. A small corner, the tail, means that the card speaks. */
+internal object Corners {
+    /** A large message from Chirl: the one suggestion, a live code, a warning. */
+    val Card = tail(32.dp, 8.dp)
+    /** A smaller one: an offer, a note box, a tip. */
+    val SmallCard = tail(26.dp, 8.dp)
+    /** A kept text. */
+    val Kept = tail(24.dp, 6.dp)
+    val Mine = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 5.dp, bottomStart = 22.dp)
+    val Theirs = tail(22.dp, 5.dp)
+    /** The box you write in points at Send. */
+    val Write = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp, bottomEnd = 8.dp, bottomStart = 30.dp)
+    val Ask = tail(30.dp, 8.dp)
+    val Note = RoundedCornerShape(22.dp)
+    val Tile = RoundedCornerShape(18.dp)
+    val Button = RoundedCornerShape(26.dp)
+    val Floating = RoundedCornerShape(20.dp)
+    val Field = RoundedCornerShape(20.dp)
+    val Sheet = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)
+    val Who = RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp)
+
+    private fun tail(round: Dp, tail: Dp) =
+        RoundedCornerShape(topStart = round, topEnd = round, bottomEnd = round, bottomStart = tail)
+
+    /** Part [i] of [count] things side by side: round outside and tight where they meet. */
+    fun beside(i: Int, count: Int, round: Dp = 26.dp, meet: Dp = 8.dp): Shape {
+        val start = if (i == 0) round else meet
+        val end = if (i == count - 1) round else meet
+        return RoundedCornerShape(topStart = start, topEnd = end, bottomEnd = end, bottomStart = start)
+    }
+}
+
+/** Every spring in Chirl, by what it moves. The Animations board names the same ones. */
+internal object Springs {
+    /** A chosen chip squares off, and Copy says that it did. */
+    fun <T> chip(): FiniteAnimationSpec<T> = spring(.7f, 600f)
+    /** The next tab, with its name leading. */
+    fun <T> tab(): FiniteAnimationSpec<T> = spring(.85f, 420f)
+    fun <T> person(): FiniteAnimationSpec<T> = spring(.7f, 380f)
+    fun <T> sent(): FiniteAnimationSpec<T> = spring(.55f, 480f)
+    /** A finished row folds, and a call's tray rises. */
+    fun <T> fold(): FiniteAnimationSpec<T> = spring(.8f, 420f)
+    fun <T> drop(): FiniteAnimationSpec<T> = spring(.7f, 400f)
+    fun <T> shrink(): FiniteAnimationSpec<T> = spring(.85f, 300f)
+}
+
+/** The same spring, or a cut when things should stay still. */
+@Composable
+internal fun <T> FiniteAnimationSpec<T>.orCut(): FiniteAnimationSpec<T> =
+    if (LocalReducedMotion.current) snap() else this
+
+/** The name of a group of rows, with room for one quiet action. */
+@Composable
+internal fun SectionHead(text: String, modifier: Modifier = Modifier, action: String? = null, tap: () -> Unit = {}) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (action != null)
+            TextButton(tap, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text(action, style = MaterialTheme.typography.titleSmall)
+            }
+    }
+}
+
+/** A quiet sentence under a group. */
+@Composable
+internal fun Footnote(text: String, modifier: Modifier = Modifier) =
+    Text(
+        text,
+        modifier.padding(start = 6.dp, end = 6.dp, top = 12.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+/** One row, whatever it is about: something at the start, two lines, and something at the end. */
+@Composable
+internal fun ChirlRow(
+    title: AnnotatedString,
+    modifier: Modifier = Modifier,
+    detail: AnnotatedString? = null,
+    /** A small picture before the detail, such as the arrow of a missed call. */
+    mark: ImageVector? = null,
+    markTint: Color = Color.Unspecified,
+    lead: (@Composable () -> Unit)? = null,
+    trail: (@Composable () -> Unit)? = null,
+    hold: (() -> Unit)? = null,
+    /** Detail lines before the rest is cut. Large text always gets one more. */
+    lines: Int = 2,
+    /** New to the person, so the words are stronger. */
+    fresh: Boolean = false,
+    alert: Boolean = false,
+    color: Color = Color.Unspecified,
+    ink: Color = LocalContentColor.current,
+    click: (() -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth()
+            .framed()
+            .then(if (color == Color.Unspecified) Modifier else Modifier.background(color))
+            .then(
+                when {
+                    hold != null -> Modifier.combinedClickable(onLongClickLabel = "Select", onLongClick = hold, onClick = click ?: {})
+                    click != null -> Modifier.clickable(role = Role.Button, onClick = click)
+                    else -> Modifier
+                }
+            )
+            .then(modifier)
+            .heightIn(min = 74.dp)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        lead?.invoke()
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                maxLines = if (cramped()) 3 else 2,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                color = ink,
+            )
+            if (!detail.isNullOrEmpty()) {
+                val tint =
+                    when {
+                        alert -> colors.error
+                        color != Color.Unspecified || fresh -> ink
+                        else -> colors.onSurfaceVariant
+                    }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (mark != null) Icon(mark, null, Modifier.size(17.dp), markTint.takeOrElse { tint })
+                    Text(
+                        detail,
+                        maxLines = if (cramped()) lines + 1 else lines,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (fresh) FontWeight.SemiBold else null,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tint,
+                    )
+                }
+            }
+        }
+        trail?.invoke()
+    }
+}
+
+/** The small arrow at the end of a row that opens a page. */
+@Composable
+internal fun Onward() = Icon(Glyph.Right, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** A time at the end of a row. */
+@Composable
+internal fun When(text: String) =
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** An amount at the end of a row. Money that came in is in the main colour and has a plus. */
+@Composable
+internal fun Sum(text: String, came: Boolean = false) =
+    Text(
+        if (came) "+$text" else text,
+        style = MaterialTheme.typography.titleMedium,
+        color = if (came) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+    )
+
+/** Chirl says something: a card with a tail. */
+@Composable
+internal fun SpeakCard(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primaryContainer,
+    ink: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    shape: Shape = Corners.Card,
+    padding: PaddingValues = PaddingValues(18.dp),
+    gap: Dp = 14.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(modifier.fillMaxWidth(), shape = shape, color = color, contentColor = ink) {
+        Column(Modifier.padding(padding), Arrangement.spacedBy(gap), content = content)
+    }
+}
+
+/** The bird beside one plain statement, at the top of Settings and Backup. */
+@Composable
+internal fun BirdCard(title: String, detail: String, pose: Pose = Pose.Idle) {
+    SpeakCard(padding = PaddingValues(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Bird(Modifier.size(60.dp), pose)
+            Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge.copy(lineHeight = 27.sp))
+                Text(detail, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Normal))
+            }
+        }
+    }
+}
+
+/** The text that something was read from, as it came. */
+@Composable
+internal fun Original(sender: String, day: String, body: String, open: (() -> Unit)? = null) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        Modifier.fillMaxWidth().then(if (open != null) Modifier.clickable(onClickLabel = "Open conversation", onClick = open) else Modifier),
+        shape = Corners.Theirs,
+        color = colors.surfaceContainerLow,
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), Arrangement.spacedBy(6.dp)) {
+            Text("$sender, $day", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            Text(body, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp))
+        }
+    }
+}
+
+/** One choice out of a few. The chosen one fills and squares off. */
+@Composable
+internal fun <T> Segments(
+    options: List<Pair<T, String>>,
+    chosen: T,
+    modifier: Modifier = Modifier,
+    height: Dp = 48.dp,
+    quiet: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    choose: (T) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val body: @Composable (Pair<T, String>, Modifier) -> Unit = { (value, label), place ->
+        val on = value == chosen
+        val corner by animateDpAsState(if (on) 16.dp else height / 2, Springs.chip<Dp>().orCut(), label = "segment")
+        Surface(
+            selected = on,
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                choose(value)
+            },
+            modifier = place.heightIn(min = height).semantics { contentDescription = label },
+            shape = RoundedCornerShape(corner),
+            color = if (on) colors.primary else quiet,
+            contentColor = if (on) colors.onPrimary else colors.onSurface,
+        ) {
+            Box(Modifier.padding(horizontal = 6.dp), Alignment.Center) {
+                Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp))
+            }
+        }
+    }
+    if (cramped())
+        Column(modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(4.dp)) {
+            options.forEach { body(it, Modifier.fillMaxWidth()) }
+        }
+    else
+        Row(modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(4.dp)) {
+            options.forEach { body(it, Modifier.weight(1f)) }
+        }
+}
+
+/** A row that asks one question and answers it in place. */
+@Composable
+internal fun <T> SegmentRow(title: String, detail: String, options: List<Pair<T, String>>, chosen: T, choose: (T) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().framed().padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+        Arrangement.spacedBy(11.dp),
+    ) {
+        Column {
+            Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp))
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Segments(options, chosen, choose = choose)
+    }
+}
+
+/** On or off. The row around it takes the tap. */
+@Composable
+internal fun Toggle(on: Boolean, enabled: Boolean = true) {
+    val colors = MaterialTheme.colorScheme
+    val track by animateColorAsState(if (on) colors.primary else colors.surfaceContainerHighest, Springs.chip<Color>().orCut(), label = "track")
+    val place by animateDpAsState(if (on) 20.dp else 0.dp, Springs.chip<Dp>().orCut(), label = "knob")
+    Box(
+        Modifier.size(52.dp, 32.dp)
+            .background(if (enabled) track else track.copy(alpha = .5f), CircleShape)
+            .border(1.dp, if (on) Color.Transparent else colors.outline, CircleShape)
+            .padding(4.dp)
+    ) {
+        Box(Modifier.offset(x = place).size(24.dp).background(if (on) colors.onPrimary else colors.outline, CircleShape))
+    }
+}
+
+/** What a call was, as a pill in the person's colour. A longer call is a longer pill. */
+@Composable
+internal fun SaidPill(
+    icon: ImageVector,
+    words: String,
+    width: Float,
+    color: Color,
+    ink: Color,
+    modifier: Modifier = Modifier,
+    tap: (() -> Unit)? = null,
+) {
+    Surface(
+        modifier.fillMaxWidth(width).then(if (tap != null) Modifier.clickable(onClick = tap) else Modifier),
+        shape = Corners.Note,
+        color = color,
+        contentColor = ink,
+    ) {
+        Row(
+            Modifier.heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Icon(icon, null, Modifier.size(19.dp))
+            Text(words, style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+/** The bubble of a text, yours or theirs. */
+@Composable
+internal fun Said(mine: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier.widthIn(max = 300.dp),
+        shape = if (mine) Corners.Mine else Corners.Theirs,
+        color = if (mine) colors.primary else colors.surfaceContainerHigh,
+        contentColor = if (mine) colors.onPrimary else colors.onSurface,
+        content = content,
+    )
+}
+
+/** Copies, squares off and says so. No other message appears. */
+@Composable
+internal fun CopyButton(
+    modifier: Modifier = Modifier,
+    label: String = "Copy",
+    height: Dp = 52.dp,
+    copy: () -> Unit,
+) {
+    var done by remember { mutableIntStateOf(0) }
+    LaunchedEffect(done) {
+        if (done > 0) {
+            delay(2_000)
+            done = 0
+        }
+    }
+    val corner by animateDpAsState(if (done > 0) 14.dp else 26.dp, Springs.chip<Dp>().orCut(), label = "copied")
+    val touches = remember { MutableInteractionSource() }
+    Surface(
+        {
+            copy()
+            done++
+        },
+        modifier.squish(touches, .95f),
+        shape = RoundedCornerShape(corner),
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        interactionSource = touches,
+    ) {
+        Row(
+            Modifier.heightIn(min = height).padding(horizontal = 20.dp),
+            Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
+            Alignment.CenterVertically,
+        ) {
+            Icon(if (done > 0) Glyph.Check else Glyph.Copy, null, Modifier.size(20.dp))
+            Text(if (done > 0) "Copied" else label, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** A round copy button at the end of a row, which answers with a tick. */
+@Composable
+internal fun CopyDot(says: String, color: Color = MaterialTheme.colorScheme.surfaceContainerHigh, copy: () -> Unit) {
+    var done by remember { mutableIntStateOf(0) }
+    LaunchedEffect(done) {
+        if (done > 0) {
+            delay(2_000)
+            done = 0
+        }
+    }
+    val touches = remember { MutableInteractionSource() }
+    Surface(
+        {
+            copy()
+            done++
+        },
+        Modifier.size(48.dp).squish(touches, .85f),
+        shape = CircleShape,
+        color = color,
+        interactionSource = touches,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(if (done > 0) Glyph.Check else Glyph.Copy, if (done > 0) "Copied" else says, Modifier.size(22.dp))
+        }
+    }
+}
+
+/** The one large button at the foot of a page. */
+@Composable
+internal fun BigButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    color: Color = MaterialTheme.colorScheme.primary,
+    ink: Color = MaterialTheme.colorScheme.onPrimary,
+    icon: ImageVector? = null,
+    height: Dp = 68.dp,
+    tap: () -> Unit,
+) {
+    val touches = remember { MutableInteractionSource() }
+    Surface(
+        tap,
+        modifier.fillMaxWidth().squish(touches, .97f),
+        enabled,
+        RoundedCornerShape(28.dp),
+        if (enabled) color else color.copy(alpha = .38f),
+        ink,
+        interactionSource = touches,
+    ) {
+        Row(
+            Modifier.heightIn(min = height).padding(horizontal = 20.dp),
+            Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
+            Alignment.CenterVertically,
+        ) {
+            icon?.let { Icon(it, null, Modifier.size(20.dp)) }
+            Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = if (height >= 68.dp) 18.sp else 15.sp))
+        }
+    }
+}
+
+/** A question with choices. It rises from the bottom, where the thumb is. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ChirlSheet(
+    title: String,
+    close: () -> Unit,
+    help: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    ModalBottomSheet(
+        close,
+        sheetState = rememberModalBottomSheetState(true),
+        shape = Corners.Sheet,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        dragHandle = null,
+    ) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 28.dp),
+            Arrangement.spacedBy(14.dp),
+        ) {
+            Row(Modifier.padding(start = 6.dp), Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, lineHeight = 34.sp))
+                    help?.let {
+                        Text(
+                            it,
+                            Modifier.padding(top = 6.dp),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                CloseDot(close)
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun CloseDot(close: () -> Unit, icon: ImageVector = Glyph.Close, says: String = "Close") {
+    val touches = remember { MutableInteractionSource() }
+    Surface(
+        close,
+        Modifier.size(48.dp).squish(touches, .8f),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        interactionSource = touches,
+    ) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, says) }
+    }
+}
+
+/** One answer in a sheet. The chosen one fills and has a tick. */
+@Composable
+internal fun AnswerRow(title: String, detail: String = "", chosen: Boolean, choose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        selected = chosen,
+        onClick = choose,
+        modifier = Modifier.fillMaxWidth().framed(),
+        color = if (chosen) colors.primary else Color.Transparent,
+        contentColor = if (chosen) colors.onPrimary else colors.onSurface,
+    ) {
+        Row(
+            Modifier.heightIn(min = if (detail.isEmpty()) 58.dp else 66.dp).padding(horizontal = 18.dp, vertical = 8.dp),
+            Arrangement.spacedBy(14.dp),
+            Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp))
+                if (detail.isNotEmpty())
+                    Text(detail, style = MaterialTheme.typography.bodyMedium, color = if (chosen) colors.onPrimary else colors.onSurfaceVariant)
+            }
+            if (chosen) Icon(Glyph.Check, null, Modifier.size(22.dp))
+        }
+    }
+}
+
+/** A short yes or no. Only for what needs a second thought. */
+@Composable
+internal fun ChirlDialog(
+    title: String,
+    yes: String,
+    no: String = "Cancel",
+    danger: Boolean = false,
+    cancel: () -> Unit,
+    text: @Composable (() -> Unit)? = null,
+    act: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = cancel,
+        shape = Corners.Card,
+        containerColor = colors.background,
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+        text = text,
+        confirmButton = {
+            Button(
+                act,
+                Modifier.heightIn(min = 48.dp),
+                colors = if (danger) ButtonDefaults.buttonColors(colors.error, colors.onError) else ButtonDefaults.buttonColors(),
+            ) {
+                Text(yes)
+            }
+        },
+        dismissButton = { TextButton(cancel, Modifier.heightIn(min = 48.dp)) { Text(no) } },
+    )
+}
+
+/** The bird says what just happened, with a way back. */
+@Composable
+internal fun NoticeBar(text: String, action: String?, act: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 22.dp, bottomStart = 6.dp),
+        color = colors.inverseSurface,
+        contentColor = colors.inverseOnSurface,
+        shadowElevation = 3.dp,
+    ) {
+        Row(
+            Modifier.heightIn(min = 60.dp).padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            Arrangement.spacedBy(12.dp),
+            Alignment.CenterVertically,
+        ) {
+            Bird(Modifier.size(28.dp), Pose.Done, colors.inversePrimary)
+            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            if (action != null)
+                TextButton(act, Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = colors.inversePrimary)) {
+                    Text(action, style = MaterialTheme.typography.labelLarge)
+                }
+        }
+    }
+}
+
+/** What the open page puts in its header: another title, or one action at the end. */
+internal class Head {
+    var title by mutableStateOf<String?>(null)
+    var end by mutableStateOf<(@Composable () -> Unit)?>(null)
+}
+
+internal val LocalHead = staticCompositionLocalOf { Head() }
+
+/** Fills the header of the page around it for as long as the page shows. */
+@Composable
+internal fun PageHead(title: String? = null, end: (@Composable () -> Unit)? = null) {
+    val head = LocalHead.current
+    val current by rememberUpdatedState(end)
+    DisposableEffect(head, title, end == null) {
+        head.title = title
+        head.end = if (end == null) null else ({ current?.invoke() })
+        onDispose {}
+    }
+}
+
+/** Struck out and said to be used, so the line is not the only sign. */
+internal val Struck = TextDecoration.LineThrough
+
+/** Only for the eye: the row around it already says this. */
+internal fun Modifier.silent() = clearAndSetSemantics {}
+
+/** The scrolling body of a page that is not a long list. */
+@Composable
+internal fun PageBody(gap: Dp = 12.dp, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
+        Arrangement.spacedBy(gap),
+        content = content,
+    )
+}

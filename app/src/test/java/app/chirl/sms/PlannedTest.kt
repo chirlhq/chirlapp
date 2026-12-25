@@ -25,6 +25,13 @@ class PlannedTest {
 
     @Test fun neverUsesAnotherSim() = assertEquals(Hold.Line, step(due, lines = listOf(1, 2)))
 
+    @Test
+    fun waitsForTheSimsAfterARestart() {
+        assertNull(nextStep(due, now, true, emptyList(), starting = true))
+        assertEquals(Hold.Line, nextStep(due, now, true, emptyList(), starting = false))
+        assertEquals(Hold.Line, nextStep(due, now, true, listOf(1), starting = true))
+    }
+
     @Test fun needsToBeTheSmsApp() = assertEquals(Hold.App, step(due, app = false))
 
     @Test

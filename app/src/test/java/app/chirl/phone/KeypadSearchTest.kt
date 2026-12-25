@@ -1,5 +1,7 @@
 package app.chirl.phone
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.input.TextFieldValue
 import app.chirl.Interaction
 import app.chirl.Person
 import org.junit.Assert.*
@@ -18,6 +20,14 @@ class KeypadSearchTest {
                 assertEquals(text.take(i).count { it in "0123456789+*#" }, offsets.transformedToOriginal(i))
             }
         }
+    }
+
+    @Test
+    fun twoNumbersNeverBecomeOne() {
+        assertEquals("9811122233", copiedNumber("Riya 98111 22233\n98222 44455"))
+        val typed = Dialled(mutableStateOf(TextFieldValue()))
+        typed.fill("Riya\n98111 22233\n98222 44455")
+        assertEquals("9811122233", typed.number)
     }
 
     private val akash = Person("a", "Akash Mehta", "+91 90000 01230")

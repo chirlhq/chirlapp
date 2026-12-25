@@ -13,10 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MergeType
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -163,7 +159,7 @@ internal fun VideoSheet(person: Person, number: String, dismiss: () -> Unit) {
             TwoChoices(
                 "Cancel",
                 "Continue",
-                Icons.Outlined.Videocam,
+                Glyph.Video,
                 enabled = way == "sim" || whatsapp,
                 refuse = dismiss,
             ) {
@@ -202,16 +198,20 @@ private fun ShareSheet(
         ) {
             Text("Share ${person.name}", Modifier.padding(8.dp), style = MaterialTheme.typography.titleLarge)
             Group {
-                MenuRow(Icons.Outlined.ContactPage, "Contact card", "Opens in other contacts apps") {
+                MenuRow(Glyph.Note, "Contact card", "Opens in other contacts apps") {
                     scope.launch {
-                        shareCard(context, person)
+                        try {
+                            shareCard(context, person)
+                        } catch (_: java.io.IOException) {
+                            model.notices.fail("Couldn’t make the contact card. Your phone may be full.")
+                        }
                         dismiss()
                     }
                 }
-                MenuRow(Icons.Outlined.ChatBubbleOutline, "Text message", "Name and number as a text") {
+                MenuRow(Glyph.Message, "Text message", "Name and number as a text") {
                     choosing = true
                 }
-                MenuRow(Icons.Outlined.Share, "Another app", "Name and number as words") {
+                MenuRow(Glyph.Share, "Another app", "Name and number as words") {
                     shareWords(context, person)
                     dismiss()
                 }
@@ -320,7 +320,7 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
             }
         "block" ->
             BlockDialog(person.name, { open = "" }) {
-                person.numbers.forEach { model.block(it, true) }
+                model.block(person.numbers, true)
                 open = ""
             }
         "delete" -> {
@@ -377,17 +377,17 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
             (problem ?: state.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Group {
                 person.numbers.forEach { n ->
-                    MenuRow(Icons.Outlined.Phone, extra.labels[addressKey(n)] ?: "Mobile", n) {
+                    MenuRow(Glyph.Phone, extra.labels[addressKey(n)] ?: "Mobile", n) {
                         placeVoiceCall(context, n)
                     }
                 }
                 if (person.numbers.size > 1)
-                    MenuRow(Icons.Outlined.Checklist, "Main number", number) { open = "main" }
-                MenuRow(Icons.Outlined.ChatBubbleOutline, "Text message", "") {
+                    MenuRow(Glyph.List, "Main number", number) { open = "main" }
+                MenuRow(Glyph.Message, "Text message", "") {
                     go(Screen(Page.Chat, number))
                 }
                 MenuRow(
-                    Icons.Outlined.Videocam,
+                    Glyph.Video,
                     "Video call",
                     when {
                         video && whatsapp -> "With your carrier or WhatsApp"
@@ -399,29 +399,29 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
                     open = "video"
                 }
                 if (person.email.isNotBlank())
-                    MenuRow(Icons.Outlined.Email, "Email", person.email) {
+                    MenuRow(Glyph.Mail, "Email", person.email) {
                         launchExternal(
                             context,
                             Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", person.email, null)),
                         )
                     }
                 if (extra.address.isNotBlank())
-                    MenuRow(Icons.Outlined.Place, "Address", extra.address.replace('\n', ' ')) {
+                    MenuRow(Glyph.Place, "Address", extra.address.replace('\n', ' ')) {
                         launchExternal(
                             context,
                             Intent(Intent.ACTION_VIEW, ("geo:0,0?q=" + Uri.encode(extra.address)).toUri()),
                         )
                     }
                 if (whatsapp)
-                    MenuRow(Icons.AutoMirrored.Outlined.OpenInNew, "Open WhatsApp", "Messages stay there") {
+                    MenuRow(Glyph.Open, "Open WhatsApp", "Messages stay there") {
                         videoHandoff(context, number)
                     }
             }
             Group {
                 if (person.company.isNotBlank())
-                    MenuRow(Icons.Outlined.Business, "Company", person.company)
+                    MenuRow(Glyph.Shop, "Company", person.company)
                 MenuRow(
-                    Icons.Outlined.Cake,
+                    Glyph.Cake,
                     "Birthday reminder",
                     when {
                         birthdayReminder(state, person) != null -> person.birthday + ", reminder on"
@@ -436,7 +436,7 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
                 }
                 if (lines.size > 1)
                     MenuRow(
-                        Icons.Outlined.SimCard,
+                        Glyph.Sim,
                         "SIM for calls",
                         when (line) {
                             "" -> "Same as other calls"
@@ -450,7 +450,7 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
                     }
                 val keys = person.numbers.map(::addressKey).toSet()
                 SwitchRow(
-                    Icons.Outlined.NotificationsOff,
+                    Glyph.BellOff,
                     "Mute messages",
                     "New texts arrive without an alert.",
                     state.prefs?.muted.orEmpty().containsAll(keys),
@@ -459,7 +459,7 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
                 }
                 // Android applies a ringtone only to contacts in its own list.
                 if (device)
-                    MenuRow(Icons.Outlined.MusicNote, "Ringtone", ringtoneName(context, extra.ringtone)) {
+                    MenuRow(Glyph.Tune, "Ringtone", ringtoneName(context, extra.ringtone)) {
                         changing {
                             val current = extra.ringtone
                             ringtones.launch(
@@ -482,19 +482,19 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
                     }
                 if (state.blocked != null)
                     MenuRow(
-                        Icons.Outlined.Block,
+                        Glyph.Block,
                         if (blocked) "Unblock" else "Block",
                         if (blocked) "Calls and texts don’t reach you" else "Off",
                     ) {
-                        if (blocked) person.numbers.forEach { model.block(it, false) }
+                        if (blocked) model.block(person.numbers, false)
                         else open = "block"
                     }
             }
             Group {
-                MenuRow(Icons.Outlined.Share, "Share contact", "") { open = "share" }
+                MenuRow(Glyph.Share, "Share contact", "") { open = "share" }
                 if (twins.isNotEmpty())
                     MenuRow(
-                        Icons.AutoMirrored.Outlined.MergeType,
+                        Glyph.Merge,
                         if (twins.size == 1) "Merge duplicate" else "Merge duplicates",
                         twins.take(3).joinToString(", ") { it.phone },
                     ) {
@@ -502,7 +502,7 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
                     }
                 if (!device)
                     MenuRow(
-                        Icons.Outlined.PersonAdd,
+                        Glyph.AddPerson,
                         "Copy to device contacts",
                         "Choose an account in Contacts",
                     ) {
@@ -516,7 +516,7 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error)
+                    Icon(Glyph.Bin, null, tint = MaterialTheme.colorScheme.error)
                     Text("Delete contact", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
                 }
             }
@@ -539,7 +539,7 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
             },
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 48.dp),
         ) {
-            Icon(Icons.Outlined.Edit, null)
+            Icon(Glyph.Edit, null)
             Spacer(Modifier.width(8.dp))
             Text("Edit contact")
         }
@@ -575,6 +575,24 @@ internal fun MergeDialog(
                         "Chirl keeps ${keep.name} with the numbers, notes and reminders of all of them.",
                     Modifier.padding(top = 8.dp),
                 )
+                // Only numbers can be added to a contact of the phone, so say what does not come along.
+                val lost =
+                    if (keep.lookupUri == null) emptyList()
+                    else
+                        others.filter { it.lookupUri == null }.let { ours ->
+                            listOfNotNull(
+                                "email".takeIf { ours.any { it.email.isNotBlank() && it.email != keep.email } },
+                                "company".takeIf { ours.any { it.company.isNotBlank() && it.company != keep.company } },
+                                "birthday".takeIf { ours.any { it.birthday.isNotBlank() && it.birthday != keep.birthday } },
+                                "photo".takeIf { ours.any { it.photo != null } },
+                            )
+                        }
+                if (lost.isNotEmpty())
+                    Text(
+                        "Not kept from the Chirl contact: ${lost.joinToString(", ")}. Add it in Contacts first if you need it.",
+                        Modifier.padding(top = 8.dp),
+                        color = MaterialTheme.colorScheme.error,
+                    )
             }
         },
         confirmButton = {
@@ -617,7 +635,7 @@ internal fun ChannelsScreen(state: AppState) {
 @Composable
 private fun Channel(title: String, text: String) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SmallTitle(title)
+        SectionHead(title)
         Text(text)
     }
 }
@@ -675,27 +693,27 @@ internal fun ContactToolsScreen(state: AppState, model: ConnectModel, go: (Scree
     }
     PageColumn {
         Group {
-            MenuRow(Icons.Outlined.FileOpen, "Import contacts", "From a contact card file (.vcf)") {
+            MenuRow(Glyph.File, "Import contacts", "From a contact card file (.vcf)") {
                 opener.launch(arrayOf(CARD_TYPE, "text/vcard", "text/directory"))
             }
             if (state.contacts.isNotEmpty())
                 MenuRow(
-                    Icons.Outlined.SaveAlt,
+                    Glyph.Save,
                     "Export contacts",
                     "The file isn’t encrypted. Private notes are left out.",
                 ) {
                     saver.launch("contacts.vcf")
                 }
         }
-        (message ?: state.error)?.let { Text(it) }
-        SmallTitle("Duplicates")
+        (state.error ?: message)?.let { Text(it) }
+        SectionHead("Duplicates")
         if (groups.isEmpty())
             Text("No duplicates found", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else
             Group {
                 groups.forEach { group ->
                     MenuRow(
-                        Icons.AutoMirrored.Outlined.MergeType,
+                        Glyph.Merge,
                         group.map { it.name }.distinct().joinToString(", "),
                         "${group.size} contacts",
                     ) {
@@ -704,10 +722,10 @@ internal fun ContactToolsScreen(state: AppState, model: ConnectModel, go: (Scree
                 }
             }
         if (lost.isNotEmpty()) {
-            SmallTitle("Notes without a contact")
+            SectionHead("Notes without a contact")
             Group {
                 lost.forEach { (id, notes) ->
-                    MenuRow(Icons.Outlined.Description, notes.first().text.take(80), "Choose who they belong to") {
+                    MenuRow(Glyph.Note, notes.first().text.take(80), "Choose who they belong to") {
                         attach = id
                     }
                 }

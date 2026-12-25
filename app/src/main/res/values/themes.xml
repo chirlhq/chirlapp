@@ -2,9 +2,9 @@
     <string name="app_name">Chirl</string>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#F7F8F6</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">@color/splash_back</item>
+        <item name="android:windowLightStatusBar">@bool/day</item>
+        <item name="android:windowLightNavigationBar">@bool/day</item>
     </style>
     <!-- The emoji picker is a classic view, so it needs Connect's green from a classic theme. -->
     <style name="EmojiTheme" parent="android:Theme.DeviceDefault.DayNight">

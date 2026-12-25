@@ -1,11 +1,12 @@
 package app.chirl
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Notes
-import androidx.compose.material.icons.automirrored.outlined.PhoneMissed
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -93,134 +94,139 @@ internal fun SuggestionCard(
         }
     var saved by remember { mutableStateOf<Reminder?>(null) }
     var failed by remember { mutableStateOf(false) }
+    // Nothing to say takes no room.
+    if (saved == null && next == null) return
     Surface(
-        Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        shape = RoundedCornerShape(28.dp),
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(32.dp, 32.dp, 32.dp, 8.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
     ) {
         val done = saved
         if (done != null) {
-            CardHead(Pose.Done, "Reminder set", clock(context, done.dueAt)) {
+            CardHead(Pose.Done, "Reminder set", "At " + localTime(done.dueAt)) {
                 TextButton({ reminders({ delete(done.id) }) { if (it) saved = null } }) {
                     Text("Undo")
                 }
-                SpringIconButton({ saved = null }) { Icon(Icons.Outlined.Close, "Close") }
+                SpringIconButton({ saved = null }) { Icon(Glyph.Close, "Close") }
             }
             return@Surface
         }
-        if (next == null) {
-            Surface({ go(Screen(Page.Suggestions)) }, color = Color.Transparent) {
-                CardHead(Pose.Sleeping, "Nothing to follow up", "See what else Chirl can do") {
-                    Icon(Icons.Outlined.ChevronRight, null)
+        if (next == null) return@Surface
+        val event =
+            when (next) {
+                is Nudge.CallBack -> next.call
+                is Nudge.Reply -> next.message
+                is Nudge.Bill -> next.payment.message
+            }
+        val name = state.directory.person(event.personId)?.name?.substringBefore(' ') ?: event.number
+        val (title, detail) =
+            when (next) {
+                is Nudge.CallBack -> {
+                    val spoke =
+                        remember(state.events, event.id) {
+                            state.events.firstOrNull {
+                                it.id.startsWith("call-") &&
+                                    it.timestamp < event.timestamp &&
+                                    talkSeconds(it.label) != null &&
+                                    (if (event.personId.isNotEmpty()) it.personId == event.personId else it.address == event.address)
+                            }
+                        }
+                    "Call $name back?" to
+                        "Missed call " + whenLabel(event.timestamp) + "." +
+                        (spoke?.let {
+                            val day = dayWords(dayOf(it.timestamp))
+                            val on = if (day.first().isUpperCase()) "on $day" else day
+                            " You last spoke $on, for " + talkLength(talkSeconds(it.label)!!) + "."
+                        } ?: "")
+                }
+                is Nudge.Reply -> "Reply to $name?" to event.summary
+                is Nudge.Bill ->
+                    next.payment.billName() + " " + (next.payment.money.amount?.show() ?: "") to
+                        "Due " + inline(next.payment.money.due!!)
+            }
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.weight(1f).padding(start = 4.dp, top = 2.dp)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 25.sp, lineHeight = 30.sp),
+                    )
+                    Text(
+                        if (failed) "Couldn’t save the reminder. Try again." else detail,
+                        Modifier.padding(top = 6.dp),
+                        maxLines = if (cramped()) 5 else 3,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 21.sp),
+                    )
+                }
+                // The bird is the way to say "not now", so the card needs no cross.
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    Icon(
+                        painterResource(R.drawable.ic_bird),
+                        "About this suggestion",
+                        Modifier.size(54.dp).clip(CircleShape).clickable { menu = true },
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(
+                            { Text("Dismiss") },
+                            {
+                                menu = false
+                                change { it.copy(dismissed = it.dismissed + event.id) }
+                            },
+                            leadingIcon = { Icon(Glyph.Close, null) },
+                        )
+                        DropdownMenuItem(
+                            { Text("More from Chirl") },
+                            {
+                                menu = false
+                                go(Screen(Page.Suggestions))
+                            },
+                            leadingIcon = { Icon(Glyph.Right, null) },
+                        )
+                    }
                 }
             }
-            return@Surface
-        }
-        Column(Modifier.padding(bottom = 12.dp)) {
-            val event =
-                when (next) {
-                    is Nudge.CallBack -> next.call
-                    is Nudge.Reply -> next.message
-                    is Nudge.Bill -> next.payment.message
-                }
-            val name = state.directory.person(event.personId)?.name?.substringBefore(' ') ?: event.number
-            val (title, detail) =
-                when (next) {
-                    is Nudge.CallBack ->
-                        "Call $name back?" to
-                            "Missed call " + whenLabel(event.timestamp)
-                    is Nudge.Reply -> "Reply to $name?" to event.summary
-                    is Nudge.Bill ->
-                        next.payment.billName() + " " + (next.payment.money.amount?.show() ?: "") to
-                            "Due " + inline(next.payment.money.due!!)
-                }
-            CardHead(Pose.Attentive, title, if (failed) "Couldn’t save the reminder. Try again." else detail) {
-                SpringIconButton({ change { it.copy(dismissed = it.dismissed + event.id) } }) {
-                    Icon(Icons.Outlined.Close, "Dismiss")
-                }
+            val at = remember(event.id) { System.currentTimeMillis() + 3_600_000 }
+            fun remind() {
+                val reminder =
+                    Reminder(
+                        UUID.randomUUID().toString(),
+                        if (next is Nudge.CallBack) "Call $name back" else "Reply to $name",
+                        System.currentTimeMillis() + 3_600_000,
+                        event.personId,
+                        if (event.personId.isEmpty()) event.number else "",
+                        if (next is Nudge.CallBack) ReminderKind.Call else ReminderKind.Personal,
+                        event.id,
+                    )
+                failed = false
+                reminders({ put(reminder) }) { if (it) saved = reminder else failed = true }
             }
-            val tight = cramped()
-            FlowRow(
-                Modifier.padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val wide = if (tight) Modifier.fillMaxWidth() else Modifier.weight(1f)
-                if (next is Nudge.Bill) {
-                    SpringButton(
-                        { go(billReminder(next.payment)) },
-                        wide.heightIn(min = 48.dp),
-                    ) {
-                        Text("Remind me")
+            val write = { go(Screen(Page.Chat, event.number)) }
+            Joined(
+                buildList {
+                    when (next) {
+                        is Nudge.CallBack -> {
+                            add(Part("Call", Glyph.Phone) { placeVoiceCall(context, event.number) })
+                            add(Part("Write", Glyph.Message, tap = write))
+                        }
+                        is Nudge.Reply -> {
+                            add(Part("Reply", Glyph.Message, tap = write))
+                            add(Part("Call", Glyph.Phone) { placeVoiceCall(context, event.number) })
+                        }
+                        is Nudge.Bill -> {
+                            add(Part("Remind me", Glyph.Bell) { go(billReminder(next.payment)) })
+                            add(Part("Open", Glyph.Card) { go(Screen(Page.Transaction, next.payment.id)) })
+                        }
                     }
-                    return@FlowRow
-                }
-                val at = remember(event.id) { System.currentTimeMillis() + 3_600_000 }
-                FilledTonalButton(
-                    {
-                        val reminder =
-                            Reminder(
-                                UUID.randomUUID().toString(),
-                                if (next is Nudge.CallBack) "Call $name back" else "Reply to $name",
-                                System.currentTimeMillis() + 3_600_000,
-                                event.personId,
-                                if (event.personId.isEmpty()) event.number else "",
-                                if (next is Nudge.CallBack) ReminderKind.Call else ReminderKind.Personal,
-                                event.id,
-                            )
-                        failed = false
-                        reminders({ put(reminder) }) { if (it) saved = reminder else failed = true }
-                    },
-                    wide.heightIn(min = 48.dp),
-                    colors =
-                        ButtonDefaults.filledTonalButtonColors(
-                            MaterialTheme.colorScheme.surfaceContainerLowest,
-                            MaterialTheme.colorScheme.onSurface,
-                        ),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                ) {
-                    Icon(Icons.Outlined.Schedule, "Remind me", Modifier.size(20.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("At " + clock(context, at), maxLines = 1)
-                }
-                if (next is Nudge.CallBack) {
-                    FilledIconButton(
-                        { go(Screen(Page.Chat, event.number)) },
-                        Modifier.size(48.dp),
-                        colors =
-                            IconButtonDefaults.filledIconButtonColors(
-                                MaterialTheme.colorScheme.surfaceContainerLowest,
-                                MaterialTheme.colorScheme.onSurface,
-                            ),
-                    ) {
-                        Icon(Icons.Outlined.ChatBubbleOutline, "Write to $name", Modifier.size(20.dp))
-                    }
-                    SpringButton(
-                        { placeVoiceCall(context, event.number) },
-                        wide.heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.Phone, null, Modifier.size(20.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Call")
-                    }
-                } else
-                    SpringButton(
-                        { go(Screen(Page.Chat, event.number)) },
-                        wide.heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(20.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Reply")
-                    }
-            }
+                    if (next !is Nudge.Bill)
+                        add(Part(localTime(at), Glyph.Bell, "Remind me at " + localTime(at), 1.15f, tap = ::remind))
+                },
+                MaterialTheme.colorScheme.surfaceContainerLowest,
+            )
         }
     }
-}
-
-internal fun whenLabel(epoch: Long): String {
-    val day = dayOf(epoch)
-    return if (day == LocalDate.now()) "at " + localTime(epoch)
-    else shortDay(day).let { if (it[0].isDigit()) "on $it" else it.lowercase() }
 }
 
 @Composable
@@ -236,7 +242,7 @@ private fun CardHead(
     ) {
         Bird(Modifier.size(52.dp), pose)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(title, maxLines = if (cramped()) 4 else 2, style = MaterialTheme.typography.titleMedium)
+            Text(title, maxLines = if (cramped()) 4 else 2, style = MaterialTheme.typography.titleLarge)
             Text(
                 detail,
                 maxLines = if (cramped()) 3 else 1,
@@ -293,12 +299,12 @@ internal fun SuggestionScreen(
                 }
             }
         }
-        SmallTitle("How can I help?")
+        SectionHead("How can I help?")
         Group {
             if (recent != null) {
                 val name = state.directory.person(recent.personId)?.name ?: recent.number
                 MenuRow(
-                    Icons.Outlined.ChatBubbleOutline,
+                    Glyph.Message,
                     "Reply to " + name.substringBefore(' '),
                     "Review before sending",
                 ) {
@@ -308,7 +314,7 @@ internal fun SuggestionScreen(
             busiest?.let { chat ->
                 val name = state.directory.person(chat.personId)?.name ?: chat.number
                 MenuRow(
-                    Icons.AutoMirrored.Outlined.Notes,
+                    Glyph.Note,
                     "Sum up messages from " + name.substringBefore(' '),
                     "Made on this phone",
                 ) {
@@ -316,16 +322,16 @@ internal fun SuggestionScreen(
                 }
             }
             MenuRow(
-                Icons.AutoMirrored.Outlined.PhoneMissed,
+                Glyph.Missed,
                 "Who called while I was away?",
                 if (missed > 0) "$missed missed" else "",
             ) {
                 go(Screen(Page.Search, "missed calls"))
             }
-            MenuRow(Icons.Outlined.AccountBalanceWallet, "Show my payments", "") {
+            MenuRow(Glyph.Wallet, "Show my payments", "") {
                 go(Screen(Page.Finance))
             }
-            MenuRow(Icons.Outlined.Notifications, "Check my reminders", "") {
+            MenuRow(Glyph.Bell, "Check my reminders", "") {
                 go(Screen(Page.Reminders))
             }
         }
@@ -337,7 +343,7 @@ internal fun SuggestionScreen(
         }
         Group {
             SwitchRow(
-                Icons.AutoMirrored.Outlined.Notes,
+                Glyph.Note,
                 "Summaries",
                 "Quotes the main points. Nothing leaves this phone.",
                 prefs.summaries,

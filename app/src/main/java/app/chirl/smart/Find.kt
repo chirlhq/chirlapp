@@ -5,6 +5,7 @@ import app.chirl.Note
 import app.chirl.Person
 import app.chirl.matches
 import app.chirl.numbers
+import app.chirl.talkSeconds
 import app.chirl.reminders.Reminder
 import app.chirl.reminders.ReminderKind
 import java.time.Month
@@ -28,6 +29,9 @@ data class Library(
     val reminders: List<Reminder>,
     val events: List<Interaction>,
 )
+
+/** A long call, in seconds: ten minutes. */
+private const val LONG = 600
 
 private val Interaction.call
     get() = id.startsWith("call-")
@@ -58,8 +62,12 @@ fun find(text: String, all: Library, now: Long, zone: ZoneId): Found {
     fun inside(time: Long) =
         (query.from == null || time >= query.from) && (query.until == null || time < query.until)
 
+    // "Notes about birthdays" also finds "Birthday 12 March".
     fun said(vararg fields: String?) =
-        query.words.all { word -> fields.any { it?.contains(word, true) == true } }
+        query.words.all { word ->
+            val one = if (word.length > 4) word.removeSuffix("s") else word
+            fields.any { it?.contains(one, true) == true }
+        }
 
     fun event(e: Interaction, topic: Boolean) =
         topic && inside(e.timestamp) && said(e.label, e.number, names[e.personId]?.name)
@@ -85,6 +93,8 @@ fun find(text: String, all: Library, now: Long, zone: ZoneId): Found {
         Topic.Calls -> Found(people, events = all.events.filter { event(it, it.call) })
         Topic.MissedCalls ->
             Found(people, events = all.events.filter { event(it, it.call && it.missed) })
+        Topic.LongCalls ->
+            Found(people, events = all.events.filter { event(it, it.call && (talkSeconds(it.label) ?: 0) >= LONG) })
         Topic.IncomingCalls ->
             Found(people, events = all.events.filter { event(it, it.call && !it.outgoing) })
         Topic.OutgoingCalls ->

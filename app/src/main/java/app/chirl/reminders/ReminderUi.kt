@@ -14,8 +14,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,6 +44,20 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Date
 import java.util.UUID
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import app.chirl.chat.owner
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 val AppState.pendingReminders
@@ -77,7 +89,7 @@ internal fun ReliabilityNotice(
     when {
         state.grants[Access.Notifications] != Grant.Ready ->
             MenuRow(
-                Icons.Outlined.NotificationsOff,
+                Glyph.BellOff,
                 "Notifications are off",
                 quiet,
             ) {
@@ -85,7 +97,7 @@ internal fun ReliabilityNotice(
             }
         !exact && Build.VERSION.SDK_INT >= 31 ->
             MenuRow(
-                Icons.Outlined.Schedule,
+                Glyph.Clock,
                 late,
                 "Allow alarms & reminders for exact timing.",
             ) {
@@ -109,134 +121,159 @@ fun RemindersScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) 
             else model.notices.offer(message, "Undo") { model.changeReminders({ put(before) }) {} }
         }
     }
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            ListWithAction("Reminder", Icons.Outlined.Add, { go(Screen(Page.Reminder)) }) { room ->
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = room,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item { ReliabilityNotice(state, go) }
-                val texts = state.scheduled
-                if (texts.isNotEmpty())
-                    item {
-                        Group {
-                            MenuRow(
-                                Icons.Outlined.Schedule,
-                                "Scheduled texts",
-                                if (texts.any { it.hold != app.chirl.sms.Hold.None })
-                                    "One of them needs you"
-                                else if (texts.size == 1) "1 text" else "${texts.size} texts",
-                            ) {
-                                go(Screen(Page.Scheduled))
-                            }
-                        }
+    PageHead { SpringIconButton({ go(Screen(Page.Upcoming)) }) { Icon(Glyph.Clock, "Coming up") } }
+    val now = System.currentTimeMillis()
+    val today = LocalDate.now()
+    val groups =
+        remember(state.reminders, today) {
+            state.pendingReminders
+                .sortedBy { it.dueAt }
+                .groupBy {
+                    val day = dayOf(it.dueAt)
+                    when {
+                        it.dueAt <= now -> "Due"
+                        day == today -> "Today"
+                        day == today.plusDays(1) -> "Tomorrow"
+                        else -> "Later"
                     }
+                }
+                .toList()
+        }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        ListWithAction("Reminder", Glyph.Plus, { go(Screen(Page.Reminder)) }, tall = true) { room ->
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
+                item { ReliabilityNotice(state, go) }
                 when (state.reminders) {
                     Content.Loading -> item { Loading() }
                     Content.Retry -> item { Failed("Couldn’t load reminders", model::retry) }
                     else ->
-                        if (state.pendingReminders.isEmpty())
-                            item { EmptyState(Art.Bell, "No reminders yet") }
+                        if (groups.isEmpty())
+                            item { EmptyState(Art.Bell, "No reminders yet", "Set one from a call, a note or a bill, or add your own.") }
                 }
-                val now = System.currentTimeMillis()
-                val (due, upcoming) = state.pendingReminders.partition { it.dueAt <= now }
-                for ((title, group) in listOf("Due" to due, "Upcoming" to upcoming)) {
-                    if (group.isEmpty()) continue
-                    item(key = title) {
-                        Text(title, style = MaterialTheme.typography.titleSmall)
+                groups.forEach { (title, group) ->
+                    item(key = title) { SectionHead(title) }
+                    itemsIndexed(group, key = { _, it -> it.id }) { i, reminder ->
+                        val still = LocalReducedMotion.current
+                        // The gap folds shut when a reminder is done or put off.
+                        ListRow(i, group.size, if (still) Modifier else Modifier.animateItem(tween(120), Springs.fold(), tween(120))) {
+                            ReminderRow(
+                                reminder,
+                                state,
+                                due = title == "Due",
+                                edit = { go(editReminder(reminder)) },
+                                done = { act(reminder, "Marked done") { complete(reminder.id) } },
+                                snooze = { act(reminder, "Again in 1 hour") { snooze(reminder.id, System.currentTimeMillis() + HOUR) } },
+                            )
+                        }
                     }
-                    items(group, key = { it.id }) { reminder ->
-                        val still = state.prefs?.reducedMotion == true
-                        // Closes the gap smoothly when a reminder is done, snoozed or cancelled.
-                        Box(
-                            if (still) Modifier
-                            else Modifier.animateItem(tween(120), spring(.6f, 420f), tween(120))
-                        ) {
-                            Group {
-                                ReminderRow(
-                                    reminder,
-                                    state,
-                                    { go(editReminder(reminder)) },
-                                    { act(reminder, "Marked done") { complete(reminder.id) } },
-                                    { until ->
-                                        act(reminder, "Snoozed") { snooze(reminder.id, until) }
-                                    },
-                                    { act(reminder, "Reminder cancelled") { delete(reminder.id) } },
-                                )
+                }
+                val texts = state.scheduled
+                if (texts.isNotEmpty()) {
+                    item(key = "texts") {
+                        SectionHead("Scheduled texts", action = "See all") { go(Screen(Page.Scheduled)) }
+                        Group {
+                            texts.take(3).forEach { text ->
+                                val held = text.hold != app.chirl.sms.Hold.None
+                                ChirlRow(
+                                    AnnotatedString(text.body),
+                                    detail =
+                                        AnnotatedString(
+                                            if (held) text.hold.why
+                                            else "To " + (state.owner(text.number)?.name ?: text.number) + ", " + nextInline(dayOf(text.at)) + " at " + localTime(text.at)
+                                        ),
+                                    alert = held,
+                                    lead = { Face(state.owner(text.number), number = text.number) },
+                                    trail = { Onward() },
+                                ) {
+                                    go(app.chirl.chat.editPlanned(text))
+                                }
                             }
                         }
                     }
                 }
-            }
             }
         }
     }
 }
 
+/** A ring to finish it, the words to change it. One that is due has the reminder colour. */
 @Composable
-private fun ReminderRow(
-    reminder: Reminder,
-    state: AppState,
-    edit: () -> Unit,
-    done: () -> Unit,
-    snooze: (Long) -> Unit,
-    cancel: () -> Unit,
-) {
+private fun ReminderRow(reminder: Reminder, state: AppState, due: Boolean, edit: () -> Unit, done: () -> Unit, snooze: () -> Unit) {
     val context = LocalContext.current
-    var menu by remember { mutableStateOf(false) }
-    val person = state.directory.person(reminder.personId)
+    val colors = MaterialTheme.colorScheme
+    val person = state.directory.person(reminder.personId)?.name?.substringBefore(' ')
+    val day = dayOf(reminder.dueAt)
+    val today = LocalDate.now()
     Row(
-        Modifier.padding(start = 12.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth()
+            .background(if (due) colors.tertiaryContainer else colors.surfaceContainer)
+            .clickable(onClickLabel = "Edit reminder", onClick = edit)
+            .heightIn(min = 78.dp)
+            .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+        Arrangement.spacedBy(10.dp),
+        Alignment.CenterVertically,
     ) {
-        Box(Modifier.weight(1f)) {
-            if (person != null)
-                PersonLine(
-                    person,
-                    dueLabel(context, reminder),
-                    title = reminder.text,
-                    click = edit,
-                )
-            else MenuRow(Icons.Outlined.Notifications, reminder.text, dueLabel(context, reminder), edit)
-        }
-        SpringIconButton(done) {
-            Icon(
-                Icons.Outlined.CheckCircle,
-                "Mark done: " + reminder.text,
-                tint = MaterialTheme.colorScheme.primary,
+        val ink = if (due) colors.onTertiaryContainer else colors.onSurface
+        DoneRing("Mark done: " + reminder.text, if (due) ink else colors.primary, done)
+        Column(Modifier.weight(1f)) {
+            Text(
+                reminder.text,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                color = ink,
+            )
+            Text(
+                when {
+                    due -> "Since " + if (day == today) localTime(reminder.dueAt) else inline(day) + ", " + localTime(reminder.dueAt)
+                    reminder.yearly != null -> dueLabel(context, reminder)
+                    day <= today.plusDays(1) -> listOfNotNull(person, localTime(reminder.dueAt)).joinToString(", ")
+                    day < today.plusDays(300) -> listOfNotNull(person, fullDay(day), localTime(reminder.dueAt)).joinToString(", ")
+                    else -> dueLabel(context, reminder)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (due) ink else colors.onSurfaceVariant,
             )
         }
-        Box {
-            SpringIconButton({ menu = true }) {
-                Icon(Icons.Outlined.MoreVert, "More for " + reminder.text)
-            }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem(
-                    { Text("Snooze 1 hour") },
-                    {
-                        menu = false
-                        snooze(System.currentTimeMillis() + HOUR)
-                    },
-                )
-                DropdownMenuItem(
-                    { Text("Snooze to tomorrow") },
-                    {
-                        menu = false
-                        snooze(
-                            LocalDate.now().plusDays(1).atTime(MORNING).epoch(ZoneId.systemDefault())
-                        )
-                    },
-                )
-                DropdownMenuItem(
-                    { Text("Cancel reminder") },
-                    {
-                        menu = false
-                        cancel()
-                    },
-                )
-            }
+        if (due) SpringIconButton(snooze) { Icon(Glyph.Clock, "Snooze 1 hour", tint = ink) }
+        else Box(Modifier.size(48.dp), Alignment.Center) { Onward() }
+    }
+}
+
+/** The same soft outline as a face. It fills for a moment, then the row folds away. */
+@Composable
+private fun DoneRing(says: String, color: androidx.compose.ui.graphics.Color, done: () -> Unit) {
+    var filled by remember { mutableStateOf(false) }
+    val still = LocalReducedMotion.current
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(filled) {
+        if (!filled) return@LaunchedEffect
+        // Leaving meanwhile must not undo a tap that was already confirmed.
+        try {
+            if (!still) delay(260)
+        } finally {
+            done()
+        }
+        // Still here a moment later means that saving failed, so the ring opens again.
+        delay(1_500)
+        filled = false
+    }
+    val touches = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(48.dp).squish(touches, .8f).clickable(touches, null, !filled, role = Role.Button) {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            filled = true
+        }
+            .semantics { contentDescription = says },
+        Alignment.Center,
+    ) {
+        val shape = remember(says) { Pebble.of(says) }
+        Box(
+            Modifier.size(32.dp).border(2.2.dp, color, shape).background(if (filled) color else androidx.compose.ui.graphics.Color.Transparent, shape),
+            Alignment.Center,
+        ) {
+            if (filled) Icon(Glyph.Check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.surface)
         }
     }
 }
@@ -405,7 +442,7 @@ fun ReminderEditor(
         ) {
             if (bill != null)
                 MenuRow(
-                    Icons.Outlined.AccountBalance,
+                    Glyph.Bank,
                     listOfNotNull(bill.sender, bill.money.amount?.show()).joinToString(", "),
                     bill.money.due?.let { "Due " + shortDay(it) } ?: "No due date in the text",
                 ) {
@@ -453,7 +490,7 @@ fun ReminderEditor(
         ActionTray {
             if (existing != null)
                 SpringIconButton(::cancel) {
-                    Icon(Icons.Outlined.Delete, "Cancel reminder")
+                    Icon(Glyph.Bin, "Cancel reminder")
                 }
             SpringButton(
                 {
@@ -491,7 +528,7 @@ fun ReminderEditor(
                 Modifier.heightIn(min = ACTION),
                 enabled = !submitted,
             ) {
-                Icon(Icons.Outlined.Notifications, null)
+                Icon(Glyph.Bell, null)
                 Spacer(Modifier.width(8.dp))
                 Text("Save reminder")
             }

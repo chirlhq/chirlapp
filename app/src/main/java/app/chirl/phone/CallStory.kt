@@ -11,28 +11,18 @@ import android.provider.CallLog.Calls
 import android.provider.Telephony.Sms
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.CallMissed
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.text.KeyboardOptions
@@ -45,6 +35,7 @@ import app.chirl.smart.findCode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -58,39 +49,104 @@ internal sealed interface Moment {
 
     data class Text(val body: String, val mine: Boolean, override val at: Long) : Moment
 
-    data class Talk(val words: String, val missed: Boolean, override val at: Long) : Moment
+    data class Talk(val words: String, val end: End, override val at: Long) : Moment
 
     data class Memo(val body: String, override val at: Long) : Moment
 }
 
-/** [spoke] is when you last talked, or 0. */
-internal data class Story(val moments: List<Moment> = emptyList(), val spoke: Long = 0)
+/** How a call went. [Tried] is one you made that nobody answered. */
+internal enum class End { Missed, Tried, Other }
 
-/** Oldest first, with the newest note last, because it is what you wanted to remember. */
-internal fun story(events: List<Moment>, note: Moment.Memo?, spoke: Long, most: Int = 3) =
-    Story(latest(folded(events.sortedByDescending { it.at }), most).reversed() + listOfNotNull(note), spoke)
+/**
+ * The newest of each kind. [missed] counts the missed calls in a row up to now, [spoke] is when you
+ * last talked, or 0, and [known] is false while the call history could not be read.
+ */
+internal data class Story(
+    val talk: Moment.Talk? = null,
+    val missed: Int = 0,
+    val text: Moment.Text? = null,
+    val note: Moment.Memo? = null,
+    val spoke: Long = 0,
+    val known: Boolean = false,
+)
 
-/** The newest few. Many short calls must not push out the last thing that was written. */
-private fun latest(newest: List<Moment>, most: Int): List<Moment> {
-    val shown = newest.take(most)
-    if (shown.any { it is Moment.Text }) return shown
-    val text = newest.firstOrNull { it is Moment.Text } ?: return shown
-    return shown.dropLast(1) + text
+internal fun story(events: List<Moment>, note: Moment.Memo?, spoke: Long, known: Boolean = true): Story {
+    val talks = events.filterIsInstance<Moment.Talk>().sortedByDescending { it.at }
+    return Story(
+        talks.firstOrNull(),
+        talks.takeWhile { it.end == End.Missed }.size,
+        events.filterIsInstance<Moment.Text>().maxByOrNull { it.at },
+        note,
+        spoke,
+        known,
+    )
 }
 
-/** Several missed calls in a row become one line, with the time of the newest. */
-private fun folded(newest: List<Moment>): List<Moment> {
-    val result = mutableListOf<Moment>()
-    var run = 0
-    for (moment in newest) {
-        val last = result.lastOrNull()
-        val again = moment is Moment.Talk && moment.missed && last is Moment.Talk && last.missed
-        run = if (again) run + 1 else 1
-        if (again) result[result.lastIndex] = last.copy(words = "$run missed calls")
-        else result += moment
+internal enum class Mark { Missed, Call, Text, Note, Hidden, Warn }
+
+/** One line about why this call may be happening. */
+internal data class Reason(val mark: Mark, val title: String, val detail: String)
+
+private const val RECENT = 24 * 60 * 60 * 1000L
+
+/** The likely reason first. Fixed rules only, so it never says more than the history does. */
+internal fun reasons(story: Story, incoming: Boolean, saved: Boolean, now: Long, zone: ZoneId): List<Reason> {
+    fun time(at: Long) = Instant.ofEpochMilli(at).atZone(zone)
+    fun clock(at: Long) = time(at).format(DateTimeFormatter.ofPattern("HH:mm"))
+    fun days(at: Long) = ChronoUnit.DAYS.between(time(at).toLocalDate(), time(now).toLocalDate())
+    fun date(at: Long) =
+        when (days(at)) {
+            0L -> "today"
+            1L -> "yesterday"
+            in 2L..6L -> time(at).format(DateTimeFormatter.ofPattern("EEEE"))
+            else -> time(at).format(DateTimeFormatter.ofPattern("d MMM yyyy"))
+        }
+    fun full(at: Long) = date(at) + ", " + clock(at)
+    fun spot(at: Long) = if (days(at) == 0L) "at " + clock(at) else full(at)
+    return buildList {
+        val talk = story.talk
+        val recent = talk != null && now - talk.at in 0..RECENT
+        when {
+            talk == null ->
+                if (incoming && !saved && story.known)
+                    add(Reason(Mark.Call, "New number", "Not in your contacts, no earlier calls"))
+            incoming && recent && talk.end == End.Missed ->
+                add(
+                    Reason(
+                        Mark.Missed,
+                        "Trying again",
+                        if (story.missed > 1) "You missed ${story.missed} calls, the last ${spot(talk.at)}"
+                        else "You missed them ${spot(talk.at)}",
+                    )
+                )
+            incoming && recent && talk.end == End.Tried ->
+                add(Reason(Mark.Call, "Calling you back", "You tried them ${spot(talk.at)}"))
+            else ->
+                add(
+                    Reason(
+                        if (talk.end == End.Missed) Mark.Missed else Mark.Call,
+                        if (story.missed > 1) "${story.missed} missed calls" else talk.words,
+                        // For a talk the day is enough. For a call that failed, the time matters too.
+                        (if (talk.end == End.Other) date(talk.at) else full(talk.at)).replaceFirstChar(Char::uppercase),
+                    )
+                )
+        }
+        // Your own note is what you wanted to remember, so it comes before the last text.
+        story.note?.let { add(Reason(Mark.Note, it.body, "Your note, " + date(it.at))) }
+        story.text?.let {
+            add(
+                Reason(
+                    Mark.Text,
+                    if (it.body == HIDDEN) "A code" else "“${it.body}”",
+                    (if (it.mine) "You texted " else "Texted ") + full(it.at),
+                )
+            )
+        }
     }
-    return result
 }
+
+/** Stands for a text with a code in it. Someone may be looking at the screen during a call. */
+private const val HIDDEN = "\u0000code"
 
 internal fun talkWords(type: Int, seconds: Long): String =
     when {
@@ -132,6 +188,7 @@ internal suspend fun readStory(context: Context, number: String, person: Person?
         fun may(permission: String) =
             context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
         val events = mutableListOf<Moment>()
+        var known = false
         var spoke = 0L
         // Each part is optional. A call never waits for it or fails with it.
         fun part(read: () -> Unit) =
@@ -151,6 +208,7 @@ internal suspend fun readStory(context: Context, number: String, person: Person?
                         "date DESC",
                     )
                     ?.use {
+                        known = true
                         var seen = 0
                         while (it.moveToNext() && (seen < 20 || spoke == 0L)) {
                             if (!matchNumber(it.getString(0).orEmpty(), number)) continue
@@ -160,7 +218,12 @@ internal suspend fun readStory(context: Context, number: String, person: Person?
                                 events +=
                                     Moment.Talk(
                                         talkWords(it.getInt(2), seconds),
-                                        seconds == 0L && it.getInt(2) == Calls.MISSED_TYPE,
+                                        when {
+                                            seconds > 0 -> End.Other
+                                            it.getInt(2) == Calls.MISSED_TYPE -> End.Missed
+                                            it.getInt(2) == Calls.OUTGOING_TYPE -> End.Tried
+                                            else -> End.Other
+                                        },
                                         it.getLong(1),
                                     )
                         }
@@ -186,8 +249,7 @@ internal suspend fun readStory(context: Context, number: String, person: Person?
                             seen++
                             events +=
                                 Moment.Text(
-                                    // Someone may be looking at the screen during a call.
-                                    if (!mine && findCode(body) != null) "Code" else body,
+                                    if (!mine && findCode(body) != null) HIDDEN else body,
                                     mine,
                                     it.getLong(1),
                                 )
@@ -208,7 +270,7 @@ internal suspend fun readStory(context: Context, number: String, person: Person?
                 } catch (_: Exception) {
                     null
                 }
-        story(events, note, spoke)
+        story(events, note, spoke, known)
     }
 
 /** Whether the phone is open. Private history stays away until then. */
@@ -237,154 +299,90 @@ internal fun rememberUnlocked(): Boolean {
     return open
 }
 
+/** Why they may be calling, large enough to read at arm's length. */
 @Composable
-internal fun StoryList(story: Story, modifier: Modifier) {
+internal fun Reasons(list: List<Reason>, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    val words = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 24.sp)
-    @Composable
-    fun When(at: Long, modifier: Modifier = Modifier) =
-        Text(
-            day(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()) + ", " + localTime(at),
-            modifier,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    // The newest line stays next to the call, and older ones scroll away above it.
-    val list = rememberLazyListState()
-    LazyColumn(
-        modifier
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                // Lines that continue above fade out, so none looks cut in half.
-                if (list.canScrollForward)
-                    drawRect(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            1f to Color.Black,
-                            endY = minOf(56.dp.toPx(), size.height / 3),
-                        ),
-                        blendMode = BlendMode.DstIn,
+    val light = colors.background.luminance() > .5f
+    Column(modifier.clip(RoundedCornerShape(26.dp)), Arrangement.spacedBy(3.dp)) {
+        list.forEach { reason ->
+            val missed = reason.mark == Mark.Missed || reason.mark == Mark.Warn
+            val ink =
+                when {
+                    !missed -> colors.onSurface
+                    light -> CoralInk
+                    else -> Color(0xFFFFD0C8)
+                }
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(
+                        when {
+                            !missed -> colors.raised
+                            light -> CoralPale
+                            else -> Color(0xFF5C332E)
+                        },
+                        RoundedCornerShape(8.dp),
                     )
-            },
-        state = list,
-        reverseLayout = true,
-        verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom),
-        contentPadding = PaddingValues(top = 16.dp, bottom = 18.dp),
-    ) {
-        items(story.moments.reversed()) { moment ->
-            when (moment) {
-                is Moment.Text ->
-                    Column(
-                        Modifier.fillMaxWidth(),
-                        Arrangement.spacedBy(6.dp),
-                        if (moment.mine) Alignment.End else Alignment.Start,
-                    ) {
-                        Text(
-                            moment.body,
-                            Modifier.widthIn(max = 300.dp)
-                                .background(
-                                    if (moment.mine) colors.secondaryContainer else colors.raised,
-                                    if (moment.mine) RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp)
-                                    else RoundedCornerShape(24.dp, 24.dp, 24.dp, 6.dp),
-                                )
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
-                            color = if (moment.mine) colors.onSecondaryContainer else colors.onSurface,
-                            style = words,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        When(moment.at, Modifier.padding(horizontal = 6.dp))
-                    }
-                is Moment.Talk ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        Arrangement.spacedBy(14.dp),
-                        Alignment.CenterVertically,
-                    ) {
-                        val tint = if (moment.missed) colors.error else colors.primary
-                        Box(
-                            Modifier.size(48.dp)
-                                .background(tint.copy(alpha = .12f), RoundedCornerShape(18.dp)),
-                            Alignment.Center,
-                        ) {
-                            Icon(
-                                if (moment.missed) Icons.AutoMirrored.Outlined.CallMissed
-                                else Icons.Outlined.Phone,
-                                null,
-                                Modifier.size(24.dp),
-                                tint,
-                            )
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                moment.words,
-                                color = if (moment.missed) colors.error else colors.onSurface,
-                                style = words,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            When(moment.at)
-                        }
-                    }
-                is Moment.Memo -> {
-                    val light = colors.background.luminance() > .5f
-                    val ink = if (light) Color(0xFF3B2E05) else Color(0xFFFFE9A8)
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(if (light) Color(0xFFFFF0C2) else Color(0xFF3F3614))
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Icon(Icons.Outlined.Edit, "Your note", Modifier.size(24.dp), ink)
-                        Text(
-                            moment.body,
-                            color = ink,
-                            style = words,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    .semantics(mergeDescendants = true) {}
+                    .padding(horizontal = 20.dp, vertical = 15.dp),
+                Arrangement.spacedBy(16.dp),
+                Alignment.CenterVertically,
+            ) {
+                Icon(
+                    when (reason.mark) {
+                        Mark.Missed -> Glyph.Missed
+                        Mark.Call -> Glyph.Phone
+                        Mark.Text -> Glyph.Message
+                        Mark.Note -> Glyph.Note
+                        Mark.Hidden -> Glyph.Lock
+                        Mark.Warn -> Glyph.Warn
+                    },
+                    null,
+                    Modifier.size(26.dp),
+                    ink,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        reason.title,
+                        color = ink,
+                        fontSize = 20.sp,
+                        lineHeight = 26.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        reason.detail,
+                        color = if (missed) ink else colors.onSurfaceVariant,
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp,
+                    )
                 }
             }
         }
     }
 }
 
-/** Opens a sheet, so the keyboard never covers or moves End call while it is closed. */
-@Composable
-internal fun CallNote(person: Person, saved: () -> Unit) {
-    val context = LocalContext.current
-    val colors = MaterialTheme.colorScheme
-    var writing by remember { mutableStateOf(false) }
-    Surface(
-        { writing = true },
-        Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = colors.raised,
-        contentColor = colors.onSurfaceVariant,
-    ) {
-        Row(
-            Modifier.heightIn(min = 60.dp).padding(horizontal = 20.dp),
-            Arrangement.spacedBy(12.dp),
-            Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Outlined.Edit, null, Modifier.size(22.dp))
-            Text("Write a note while you talk", maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+/** Words not saved yet. One id until they are, so saving again changes the same note. */
+internal class NoteDraft {
+    var text by mutableStateOf("")
+    private var id = UUID.randomUUID().toString()
+
+    fun note(person: String): Note? =
+        text.trim().takeIf { it.isNotEmpty() }?.let { Note(id, person, it, System.currentTimeMillis()) }
+
+    fun saved() {
+        text = ""
+        id = UUID.randomUUID().toString()
     }
-    if (writing) NoteSheet(person, { writing = false }) { writing = false; saved() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NoteSheet(person: Person, close: () -> Unit, saved: () -> Unit) {
+internal fun NoteSheet(person: Person, draft: NoteDraft, close: () -> Unit, saved: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
-    var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(true)) {
@@ -393,9 +391,10 @@ private fun NoteSheet(person: Person, close: () -> Unit, saved: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             OutlinedTextField(
-                text,
-                { text = it },
+                draft.text,
+                { draft.text = it },
                 Modifier.fillMaxWidth().focusRequester(focus),
+                enabled = !busy,
                 label = { Text("Private note about ${shortName(person.name)}") },
                 isError = failed,
                 supportingText = if (failed) ({ Text("Couldn’t save. Try again.") }) else null,
@@ -409,16 +408,8 @@ private fun NoteSheet(person: Person, close: () -> Unit, saved: () -> Unit) {
                     busy = true
                     scope.launch {
                         try {
-                            deviceRepositories(context)
-                                .notes
-                                .put(
-                                    Note(
-                                        UUID.randomUUID().toString(),
-                                        person.id,
-                                        text.trim(),
-                                        System.currentTimeMillis(),
-                                    )
-                                )
+                            draft.note(person.id)?.let { deviceRepositories(context).notes.put(it) }
+                            draft.saved()
                             saved()
                         } catch (e: CancellationException) {
                             throw e
@@ -430,7 +421,7 @@ private fun NoteSheet(person: Person, close: () -> Unit, saved: () -> Unit) {
                     }
                 },
                 Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                enabled = text.isNotBlank() && !busy,
+                enabled = draft.text.isNotBlank() && !busy,
             ) {
                 Text("Save note")
             }

@@ -1,4 +1,4 @@
-CHIRL · PRIVACY POLICY · 17 DEC 2026
+CHIRL · PRIVACY POLICY · 25 DEC 2026
 
 # PRIVACY.md
 
@@ -43,7 +43,10 @@ Chirl reads these only on your phone. It asks for each one through Android, and 
 ### 4. backups you make
 
 - You can save an encrypted backup file to a place you choose.
-- Chirl never sends it anywhere. Where it goes is up to you.
+- It holds what Chirl stores and, if you leave them on, your texts and the photos in them.
+- It can be made daily or weekly, always to the place you chose.
+- Your passphrase is never stored. The key made from it is, encrypted, so a planned backup can run.
+- Chirl never sends it anywhere. If the place you choose is a cloud folder, that app may upload the file.
 
 ### 5. what is shared
 

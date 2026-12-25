@@ -46,7 +46,8 @@ data class MmsJob(
     val tries: Int = 1,
     val running: Boolean = true,
 ) {
-    fun lost(now: Long, restarted: Boolean) = running && (restarted || now - attempt > 15 * 60_000)
+    fun lost(now: Long, restarted: Boolean, booted: Long = Long.MAX_VALUE) =
+        running && ((restarted && attempt < booted) || now - attempt > 15 * 60_000)
 
     /** Downloading again is harmless, so it happens without a tap, but not forever. */
     fun retryNow(now: Long, restarted: Boolean) =
@@ -292,7 +293,7 @@ class MmsGateway(context: Context, private val mmsc: String? = null) {
             }
         }
 
-    private fun transmit(row: Long, line: Int?) {
+    private suspend fun transmit(row: Long, line: Int?) {
         var file: File? = null
         try {
             requireNotNull(line) { "No line" }
@@ -354,8 +355,13 @@ class MmsGateway(context: Context, private val mmsc: String? = null) {
         }
     }
 
-    private fun fail(row: Long, code: Int) {
-        set(row, Mms.MESSAGE_BOX to Mms.MESSAGE_BOX_FAILED, Mms.RESPONSE_STATUS to code)
+    private suspend fun fail(row: Long, code: Int) {
+        val changed = set(row, Mms.MESSAGE_BOX to Mms.MESSAGE_BOX_FAILED, Mms.RESPONSE_STATUS to code)
+        val thread = row(row)?.thread
+        if (changed == 0 || thread == null) return
+        val to = runCatching { recipients(context)[thread] }.getOrNull().orEmpty()
+        val chat = to.singleOrNull() ?: if (to.isEmpty()) return else groupId(to)
+        showUnsent(context, thread, chat, unsure = code == UNCONFIRMED)
     }
 
     suspend fun onSent(data: Uri, result: Int, answer: ByteArray?) =
@@ -522,6 +528,8 @@ class MmsGateway(context: Context, private val mmsc: String? = null) {
                         "Couldn’t save a photo message.",
                     )
                 confirm(notice)
+                // A group's message is kept elsewhere than its notice, whose alert would stay behind.
+                if (saved.thread != notice.thread) hideMessages(context, notice.thread)
                 saved
             } finally {
                 file.delete()
@@ -635,7 +643,7 @@ class MmsGateway(context: Context, private val mmsc: String? = null) {
             lock.withLock {
                 clearOldFiles(context)
                 val now = System.currentTimeMillis()
-                val lost = jobs().filter { it.lost(now, restarted) }
+                val lost = jobs().filter { it.lost(now, restarted, bootedAt()) }
                 lost.filterNot { it.download }.forEach { fail(it.row, UNCONFIRMED) }
                 if (lost.isNotEmpty())
                     save(

@@ -260,4 +260,46 @@ class TrashDeviceTest {
         assertTrue("${moved - start} ms", moved - start < 5_000)
         assertEquals(1000, messages().size)
     }
+
+    /** A backup with a photo, opened again after the messages are gone. */
+    @Test
+    fun aBackupBringsPhotosBack() = runBlocking {
+        add(3)
+        addPhoto()
+        // Only received and sent messages are kept, and a photo without a SIM is saved as failed.
+        resolver.update(
+            Mms.CONTENT_URI,
+            ContentValues().apply { put(Mms.MESSAGE_BOX, Mms.MESSAGE_BOX_SENT) },
+            "_id=" + messages().single { it.id.startsWith("mms-") }.id.substringAfter('-'),
+            null,
+        )
+        val before = messages()
+        val bytes = photoBytes(before.single { it.media.isNotEmpty() })
+        val file = File(context.cacheDir, "test.chirl")
+        val target = android.net.Uri.fromFile(file)
+        val vault = app.chirl.model.vaultOf(context)
+        try {
+            assertTrue(vault.prepare(app.chirl.data.newKey("a long passphrase".toCharArray()), texts = true) >= 4)
+            assertFalse("nothing is in the chosen place yet", file.exists())
+            vault.deliver(target)
+            val same = vault.open(target, "a long passphrase".toCharArray())
+            assertEquals(0, same.change.texts + same.change.pictures)
+            before.forEach { event ->
+                val uri = if (event.id.startsWith("mms-")) Mms.CONTENT_URI else Sms.CONTENT_URI
+                resolver.delete(uri, "_id=" + event.id.substringAfter('-'), null)
+            }
+            assertEquals(0, messages().size)
+            val merged = vault.open(target, "a long passphrase".toCharArray())
+            assertEquals(3, merged.change.texts)
+            assertEquals(1, merged.change.pictures)
+            vault.restore(merged)
+            val after = messages()
+            assertEquals(4, after.size)
+            assertArrayEquals(bytes, photoBytes(after.single { it.media.isNotEmpty() }))
+            assertEquals(number, after.single { it.media.isNotEmpty() }.number)
+        } finally {
+            vault.discard()
+            file.delete()
+        }
+    }
 }

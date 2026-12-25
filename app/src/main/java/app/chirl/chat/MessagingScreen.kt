@@ -6,10 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,13 +61,14 @@ fun MessagingScreen(
             Page.Messages -> Inbox(state, go, model, covering, ::trash)
             Page.Trash -> TrashList(state, model)
             Page.Codes -> CodesList(state, go, ::trash)
+            Page.Starred -> StarredList(state, go, model)
             Page.Archived -> 
                 Inbox(state, go, model, covering, ::trash, archive = true)
             Page.NewMessage -> NewMessage(number, state, model, go)
             Page.Chat ->
                 if (state.grants[Access.Sms] == Grant.Ready) 
-                    Thread(number, state, go, model, back, ::trash)
-                else Handoff(number, state, go, model::editDraft, model::draft, back)
+                    Thread(number, state, go, model, back, ::trash, route.item)
+                else Handoff(number, state, go, model, back)
             else -> Unit
         }
     }
@@ -84,10 +81,11 @@ private fun ColumnScope.Handoff(
     number: String,
     state: AppState,
     go: (Screen) -> Unit,
-    edit: (String, String) -> Unit,
-    draft: (String) -> String,
+    model: ConnectModel,
     back: () -> Unit,
 ) {
+    val edit = model::editDraft
+    val draft = model::draft
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val person = state.owner(number)
@@ -96,12 +94,21 @@ private fun ColumnScope.Handoff(
     var body by rememberSaveable(number, loaded) { mutableStateOf(draft(number)) }
     var photo by rememberSaveable(number) { mutableStateOf<Uri?>(null) }
     var failed by remember { mutableStateOf(false) }
+    // What another app shared goes along. The other SMS app takes one at a time.
+    val shared by model.files.collectAsState()
+    val first = shared[addressKey(number)]?.firstOrNull()
+    LaunchedEffect(first) {
+        if (first == null) return@LaunchedEffect
+        photo = app.chirl.sms.shareable(context, java.io.File(first))
+        if (shared[addressKey(number)].orEmpty().size > 1) model.notices.fail("Your SMS app takes one attachment at a time")
+        model.attach(number) { emptyList() }
+    }
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
             if (it != null) photo = it
         }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        SpringIconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+        BackButton(back)
         TextButton(
             {
                 go(
@@ -119,7 +126,7 @@ private fun ColumnScope.Handoff(
             )
         }
         SpringIconButton({ placeVoiceCall(context, number) }) {
-            Icon(Icons.Outlined.Call, "Call")
+            Icon(Glyph.Phone, "Call")
         }
         VideoButton(person, number)
     }
@@ -140,7 +147,7 @@ private fun ColumnScope.Handoff(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SpringIconButton({ picker.launch("image/*") }) {
-            Icon(Icons.Outlined.AddPhotoAlternate, "Attach photo")
+            Icon(Glyph.Image, "Attach photo")
         }
         TextField(
             body,
@@ -166,7 +173,7 @@ private fun ColumnScope.Handoff(
             { failed = !reviewMessage(context, number, body, photo) },
             enabled = body.isNotBlank() || photo != null,
         ) {
-            Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Review in SMS app")
+            Icon(Glyph.Open, "Review in SMS app")
         }
     }
 }

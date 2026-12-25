@@ -30,7 +30,7 @@ private val MISSED =
 private val DELIVERED =
     words("""\b(?:has been|was|is|been|successfully) delivered\b""", """^\s*delivered\b""", """\bhanded over to you\b""")
 private val TODAY =
-    words("""\bout for delivery\b""", """\b(?:will reach|arriving|arrives) (?:you )?today\b""")
+    words("""\bout for delivery\b""", """\b(?:will reach|arriving|arrives|will be delivered) (?:you )?today\b""")
 private val SHIPPED =
     words("""\bshipped\b""", """\bdispatched\b""", """\bon (?:its|the) way\b""", """\bin transit\b""", """\bwill be delivered by\b""")
 

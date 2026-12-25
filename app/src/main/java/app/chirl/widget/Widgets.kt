@@ -15,12 +15,19 @@ import android.view.View
 import android.widget.RemoteViews
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.lifecycleScope
+import android.content.res.ColorStateList
+import android.os.Build
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import app.chirl.portrait
+import app.chirl.reminders.doneIntent
 import app.chirl.*
 import app.chirl.phone.placeVoiceCall
 import app.chirl.reminders.dueLabel
-import java.nio.ByteBuffer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -74,6 +81,10 @@ object Widgets {
                     if (dial != false) publish(context, true, known)
                     if (dial != true) publish(context, false, known)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The widget keeps what it shows. The next update tries again.
             } finally {
                 result?.finish()
             }
@@ -91,9 +102,9 @@ object Widgets {
             val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 320)
             // Give up padding first on compact launchers to keep the tap targets intact.
             val density = context.resources.displayMetrics.density
-            val y = (((height - 48) / 2).coerceIn(0, 16) * density).toInt()
-            val content = if (dial) 252 else 96
-            val x = (((width - content) / 2).coerceIn(0, 16) * density).toInt()
+            val y = (((height - 56) / 2).coerceIn(4, 16) * density).toInt()
+            val content = if (dial) 252 else 180
+            val x = (((width - content) / 2).coerceIn(8, if (dial) 16 else 20) * density).toInt()
             val sized = RemoteViews(views)
             sized.setViewPadding(android.R.id.background, x, y, x, y)
             manager.updateAppWidget(id, sized)
@@ -119,15 +130,22 @@ private fun open(context: Context, action: String, uri: Uri? = null) =
 private suspend fun people(repos: Repositories) =
     (repos.contacts.load() as? Content.Ready)?.value.orEmpty()
 
-private suspend fun quickDial(context: Context, known: Pair<List<Person>, Preferences>?): RemoteViews {
+internal suspend fun quickDial(context: Context, known: Pair<List<Person>, Preferences>?): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.widget_dial)
     views.setOnClickPendingIntent(R.id.widget_action, open(context, Intent.ACTION_DIAL))
     val rows = runCatching {
         val repos by lazy { deviceRepositories(context) }
         val prefs = known?.second ?: repos.settings.preferences()
+        views.wear(
+            context, prefs,
+            Part(android.R.id.background, BACK) { it.surface },
+            Part(R.id.widget_title, WORDS) { it.onSurface },
+            Part(R.id.widget_action, BACK) { it.primary },
+            Part(R.id.widget_action, ICON) { it.onPrimary },
+        )
         (known?.first ?: people(repos))
             .filter { it.favorite(prefs) && it.preferred(prefs).isNotBlank() }
-            .take(4)
+            .take(3)
             .map { personView(context, it, it.preferred(prefs)) }
     }.getOrNull().orEmpty()
     val empty = rows.isEmpty()
@@ -146,8 +164,7 @@ private fun personView(context: Context, person: Person, number: String): Remote
         .setData(Uri.fromParts("tel", number, person.id))
         .addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
     return RemoteViews(context.packageName, R.layout.widget_person).apply {
-        setImageViewBitmap(R.id.widget_face, avatar(context, person))
-        setTextViewText(R.id.widget_name, person.name.trim().substringBefore(' '))
+        setImageViewBitmap(R.id.widget_person, portrait(context, person))
         val label = context.getString(R.string.widget_call, person.name)
         setContentDescription(R.id.widget_person, label)
         setOnClickPendingIntent(R.id.widget_person, pending(context, intent))
@@ -183,44 +200,7 @@ class WidgetCallActivity : ComponentActivity() {
     }
 }
 
-private fun avatar(context: Context, person: Person): Bitmap {
-    val edge = 128
-    val center = edge / 2f
-    val result = Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(result)
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    val photo = person.photo?.let { readPhoto(context, it) }?.let { bytes ->
-        runCatching {
-            val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
-            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                val size = info.size
-                decoder.setTargetSampleSize(maxOf(1, minOf(size.width, size.height) / edge))
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            }
-        }.getOrNull()
-    }
-    if (photo != null) {
-        val scale = edge.toFloat() / minOf(photo.width, photo.height)
-        val matrix = Matrix().apply {
-            setScale(scale, scale)
-            postTranslate(center - photo.width * scale / 2, center - photo.height * scale / 2)
-        }
-        val clamp = Shader.TileMode.CLAMP
-        paint.shader = BitmapShader(photo, clamp, clamp).apply { setLocalMatrix(matrix) }
-        canvas.drawCircle(center, center, center, paint)
-    } else {
-        paint.color = avatarPalette[person.hue.mod(avatarPalette.size)].toArgb()
-        canvas.drawCircle(center, center, center, paint)
-        paint.color = AvatarInk.toArgb()
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = edge * 0.4f
-        val baseline = center - (paint.ascent() + paint.descent()) / 2
-        canvas.drawText(initials(person.name), center, baseline, paint)
-    }
-    return result
-}
-
-private suspend fun reminder(context: Context): RemoteViews {
+internal suspend fun reminder(context: Context): RemoteViews {
     val items = runCatching {
         if (context.getSystemService(UserManager::class.java)?.isUserUnlocked == true) {
             when (val data = deviceRepositories(context).reminders.load()) {
@@ -233,13 +213,44 @@ private suspend fun reminder(context: Context): RemoteViews {
     val next = items?.let(::nextReminder)
     val empty = if (items == null) R.string.widget_unlock else R.string.widget_none
     val title = next?.text ?: context.getString(empty)
-    val due = next?.let { dueLabel(context, it) }
+    val due =
+        next?.let {
+            val who = it.personId.takeIf(String::isNotEmpty)?.let { id -> people(deviceRepositories(context)).find { p -> p.id == id } }
+            listOfNotNull(who?.name?.substringBefore(' '), dueLabel(context, it)).joinToString(", ")
+        }
     val action = open(context, Intent.ACTION_VIEW, Uri.parse("chirl://open/reminders"))
     return RemoteViews(context.packageName, R.layout.widget_reminder).apply {
+        wear(
+            context, app.chirl.phone.CallSettings.of(context),
+            Part(android.R.id.background, BACK) { it.tertiaryContainer },
+            Part(R.id.widget_title, WORDS) { it.onTertiaryContainer },
+            Part(R.id.widget_due, WORDS) { it.onTertiaryContainer },
+            Part(R.id.widget_action, BACK) { it.onTertiaryContainer },
+            Part(R.id.widget_action, ICON) { it.tertiaryContainer },
+        )
         setTextViewText(R.id.widget_title, title)
         setTextViewText(R.id.widget_due, due.orEmpty())
         setContentDescription(R.id.widget_body, listOfNotNull(title, due).joinToString(", "))
         setOnClickPendingIntent(R.id.widget_body, action)
-        setOnClickPendingIntent(R.id.widget_action, action)
+        // One tap finishes the next one. With nothing to finish, the button adds one instead.
+        setImageViewResource(R.id.widget_action, if (next == null) R.drawable.ic_stat_plus else R.drawable.ic_stat_check)
+        setContentDescription(R.id.widget_action, context.getString(if (next == null) R.string.widget_add else R.string.widget_done))
+        setOnClickPendingIntent(R.id.widget_action, if (next == null) action else context.doneIntent(next))
     }
 }
+
+/** With wallpaper colours chosen, the widgets wear them too. Older Android keeps Chirl's own. */
+private fun RemoteViews.wear(context: Context, prefs: Preferences, vararg parts: Part) {
+    if (!prefs.wallpaper || Build.VERSION.SDK_INT < 31) return
+    val day = dynamicLightColorScheme(context)
+    val night = dynamicDarkColorScheme(context)
+    parts.forEach { (view, what, pick) ->
+        setColorStateList(view, what, ColorStateList.valueOf(pick(day).toArgb()), ColorStateList.valueOf(pick(night).toArgb()))
+    }
+}
+
+private data class Part(val view: Int, val what: String, val pick: (ColorScheme) -> Color)
+
+private const val BACK = "setBackgroundTintList"
+private const val ICON = "setImageTintList"
+private const val WORDS = "setTextColor"

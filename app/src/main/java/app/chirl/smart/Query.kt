@@ -8,7 +8,7 @@ import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters.previousOrSame
 
 enum class Topic {
-    Calls, MissedCalls, OutgoingCalls, IncomingCalls, Messages, UnreadMessages, Payments, MoneySpent,
+    Calls, MissedCalls, LongCalls, OutgoingCalls, IncomingCalls, Messages, UnreadMessages, Payments, MoneySpent,
     MoneyReceived, Bills, Codes, Photos, Notes, Reminders, Birthdays
 }
 
@@ -22,6 +22,7 @@ data class Query(
 
 private val topics =
     mapOf(
+        "long calls" to Topic.LongCalls, "texts" to Topic.Messages,
         "missed calls" to Topic.MissedCalls, "outgoing calls" to Topic.OutgoingCalls,
         "incoming calls" to Topic.IncomingCalls, "unread messages" to Topic.UnreadMessages,
         "unread" to Topic.UnreadMessages, "money spent" to Topic.MoneySpent,
@@ -31,7 +32,7 @@ private val topics =
         "bills" to Topic.Bills, "codes" to Topic.Codes, "photos" to Topic.Photos,
         "notes" to Topic.Notes, "reminders" to Topic.Reminders, "birthdays" to Topic.Birthdays,
     )
-private val fillers = "from to with by in on the my show me all".split(" ").toSet()
+private val fillers = "from to with by in on the my show me all about".split(" ").toSet()
 
 fun readQuery(text: String, now: Long, zone: ZoneId): Query {
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
@@ -69,6 +70,8 @@ fun readQuery(text: String, now: Long, zone: ZoneId): Query {
                 i++
             }
             topic == null && word in topics -> topic = topics[word]
+            // "Texts from Priya with photos" is about the photos.
+            topic == Topic.Messages && word == "photos" -> topic = Topic.Photos
             word == "upi" -> upi = true
             start != null -> words.add(word)
             word == "today" -> period(today)
@@ -106,4 +109,44 @@ fun readQuery(text: String, now: Long, zone: ZoneId): Query {
     fun millis(date: LocalDate?) = date?.atStartOfDay(zone)?.toInstant()?.toEpochMilli()
     val remaining = if (topic != null || start != null) words.filterNot { it in fillers } else words
     return Query(topic, upi, millis(start), millis(end), remaining)
+}
+
+/** What a question was understood as: the thing, and the days, each as the person would say it. */
+data class Heard(val what: String, val days: String?)
+
+/** Null when the words are only searched for, so there is nothing to explain. */
+fun Query.heard(now: Long, zone: ZoneId): Heard? {
+    if (topic == null && from == null && !channelUpi) return null
+    val what =
+        when (topic) {
+            Topic.MissedCalls -> "missed calls"
+            Topic.LongCalls -> "long calls"
+            Topic.OutgoingCalls -> "outgoing calls"
+            Topic.IncomingCalls -> "incoming calls"
+            Topic.UnreadMessages -> "unread texts"
+            Topic.Messages -> "texts"
+            Topic.MoneySpent -> "money spent"
+            Topic.MoneyReceived -> "money received"
+            Topic.Payments, null -> if (channelUpi) "UPI payments" else if (topic == null) "everything" else "payments"
+            else -> topic.name.lowercase()
+        } + if (words.isEmpty()) "" else " with “" + words.joinToString(" ") + "”"
+    if (from == null) return Heard(what, null)
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val first = Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
+    val end = until?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+    fun named(day: LocalDate) =
+        when {
+            day == today -> "today"
+            day == today.minusDays(1) -> "yesterday"
+            day > today.minusDays(7) -> day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE"))
+            else -> day.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM"))
+        }
+    return Heard(
+        what,
+        when {
+            end == first.plusDays(1) -> named(first).let { if (it == "today" || it == "yesterday") it else "on $it" }
+            end == null || end > today -> "since " + named(first)
+            else -> "from " + named(first) + " to " + named(end.minusDays(1))
+        },
+    )
 }

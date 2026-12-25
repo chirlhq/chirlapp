@@ -1,5 +1,6 @@
 package app.chirl.sms
 
+import android.os.SystemClock
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -62,13 +63,21 @@ data class Planned(
 )
 
 /** What to do with one text now. Null leaves it alone. */
-internal fun step(plan: Planned, now: Long, smsApp: Boolean, lines: List<Int>): Hold? =
+internal fun step(
+    plan: Planned,
+    now: Long,
+    smsApp: Boolean,
+    lines: List<Int>,
+    /** The phone has just started and may not have found its SIMs yet. */
+    starting: Boolean = false,
+): Hold? =
     when {
         plan.hold != Hold.None -> null
         plan.sending -> Hold.Unsure
         plan.at > now -> null
         now - plan.at > PLANNED_GRACE -> Hold.Late
         !smsApp -> Hold.App
+        lines.isEmpty() && starting -> null
         plan.line !in lines -> Hold.Line
         else -> Hold.None
     }
@@ -100,7 +109,20 @@ class PlannedTexts(context: Context) : Feed<Planned> {
         change { list -> list.filterNot { it.id in ids } + plans }
     }
 
-    suspend fun delete(id: String) = change { list -> list.filterNot { it.id == id } }
+    /** Replaces a text that still waits. False when it has gone out meanwhile, so it never goes twice. */
+    suspend fun edit(plan: Planned): Boolean = whileWaiting(plan.id) { list -> list.filterNot { it.id == plan.id } + plan }
+
+    /** False when it has gone out meanwhile, so nothing was cancelled. */
+    suspend fun delete(id: String): Boolean = whileWaiting(id) { list -> list.filterNot { it.id == id } }
+
+    private suspend fun whileWaiting(id: String, edit: (List<Planned>) -> List<Planned>): Boolean {
+        var found = false
+        change { list ->
+            found = list.any { it.id == id }
+            if (found) edit(list) else list
+        }
+        return found
+    }
 
     private suspend fun change(edit: (List<Planned>) -> List<Planned>) =
         withContext(Dispatchers.IO) {
@@ -117,9 +139,10 @@ class PlannedTexts(context: Context) : Feed<Planned> {
                 val before = read()
                 if (before.isEmpty()) return@withLock
                 val lines = smsLines(context).map { it.id }
+                val starting = SystemClock.elapsedRealtime() < STARTING
                 for (plan in before) {
                     val now = System.currentTimeMillis()
-                    when (val next = step(plan, now, isSmsApp(context), lines)) {
+                    when (val next = step(plan, now, isSmsApp(context), lines, starting)) {
                         null -> Unit
                         Hold.None -> send(plan)
                         else -> {
@@ -139,7 +162,10 @@ class PlannedTexts(context: Context) : Feed<Planned> {
         replace(plan.copy(sending = true))
         val saved =
             try {
-                AppGraph.of(context).messages.send(plan.number, plan.body, emptyList(), plan.line)
+                val signature = app.chirl.phone.CallSettings.of(context).signature
+                AppGraph.of(context)
+                    .messages
+                    .send(plan.number, app.chirl.chat.signed(plan.body, signature), emptyList(), plan.line)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -167,7 +193,10 @@ class PlannedTexts(context: Context) : Feed<Planned> {
         val backup = alarm(ALARM_BACKUP)
         alarms.cancel(exact)
         alarms.cancel(backup)
-        val next = read().filter { it.hold == Hold.None }.minOfOrNull { it.at } ?: return
+        val first = read().filter { it.hold == Hold.None }.minOfOrNull { it.at } ?: return
+        // One that is due but waits for a SIM is looked at again soon, not at once.
+        val now = System.currentTimeMillis()
+        val next = if (first <= now) now + 60_000 else first
         // Android drops exact alarms when their access is revoked. This one survives.
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, backup)
         if (!context.canScheduleExactly()) return
@@ -217,6 +246,7 @@ class PlannedTexts(context: Context) : Feed<Planned> {
 
     private companion object {
         const val KEY = "planned.v1"
+        const val STARTING = 5 * 60_000L
         val json = Json { ignoreUnknownKeys = true }
         // The screen and the receiver each create an instance in the same process.
         val lock = Mutex()

@@ -16,7 +16,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -293,16 +292,17 @@ internal fun VideoRequest(link: VideoLink) {
         color = colors.raised,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(link.call.title() + " wants to switch to video")
+            val already = link.call.video
+            Text(link.call.title() + if (already) " asks you to turn on your camera" else " wants to switch to video")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SpringTonalButton(link::refuse, Modifier.weight(1f).heightIn(min = ACTION)) {
-                    Text("Stay on voice")
+                    Text(if (already) "Not now" else "Stay on voice")
                 }
                 SpringButton(
                     { camera { link.accept(it) } },
                     Modifier.weight(1f).heightIn(min = ACTION),
                 ) {
-                    Text("Turn on video")
+                    Text(if (already) "Turn on" else "Turn on video")
                 }
             }
         }

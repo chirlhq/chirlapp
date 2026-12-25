@@ -1,15 +1,14 @@
 package app.chirl.model
 
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * One short message at the bottom of the app. The rule for the whole app: an action that can be
  * reversed happens at once and offers [action], and a failure says what went wrong.
  */
-data class Notice(
+class Notice(
     val text: String,
     val action: String? = null,
     val act: (() -> Unit)? = null,
@@ -17,22 +16,27 @@ data class Notice(
     val long: Boolean = act != null,
 )
 
-/** The app shows these, so a notice and its Undo outlive the screen that started them. */
+/**
+ * The app shows these, so a notice and its Undo outlive the screen that started them. The newest
+ * one stays here until it was seen, so turning the phone doesn't take the Undo away.
+ */
 class Notices {
-    private val flow =
-        MutableSharedFlow<Notice>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val flow = MutableStateFlow<Notice?>(null)
 
-    val all: SharedFlow<Notice> = flow.asSharedFlow()
+    val current: StateFlow<Notice?> = flow.asStateFlow()
 
-    fun tell(text: String) {
-        flow.tryEmit(Notice(text))
+    fun tell(text: String) = show(Notice(text))
+
+    fun offer(text: String, action: String, act: () -> Unit) = show(Notice(text, action, act))
+
+    fun fail(text: String) = show(Notice(text, long = true))
+
+    private fun show(notice: Notice) {
+        flow.value = notice
     }
 
-    fun offer(text: String, action: String, act: () -> Unit) {
-        flow.tryEmit(Notice(text, action, act))
-    }
-
-    fun fail(text: String) {
-        flow.tryEmit(Notice(text, long = true))
+    /** [notice] was on the screen for its time, or was answered. A newer one stays. */
+    fun seen(notice: Notice) {
+        flow.compareAndSet(notice, null)
     }
 }

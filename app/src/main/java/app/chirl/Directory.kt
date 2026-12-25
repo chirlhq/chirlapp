@@ -7,15 +7,7 @@ package app.chirl
 class Directory(people: List<Person>, blocked: List<String>?) {
     private val byId = people.associateBy { it.id }
 
-    /** A number two contacts share belongs to neither, as with [AppState.owner]. */
-    private val byAddress: Map<String, Person?> =
-        HashMap<String, Person?>().apply {
-            people.forEach { person ->
-                person.numbers.map(::addressKey).filter(String::isNotEmpty).distinct().forEach {
-                    this[it] = if (containsKey(it) && this[it]?.id != person.id) null else person
-                }
-            }
-        }
+    private val byAddress: Map<String, Person?> = ownersOf(people)
 
     private val stopped = blocked.orEmpty().map(::addressKey).filter(String::isNotEmpty).toHashSet()
 
@@ -37,3 +29,23 @@ val AppState.directory: Directory
         if (last != null && last.people === people && last.blocked === blocked) return last.directory
         return Directory(contacts, blocked).also { built = Built(people, blocked, it) }
     }
+
+/**
+ * Whose number it is, among all contacts that have it. The same person can be saved in Chirl and on
+ * the phone, and then the phone's contact answers. A number of two different people is nobody's.
+ */
+internal fun soleOwner(sharing: List<Person>): Person? {
+    val each = sharing.distinctBy { it.id }
+    if (each.size < 2) return each.firstOrNull()
+    val name = each.first().name.trim()
+    return if (name.isNotEmpty() && each.all { it.name.trim().equals(name, ignoreCase = true) })
+        each.firstOrNull { it.lookupUri != null } ?: each.first()
+    else null
+}
+
+/** The owner of each number, by its normalized form. */
+internal fun ownersOf(people: List<Person>): Map<String, Person?> =
+    people
+        .flatMap { person -> person.numbers.map(::addressKey).filter(String::isNotEmpty).distinct().map { it to person } }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { soleOwner(it.value) }
