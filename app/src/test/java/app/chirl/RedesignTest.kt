@@ -104,7 +104,7 @@ class RedesignTest {
 
     @Test
     fun theLineSaysOnlyWhatIsKnown() {
-        org.junit.Assert.assertEquals("On Personal, HD", app.chirl.phone.lineWords("Personal", true))
+        org.junit.Assert.assertEquals("Personal, HD", app.chirl.phone.lineWords("Personal", true))
         org.junit.Assert.assertEquals("HD", app.chirl.phone.lineWords(null, true))
         org.junit.Assert.assertNull(app.chirl.phone.lineWords(null, false))
     }

@@ -70,23 +70,25 @@ internal fun Portrait(person: Person?, size: Dp, held: Boolean) {
 
 /** Which SIM the call is on, and whether the network carries it in high quality. */
 internal fun lineWords(line: String?, clear: Boolean): String? =
-    listOfNotNull(line?.let { "On $it" }, "HD".takeIf { clear }).joinToString(", ").ifEmpty { null }
+    listOfNotNull(line, "HD".takeIf { clear }).joinToString(", ").ifEmpty { null }
 
+/** The SIM that a call is on. Its tail points at the caller below. */
 @Composable
-internal fun LineChip(words: String) {
+internal fun LineChip(words: String, sim: Boolean) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 6.dp),
-        color = colors.secondaryContainer,
-        contentColor = colors.onSecondaryContainer,
-    ) {
-        Box(Modifier.heightIn(min = 36.dp).padding(horizontal = 14.dp), Alignment.Center) {
+    Surface(shape = Corners.Line, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
+        Row(
+            Modifier.heightIn(min = 36.dp).padding(start = if (sim) 10.dp else 14.dp, end = 14.dp),
+            Arrangement.spacedBy(6.dp),
+            Alignment.CenterVertically,
+        ) {
+            if (sim) Icon(Glyph.Sim, null, Modifier.size(18.dp))
             Text(words, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
 
-/** Slide the round button across, or tap anywhere. Screen readers get one plain Answer button. */
+/** Slide the button across, or tap anywhere. Screen readers get one plain Answer button. */
 @Composable
 internal fun AnswerBar(knob: Modifier, video: Boolean, answer: () -> Unit) {
     val tone = LocalCallTone.current ?: return
@@ -105,12 +107,16 @@ internal fun AnswerBar(knob: Modifier, video: Boolean, answer: () -> Unit) {
                     },
                     Orientation.Horizontal,
                     onDragStopped = {
-                        if (place.value > far * .6f) answer()
+                        if (place.value > far * .5f) {
+                            // It finishes the way by itself, so the answer is seen.
+                            if (still) place.snapTo(far) else place.animateTo(far, Springs.fold())
+                            answer()
+                        }
                         else if (still) place.snapTo(0f)
                         else place.animateTo(0f, Springs.fold())
                     },
                 ),
-            shape = CircleShape,
+            shape = Corners.button(height),
             color = tone.strong,
             contentColor = tone.onStrong,
         ) {
@@ -129,20 +135,18 @@ internal fun AnswerBar(knob: Modifier, video: Boolean, answer: () -> Unit) {
                         Text(
                             "Slide or tap to answer",
                             Modifier.weight(1f),
-                            fontSize = 19.sp,
-                            lineHeight = 25.sp,
-                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.titleMedium,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         )
                     }
-                    Icon(Glyph.Send, null, Modifier.size(24.dp))
+                    Icon(Glyph.Right, null, Modifier.size(20.dp))
                 }
                 Box(
                     Modifier.offset { androidx.compose.ui.unit.IntOffset(place.value.roundToInt(), 0) }
                         .padding(6.dp)
                         .then(knob)
                         .size(height - 12.dp)
-                        .background(tone.onStrong, CircleShape),
+                        .background(tone.onStrong, Corners.button(48.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(if (video) Glyph.Video else Glyph.Phone, null, Modifier.size(height * .38f), tone.strong)
@@ -151,12 +155,6 @@ internal fun AnswerBar(knob: Modifier, video: Boolean, answer: () -> Unit) {
         }
     }
 }
-
-@Composable
-private fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
-    Surface(modifier.fillMaxWidth(), shape = Corners.SmallCard, color = MaterialTheme.colorScheme.raised) {
-        Column(Modifier.padding(16.dp), Arrangement.SpaceBetween, content = content)
-    }
 
 /** What the person asked for in case nobody answers. It belongs to one call and ends with it. */
 internal object IfMissed {
@@ -244,19 +242,18 @@ internal fun WhileRinging(call: Call, modifier: Modifier = Modifier) {
     val sim = remember(call, number) { if (canReply(number) && isSmsApp(context)) simOf(context, call) else null }
     val texts = sim != null
     val (chosen, sent) = IfMissed.reasons[call] ?: (null to Sent.No)
-    Panel(modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier, Arrangement.spacedBy(8.dp)) {
             if (texts) {
                 Text(
                     when (sent) {
-                        Sent.No -> "Text a reason while it rings"
+                        Sent.No -> "Text them why you’re calling"
                         Sent.Going -> "Sending"
                         Sent.Yes -> "Text sent"
                         // The network took it and says nothing. A second one could arrive twice.
                         Sent.Unsure -> "Not confirmed yet. See Messages."
                         Sent.Failed -> "Couldn’t send. Try again."
                     },
-                    Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -302,29 +299,49 @@ internal fun WhileRinging(call: Call, modifier: Modifier = Modifier) {
                     }
                 }
             }
-            Text("If they don’t answer", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleSmall)
             val text = IfMissed.text === call
             val later = IfMissed.remind === call
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (texts)
-                    Quick(if (text) Glyph.Check else Glyph.Message, "Send text", 0, false, chosen = text) {
-                        IfMissed.text = if (text) null else call
-                    }
-                Quick(if (later) Glyph.Check else Glyph.Bell, "Remind in 15 min", if (texts) 1 else -1, true, 1.35f, later) {
-                    IfMissed.remind = if (later) null else call
-                }
-            }
-        }
+            Text("If they don’t answer", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall)
+            Joined(
+                buildList {
+                    if (texts)
+                        add(Part("Text them", if (text) Glyph.Check else Glyph.Message, chosen = text) { IfMissed.text = if (text) null else call })
+                    add(Part("Remind me", if (later) Glyph.Check else Glyph.Bell, chosen = later) { IfMissed.remind = if (later) null else call })
+                },
+                quiet = colors.surfaceContainerLowest,
+                main = -1,
+                height = 48.dp,
+            )
     }
 }
 
 /** Notes written during this call, each with the moment of the call it was written at. */
-internal fun notesOf(all: List<Note>, person: String, started: Long): List<Pair<String, String>> =
+internal fun notesOf(all: List<Note>, person: String, started: Long, ended: Long = Long.MAX_VALUE): List<Pair<String, String>> =
     if (started <= 0) emptyList()
     else
         all.filter { it.personId == person && it.timestamp >= started }
             .sortedBy { it.timestamp }
-            .map { callTime((it.timestamp - started) / 1000) to it.text }
+            .map { (if (it.timestamp > ended) "After" else callTime((it.timestamp - started) / 1000)) to it.text }
+
+/** Goes up when a line of a call note was saved, so every page that shows the note reads it again. */
+internal var noteChanges by mutableIntStateOf(0)
+
+@Composable
+internal fun callNotes(person: String, started: Long, ended: Long = Long.MAX_VALUE): List<Pair<String, String>> {
+    val context = LocalContext.current.applicationContext
+    return produceState(emptyList<Pair<String, String>>(), person, started, noteChanges) {
+            if (person.isEmpty()) return@produceState
+            value =
+                try {
+                    notesOf((deviceRepositories(context).notes.load() as? Content.Ready)?.value.orEmpty(), person, started, ended)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+        }
+        .value
+}
 
 /**
  * The box opens a sheet to write in, so the keyboard never covers or moves End call. A moment is a
@@ -335,124 +352,76 @@ internal fun CallNotes(person: Person, started: Long, modifier: Modifier = Modif
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    var changes by remember { mutableIntStateOf(0) }
     var writing by remember { mutableStateOf(false) }
     // Another call, or the end of this one, takes the page away. The words are kept as a note.
     val draft = remember(person.id) { NoteDraft() }
     DisposableEffect(draft) {
-        onDispose { draft.note(person.id)?.let { left -> save(context, null) { deviceRepositories(it).notes.put(left) } } }
+        onDispose { draft.note(person.id)?.let { left -> save(context, null, { noteChanges++ }) { deviceRepositories(it).notes.put(left) } } }
     }
     var failed by remember { mutableStateOf(false) }
-    val notes by
-        produceState(emptyList<Pair<String, String>>(), person.id, started, changes) {
-            value =
-                try {
-                    notesOf(
-                        (deviceRepositories(context.applicationContext).notes.load() as? Content.Ready)?.value.orEmpty(),
-                        person.id,
-                        started,
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    emptyList()
-                }
-        }
+    val notes = callNotes(person.id, started)
     // What was written stays at the top, and the buttons stay near the thumb.
-    Panel(modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.padding(horizontal = 4.dp)) {
-                Text("Call note, today", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    if (failed) "Couldn’t save. Try again." else "Notes with ${shortName(person.name)}",
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.titleLarge,
-                )
+    Surface(modifier.fillMaxWidth(), shape = Corners.Ask, color = colors.surfaceContainerLow) {
+        Column(Modifier.padding(18.dp), Arrangement.SpaceBetween) {
+            Column {
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (failed) "Couldn’t save. Try again." else "Call note",
+                        Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text("Only you see this", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                NoteLines(notes.takeLast(4))
             }
-            if (notes.isNotEmpty())
-                Column(Modifier.clip(RoundedCornerShape(20.dp)), Arrangement.spacedBy(4.dp)) {
-                    notes.takeLast(4).forEach { (time, text) ->
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .background(colors.surfaceContainerLowest, RoundedCornerShape(8.dp))
-                                .heightIn(min = 56.dp)
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            Arrangement.spacedBy(14.dp),
-                            Alignment.CenterVertically,
-                        ) {
-                            Text(time, color = colors.primary, style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"))
-                            Text(text, Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
-        }
-        Column(Modifier.padding(top = 10.dp), Arrangement.spacedBy(10.dp)) {
-            val (label, at) = rememberRemindTimes().last()
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Quick(Glyph.Bell, if (label == "Tomorrow") "Tomorrow, 09:00" else "Remind ${label.replaceFirstChar(Char::lowercase)}", 0, true) {
-                    remind(context, notes.lastOrNull()?.second ?: "Follow up with ${shortName(person.name)}", person, person.phone, at)
-                }
-                Quick(Glyph.Plus, "Save moment", 1, false) {
-                    scope.launch {
-                        failed =
-                            try {
-                                deviceRepositories(context.applicationContext)
-                                    .notes
-                                    .put(Note(UUID.randomUUID().toString(), person.id, "A moment to remember", System.currentTimeMillis()))
-                                false
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                true
+            Column(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp)) {
+                val (label, at) = rememberRemindTimes().last()
+                Joined(
+                    listOf(
+                        Part(if (label == "Tomorrow") "Tomorrow, 09:00" else "Remind ${label.replaceFirstChar(Char::lowercase)}", Glyph.Bell) {
+                            remind(context, notes.lastOrNull()?.second ?: "Follow up with ${shortName(person.name)}", person, person.phone, at)
+                        },
+                        Part("Save moment", Glyph.Plus) {
+                            scope.launch {
+                                failed =
+                                    try {
+                                        deviceRepositories(context.applicationContext)
+                                            .notes
+                                            .put(Note(UUID.randomUUID().toString(), person.id, "A moment to remember", System.currentTimeMillis()))
+                                        false
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        true
+                                    }
+                                noteChanges++
                             }
-                        changes++
+                        },
+                    ),
+                    quiet = colors.surfaceContainerHigh,
+                    main = -1,
+                    height = 48.dp,
+                )
+                Surface({ writing = true }, Modifier.fillMaxWidth(), shape = Corners.Write, color = colors.surfaceContainerLowest, contentColor = colors.onSurfaceVariant) {
+                    Box(Modifier.heightIn(min = 56.dp).padding(horizontal = 18.dp), Alignment.CenterStart) {
+                        Text(draft.text.trim().ifEmpty { "Add to the note" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                     }
-                }
-            }
-            Surface(
-                { writing = true },
-                Modifier.fillMaxWidth(),
-                shape = Corners.Theirs,
-                color = colors.surfaceContainerLowest,
-                contentColor = colors.onSurfaceVariant,
-            ) {
-                Box(Modifier.heightIn(min = 52.dp).padding(horizontal = 18.dp), Alignment.CenterStart) {
-                    Text(draft.text.trim().ifEmpty { "Add to the note" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                 }
             }
         }
     }
-    if (writing) NoteSheet(person, draft, { writing = false }) { writing = false; failed = false; changes++ }
+    if (writing) NoteSheet(person, draft, { writing = false }) { writing = false; failed = false; noteChanges++ }
 }
 
-/** One of two small actions side by side: yellow for a reminder, green for the rest. */
+/** The lines of a call note, each with its moment. A thin line stands above every one. */
 @Composable
-private fun RowScope.Quick(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    /** Its place of two, or -1 when it stands alone. */
-    i: Int,
-    later: Boolean,
-    share: Float = 1f,
-    /** Null for an action that happens at once. */
-    chosen: Boolean? = null,
-    tap: () -> Unit,
-) {
+internal fun NoteLines(lines: List<Pair<String, String>>) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        tap,
-        Modifier.weight(share).semantics { if (chosen != null) selected = chosen },
-        shape = if (i < 0) CircleShape else Corners.beside(i, 2, 24.dp),
-        color = if (later) colors.tertiaryContainer else colors.secondaryContainer,
-        contentColor = if (later) colors.onTertiaryContainer else colors.onSecondaryContainer,
-    ) {
-        Row(
-            Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp),
-            Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            Alignment.CenterVertically,
-        ) {
-            Icon(icon, null, Modifier.size(20.dp))
-            Capped { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge) }
+    lines.forEach { (time, text) ->
+        HorizontalDivider(color = colors.outlineVariant)
+        Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 12.dp), Arrangement.spacedBy(14.dp)) {
+            Text(time, color = colors.primary, style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"))
+            Text(text, Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

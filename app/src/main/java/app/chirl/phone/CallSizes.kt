@@ -27,20 +27,11 @@ internal class CallSizes(val room: Float) {
     private fun share(part: Float, least: Float, most: Float): Dp = (room * part).coerceIn(least, most).dp
 
     /** A button that holds only its icon. The word stands under it. */
-    val tile = share(.08f, 56f, 76f)
+    val tile = share(.068f, 56f, 68f)
     /** A button that holds a word, such as Done. */
-    val pill = share(.076f, 56f, 76f)
+    val pill = share(.072f, 56f, 72f)
     /** Slide or tap to answer. */
-    val answer = share(.104f, 72f, 104f)
-
-    /** A picture takes only what the words and buttons leave, so it shrinks first on a short screen. */
-    private fun picture(least: Float, most: Float, part: Float): Dp =
-        (least + (room - 640f) * part).coerceIn(least, most).dp
-
-    /** The caller, while nothing else matters. */
-    val caller = picture(84f, 240f, .78f)
-    /** The person being called, above the reasons to text. */
-    val callee = picture(64f, 160f, .4f)
+    val answer = share(.085f, 72f, 88f)
 }
 
 internal val LocalCallSizes = staticCompositionLocalOf { CallSizes(BOARD_HEIGHT) }

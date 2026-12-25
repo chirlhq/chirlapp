@@ -53,7 +53,11 @@ internal object Corners {
     /** A smaller one: an offer, a note box, a tip. */
     val SmallCard = tail(26.dp, 8.dp)
     /** A kept text. */
+    /** Who a call is with. */
+    val Caller = tail(44.dp, 10.dp)
     val Kept = tail(24.dp, 6.dp)
+    /** The small tag that names a SIM. */
+    val Line = tail(18.dp, 6.dp)
     val Mine = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 5.dp, bottomStart = 22.dp)
     val Theirs = tail(22.dp, 5.dp)
     /** The box you write in points at Send. */
@@ -492,6 +496,8 @@ internal fun ChirlSheet(
     title: String,
     close: () -> Unit,
     help: String? = null,
+    /** One action beside the title, such as Save above a keyboard. */
+    end: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ModalBottomSheet(
@@ -516,7 +522,8 @@ internal fun ChirlSheet(
             ) {
                 Box(Modifier.size(36.dp, 5.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape))
             }
-            Column {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
                     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
                     help?.let {
                         Text(
@@ -526,6 +533,8 @@ internal fun ChirlSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+                end?.invoke()
             }
             content()
         }
@@ -543,6 +552,22 @@ internal fun CloseDot(close: () -> Unit, icon: ImageVector = Glyph.Close, says: 
         interactionSource = touches,
     ) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, says) }
+    }
+}
+
+/** One tap that acts at once, in a sheet of quick choices. */
+@Composable
+internal fun QuickRow(title: String, icon: ImageVector, tap: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(tap, Modifier.fillMaxWidth(), shape = Corners.Tile, color = colors.surfaceContainer) {
+        Row(
+            Modifier.heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 8.dp),
+            Arrangement.spacedBy(14.dp),
+            Alignment.CenterVertically,
+        ) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Icon(icon, null, Modifier.size(20.dp), colors.onSurfaceVariant)
+        }
     }
 }
 

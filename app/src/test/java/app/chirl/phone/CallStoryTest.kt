@@ -1,7 +1,6 @@
 package app.chirl.phone
 
 import android.provider.CallLog.Calls
-import java.time.LocalDate
 import java.time.ZoneOffset
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,7 +24,7 @@ class CallStoryTest {
         incoming: Boolean = true,
         saved: Boolean = true,
         known: Boolean = true,
-    ) = reasons(story(events.toList(), note, 0, known), incoming, saved, now, ZoneOffset.UTC)
+    ) = reasons(story(events.toList(), note, known), incoming, saved, now, ZoneOffset.UTC)
 
     @Test
     fun aCallAfterAMissedOneIsAnotherTry() {
@@ -92,18 +91,6 @@ class CallStoryTest {
         assertEquals("You talked for 1 second", talkWords(Calls.OUTGOING_TYPE, 1))
         assertEquals("You called, no answer", talkWords(Calls.OUTGOING_TYPE, 0))
         assertEquals("Missed call", talkWords(Calls.MISSED_TYPE, 0))
-    }
-
-    @Test
-    fun lastSpokeUsesCalendarDays() {
-        val today = LocalDate.of(2026, 12, 17)
-        fun said(date: String) =
-            spokeWords(java.time.Instant.parse(date + "T23:30:00Z").toEpochMilli(), today, ZoneOffset.UTC)
-        assertEquals("Last spoke today", said("2026-12-17"))
-        assertEquals("Last spoke yesterday", said("2026-12-16"))
-        assertEquals("Last spoke 12 days ago", said("2026-12-05"))
-        assertEquals("Last spoke 3 months ago", said("2026-09-10"))
-        assertNull(spokeWords(0, today, ZoneOffset.UTC))
     }
 
     @Test

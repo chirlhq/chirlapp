@@ -5,7 +5,6 @@ package app.chirl.phone
 
 import app.chirl.look.*
 import androidx.activity.compose.BackHandler
-import androidx.compose.ui.unit.em
 import android.telecom.*
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -100,7 +99,7 @@ internal fun VoiceScreen(
             Call.STATE_HOLDING -> "On hold"
             Call.STATE_DISCONNECTING -> "Ending call"
             Call.STATE_SELECT_PHONE_ACCOUNT -> "Choose a SIM"
-            else -> "Calling…"
+            else -> "Calling"
         }
     val line =
         remember(call, call.details.accountHandle) {
@@ -131,9 +130,10 @@ internal fun VoiceScreen(
     val number = call.number()
     var typed by remember(call) { mutableStateOf("") }
     val story by
-        produceState<Story?>(null, call, number, person?.id, unlocked) {
+        produceState<Story?>(null, call, number, person?.id, unlocked, ringing) {
             value =
-                if (!unlocked || number.isBlank()) Story()
+                // Someone you know needs no explaining: the screen shows only who it is.
+                if (!unlocked || number.isBlank() || !ringing || person != null) Story()
                 else history(context.applicationContext, number, person)
         }
     // Digits only reach a call that is connected, or one that rings at the other end.
@@ -155,125 +155,111 @@ internal fun VoiceScreen(
     val calling = status == Call.STATE_DIALING || status == Call.STATE_CONNECTING
     // Notes belong to someone, so a number that is not saved has none.
     val noting = live && !held && !open && unlocked && person != null && roomyEnough
+    // The keys stand on the page, unless it is too short for them.
+    val keysHere = open && roomyEnough
+    val shown = if (person == null) displayNumber(name) else name
+    val words = lineWords(line, clear)
+    // The caller folds into one line when the page is needed for something else.
+    val folded = open || live && (noting || !roomyEnough)
+    val type: (Char) -> Unit = { if (CallRegistry.sendDtmf(it)) typed += it }
     val who: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().heightIn(min = 48.dp),
-                Arrangement.spacedBy(12.dp),
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().heightIn(min = if (folded) 64.dp else 48.dp),
+                Arrangement.spacedBy(10.dp),
                 Alignment.CenterVertically,
             ) {
-                Box(Modifier.weight(1f)) { lineWords(line, clear)?.let { LineChip(it) } }
+                if (folded) {
+                    Portrait(person, 60.dp, held)
+                    Column(Modifier.weight(1f)) {
+                        Text(shown, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+                        val now =
+                            when {
+                                calling -> title
+                                held -> "On hold"
+                                muted -> "You are muted"
+                                recording -> "Recording"
+                                else -> words
+                            }
+                        if (now != null)
+                            Text(
+                                now,
+                                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                    }
+                } else Box(Modifier.weight(1f)) { words?.let { LineChip(it, line != null) } }
                 if (live)
                     Capped {
                         Text(
                             callTime(elapsed),
-                            fontSize = 32.sp,
-                            lineHeight = 38.sp,
                             maxLines = 1,
-                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                         )
                     }
-                TopButton(Glyph.Down, "Minimize", tap = minimize)
+                // On the lock screen there is nothing to go back to.
+                if (unlocked || !ringing) TopButton(Glyph.Down, "Minimize", tap = minimize)
             }
             val busy = CallRegistry.other != null
+            val faked =
+                ringing && android.os.Build.VERSION.SDK_INT >= 30 &&
+                    call.details.callerNumberVerificationStatus == Connection.VERIFICATION_STATUS_FAILED
             val lines =
-                remember(story, ringing, person, unlocked, busy) {
-                    val all =
-                        story?.let {
-                            reasons(
-                                it,
-                                call.details.callDirection != Call.Details.DIRECTION_OUTGOING,
-                                person != null,
-                                System.currentTimeMillis(),
-                                java.time.ZoneId.systemDefault(),
-                            )
-                        }
-                    val faked =
-                        ringing && android.os.Build.VERSION.SDK_INT >= 30 &&
-                            call.details.callerNumberVerificationStatus == Connection.VERIFICATION_STATUS_FAILED
+                remember(story, ringing, person, unlocked, busy, faked) {
                     buildList {
-                        if (!unlocked) add(Reason(Mark.Hidden, "History is hidden", "Unlock to see it"))
-                        else addAll(all.orEmpty())
-                        // Second, so it is still there when only two fit.
-                        if (faked)
-                            add(minOf(1, size), Reason(Mark.Warn, "This number may be faked", "Your network couldn’t confirm it"))
+                        if (ringing && person == null) {
+                            if (!unlocked) add(Reason(Mark.Hidden, "History is hidden", "Unlock to see it"))
+                            else story?.let { addAll(reasons(it, true, false, System.currentTimeMillis(), java.time.ZoneId.systemDefault())) }
+                        }
+                        // A warning is for everyone. For a name you trust it matters most.
+                        if (faked) add(0, Reason(Mark.Warn, "This number may be faked", "Your network couldn’t confirm it"))
                     }.take(if (low || wide || busy || roomy < 660) 1 else if (roomy < 760) 2 else 3)
                 }
-            val shown = if (person == null) displayNumber(name) else name
-            val state =
-                when {
-                    held -> "On hold"
-                    live ->
-                        listOfNotNull("muted".takeIf { muted }, "recording".takeIf { recording && open })
-                            .joinToString(", ").replaceFirstChar(Char::uppercase).ifEmpty { null }
-                    calling ->
-                        listOfNotNull(
-                            if (status == Call.STATE_DIALING) "Ringing" else "Calling",
-                            spokeWords(story?.spoke ?: 0, java.time.LocalDate.now(), java.time.ZoneId.systemDefault())
-                                ?.replaceFirstChar(Char::lowercase),
-                        ).joinToString(", ")
-                    else -> null
-                }
-            val digits = displayNumber(number).takeIf { person != null && number.isNotBlank() }
             BoxWithConstraints(Modifier.weight(1f).widthIn(max = 520.dp).fillMaxWidth()) {
                 val room = maxHeight
-                Column(
-                    Modifier.verticalScroll(rememberScrollState())
-                        .fillMaxWidth()
-                        .heightIn(min = maxHeight)
-                        .padding(vertical = 8.dp),
-                    Arrangement.SpaceBetween,
-                    Alignment.CenterHorizontally,
-                ) {
-                    if (noting) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                            Arrangement.spacedBy(14.dp),
-                            Alignment.CenterVertically,
-                        ) {
-                            Portrait(person, 72.dp, held)
-                            Column(Modifier.weight(1f)) {
-                                Text(shown, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp, lineHeight = 30.sp))
-                                (state ?: digits)?.let {
-                                    Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                if (keysHere)
+                    Column(Modifier.padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.weight(1f), Alignment.Center) { Typed(typed) }
+                        CallKeys(((room - 100.dp) / 4).coerceIn(48.dp, 72.dp), type)
+                    }
+                else
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState())
+                            .fillMaxWidth()
+                            .padding(top = if (noting) 10.dp else 14.dp, bottom = 14.dp),
+                    ) {
+                        val least = Modifier.heightIn(min = (room - 28.dp).coerceAtLeast(0.dp))
+                        if (noting) CallNotes(person!!, call.details.connectTimeMillis, least)
+                        else if (!folded)
+                            CallerCard(shown, least, face = { Portrait(person, it, held) }) {
+                                val state =
+                                    when {
+                                        held -> "On hold"
+                                        live && muted -> "You are muted"
+                                        ringing || live -> null
+                                        else -> title
+                                    }
+                                if (state != null)
+                                    Text(
+                                        state,
+                                        Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
+                                    )
+                                if (lines.isNotEmpty()) Reasons(lines, Modifier.padding(top = 16.dp))
+                                // The first moment is only the call. Android then says that it is on its way.
+                                val out = status == Call.STATE_DIALING && roomyEnough && unlocked && number.isNotBlank() && !busy
+                                AnimatedVisibility(
+                                    out,
+                                    enter = fadeIn() + expandVertically(Springs.fold<androidx.compose.ui.unit.IntSize>().orCut()),
+                                    exit = ExitTransition.None,
+                                ) {
+                                    WhileRinging(call, Modifier.padding(top = 18.dp))
                                 }
                             }
-                        }
-                        CallNotes(person!!, call.details.connectTimeMillis, Modifier.heightIn(min = room - 104.dp))
-                    } else {
-                        Spacer(Modifier)
-                        Column(Modifier.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Portrait(
-                                person,
-                                when {
-                                    low || wide -> 48.dp
-                                    open -> 76.dp
-                                    ringing && lines.size < 3 -> sizes.caller
-                                    calling -> sizes.callee
-                                    roomy < 720 -> 96.dp
-                                    else -> 148.dp
-                                },
-                                held,
-                            )
-                            CallName(shown, Modifier.padding(top = if (low) 6.dp else 12.dp), big = roomyEnough && !open)
-                            // While it rings, the lines below say more than the number does.
-                            if (!low && !ringing && digits != null)
-                                Text(digits, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-                            if (state != null)
-                                Text(
-                                    state,
-                                    textAlign = TextAlign.Center,
-                                    color = if (calling) colors.primary else colors.onSurfaceVariant,
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                        }
-                        if (calling && roomyEnough && unlocked && !open && number.isNotBlank() && CallRegistry.other == null)
-                            WhileRinging(call, Modifier.padding(top = 12.dp))
-                        else if (!live && !open && lines.isNotEmpty())
-                            Reasons(lines, Modifier.padding(top = 12.dp))
-                        else Spacer(Modifier)
                     }
-                }
             }
             if (link != null && !ringing) VideoRequest(link)
         }
@@ -311,11 +297,15 @@ internal fun VoiceScreen(
                         }
                         consent && status == Call.STATE_ACTIVE ->
                             Consent({ consent = false }) { CallRecorder.start(context, call) }
+                        keysHere ->
+                            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(GAP)) {
+                                Tile("Mute", if (muted) Glyph.MicOff else Glyph.Mic, Modifier.weight(1f), on = muted) { service?.setMuted(!muted) }
+                                AudioControl(service) { label, icon, on, tap -> Tile(label, icon, Modifier.weight(1f), on = on, tap = tap) }
+                                Tile("Hide keys", Glyph.Down, Modifier.weight(1f)) { keys = false }
+                            }
                         open -> {
                             val key = ((roomy * .72f - 230) / 4).coerceIn(if (wide) 44f else 48f, if (wide) 44f else 76f).dp
-                            InCallKeys(typed, key) {
-                                if (CallRegistry.sendDtmf(it)) typed += it
-                            }
+                            InCallKeys(typed, key, type)
                         }
                         else -> {
                             if (live) Record(call) { consent = true }
@@ -326,9 +316,9 @@ internal fun VoiceScreen(
                     RecordingNotice()
                 }
                 Row(Modifier.fillMaxWidth().hush(!settled), Arrangement.spacedBy(GAP)) {
-                    if (open)
-                        Tile("Hide", Glyph.Down, Modifier.weight(1f), says = "Hide keypad") { keys = false }
-                    Tile(if (live) "End call" else "Cancel call", Glyph.HangUp, Modifier.weight(2f), paint = CallColors.End to CallColors.OnEnd) { call.disconnect() }
+                    if (open && !keysHere)
+                        Pill(Glyph.Down, "Hide keys", LocalCallTone.current!!.let { it.button to it.text }, Modifier.weight(1f)) { keys = false }
+                    Pill(Glyph.HangUp, if (live) "End call" else "Cancel call", CallColors.End to CallColors.OnEnd, Modifier.weight(1f)) { call.disconnect() }
                 }
             }
         }
@@ -338,7 +328,7 @@ internal fun VoiceScreen(
             Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
                 who(Modifier.weight(1f).padding(top = 8.dp))
                 CallRegistry.other?.let {
-                    Box(Modifier.widthIn(max = 520.dp).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)) { OtherCall(it) }
+                    Box(Modifier.widthIn(max = 520.dp).padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { OtherCall(it) }
                 }
             }
         }
@@ -364,7 +354,7 @@ internal fun VoiceScreen(
     }
 }
 
-private val GAP = 12.dp
+private val GAP = 10.dp
 
 /** Swallows touches for a moment. */
 private fun Modifier.hush(on: Boolean) =
@@ -377,24 +367,13 @@ private fun Modifier.hush(on: Boolean) =
         }
 
 @Composable
-internal fun CallName(name: String, modifier: Modifier = Modifier, big: Boolean = false) =
-    Text(
-        name,
-        modifier,
-        style = if (big) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
-        textAlign = TextAlign.Center,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-    )
-
-@Composable
 internal fun TrayTitle(text: String, detail: String? = null) =
     Column(
         Modifier.padding(vertical = 2.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(text, fontSize = 20.sp, lineHeight = 28.sp, textAlign = TextAlign.Center)
-        if (detail != null) Text(detail, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
+        Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
     }
 
 /** The one full-width answer in a tray. */
@@ -454,8 +433,7 @@ internal fun CallCard(
                 colors.primaryContainer.dimmed(.58f), colors.primary, colors.onPrimary,
             )
     val shape =
-        if (side) RoundedCornerShape(topStart = 32.dp, bottomStart = 32.dp)
-        else RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+        if (side) RoundedCornerShape(topStart = 36.dp, bottomStart = 36.dp) else Corners.Sheet
     val still = LocalReducedMotion.current
     val drop = remember { Animatable(if (still) 0f else 1f) }
     LaunchedEffect(Unit) { drop.animateTo(0f, Springs.fold()) }
@@ -505,7 +483,7 @@ private fun OnTray(side: Boolean) {
     }
 }
 
-/** A filled circle, because a bare icon is lost in the corner of a tall screen. */
+/** Filled, because a bare icon is lost in the corner of a tall screen. */
 @Composable
 internal fun TopButton(icon: ImageVector, label: String, enabled: Boolean = true, tap: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -515,6 +493,7 @@ internal fun TopButton(icon: ImageVector, label: String, enabled: Boolean = true
         tap,
         Modifier.size(48.dp).squish(touches, .85f),
         enabled,
+        shape = Corners.button(48.dp),
         colors = IconButtonDefaults.filledIconButtonColors(
                 tone?.button ?: colors.raised,
                 tone?.text ?: colors.onSurface,
@@ -571,9 +550,10 @@ internal fun OtherCall(other: Call) {
             Call.STATE_RINGING -> "Calling you"
             else -> null
         }
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = colors.raised) {
+    Surface(Modifier.fillMaxWidth(), shape = Corners.SmallCard, color = colors.raised) {
         ChirlRow(
             androidx.compose.ui.text.AnnotatedString(if (CallRegistry.people[other] == null) displayNumber(other.title()) else other.title()),
+            modifier = Modifier.padding(horizontal = 6.dp),
             detail = detail?.let { androidx.compose.ui.text.AnnotatedString(it) },
             lead = { Face(CallRegistry.people[other], 42.dp, number = other.number()) },
             trail = {
@@ -594,19 +574,57 @@ internal fun OtherCall(other: Call) {
     }
 }
 
+/** The digits sent so far. */
+@Composable
+private fun Typed(typed: String, small: Boolean = false) =
+    Capped {
+        val style = if (small) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displaySmall
+        Text(
+            typed.takeLast(12),
+            Modifier.heightIn(min = if (small) 36.dp else 48.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            style = style.copy(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+        )
+    }
+
+private val LETTERS = mapOf('2' to "ABC", '3' to "DEF", '4' to "GHI", '5' to "JKL", '6' to "MNO", '7' to "PQRS", '8' to "TUV", '9' to "WXYZ", '0' to "+")
+
+/** The keypad on the page, so Mute and Speaker stay where they were. */
+@Composable
+private fun CallKeys(height: Dp, press: (Char) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("123", "456", "789", "*0#").forEach { row ->
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+                row.forEach { key ->
+                    val touches = remember { MutableInteractionSource() }
+                    Surface(
+                        { press(key) },
+                        Modifier.weight(1f).height(height).squish(touches, .94f, HapticFeedbackType.VirtualKey)
+                            .semantics { contentDescription = key.toString() },
+                        shape = Corners.button(height),
+                        color = colors.surfaceContainerLow,
+                        interactionSource = touches,
+                    ) {
+                        Column(Modifier.clearAndSetSemantics {}, Arrangement.Center, Alignment.CenterHorizontally) {
+                            Capped {
+                                Text(key.toString(), style = MaterialTheme.typography.headlineSmall)
+                                if (height >= 60.dp)
+                                    Text(LETTERS[key].orEmpty(), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** The keypad takes the place of the other buttons. What was typed stays readable above it. */
 @Composable
 private fun InCallKeys(typed: String, height: Dp, press: (Char) -> Unit) {
     val tone = LocalCallTone.current ?: return
-    Capped {
-        Text(
-            typed.takeLast(12),
-            Modifier.heightIn(min = if (height < 48.dp) 36.dp else 48.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            fontSize = if (height < 48.dp) 26.sp else 34.sp,
-            lineHeight = if (height < 48.dp) 34.sp else 46.sp,
-            maxLines = 1,
-        )
-    }
+    Typed(typed, small = height < 48.dp)
     listOf("123", "456", "789", "*0#").forEach { row ->
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(GAP)) {
             row.forEach { key ->
@@ -614,7 +632,7 @@ private fun InCallKeys(typed: String, height: Dp, press: (Char) -> Unit) {
                 Surface(
                     { press(key) },
                     Modifier.weight(1f).height(height).squish(touches, .94f, HapticFeedbackType.VirtualKey),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = Corners.button(height),
                     color = tone.button,
                     contentColor = tone.text,
                     interactionSource = touches,
@@ -638,7 +656,7 @@ private fun Incoming(call: Call, reply: () -> Unit) {
     fun voice() {
         if (call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
     }
-    AnswerBar(Modifier.rocking(), call.video) {
+    AnswerBar(Modifier.nudging(), call.video) {
         if (!call.video) voice()
         else
             // Without the camera they can still be seen, and only our picture is missing.
@@ -663,32 +681,30 @@ private fun Incoming(call: Call, reply: () -> Unit) {
     }
 }
 
-/** Only Answer moves, twice a ring. It rests after five rings, while the phone keeps ringing. */
+/** Only the answer key moves: it leans the way it slides. It rests after five times, while the phone rings on. */
 @Composable
-private fun Modifier.rocking(): Modifier {
-    val turn = remember { Animatable(0f) }
+private fun Modifier.nudging(): Modifier {
+    val lean = remember { Animatable(0f) }
     val still = LocalReducedMotion.current
     LaunchedEffect(still) {
         if (still) {
-            turn.snapTo(0f)
+            lean.snapTo(0f)
             return@LaunchedEffect
         }
-        delay(500)
         repeat(5) {
-            turn.animateTo(
+            delay(1400)
+            lean.animateTo(
                 0f,
                 keyframes {
-                    durationMillis = 1250
-                    -1.2f at 100 using EaseInOut
-                    1.2f at 200 using EaseInOut
-                    -1.2f at 300 using EaseInOut
-                    1.2f at 400 using EaseInOut
-                    0f at 625 using EaseInOut
+                    durationMillis = 1200
+                    16f at 400 using EaseInOut
+                    0f at 700 using EaseInOut
+                    6f at 950 using EaseInOut
                 },
             )
         }
     }
-    return graphicsLayer { rotationZ = turn.value }
+    return graphicsLayer { translationX = lean.value * density }
 }
 
 @Composable
@@ -700,7 +716,7 @@ private fun Pill(
     height: Dp = LocalCallSizes.current.pill,
     enabled: Boolean = true,
     says: String = label,
-    shape: Shape = CircleShape,
+    shape: Shape = Corners.button(height),
     tap: () -> Unit,
 ) {
     val touches = remember { MutableInteractionSource() }
@@ -724,8 +740,7 @@ private fun Pill(
             Capped {
                 Text(
                     label,
-                    fontSize = if (height < 56.dp) 15.sp else 18.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = if (height < 56.dp) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -748,7 +763,7 @@ internal fun WideAction(
     tap: () -> Unit,
 ) {
     val touches = remember { MutableInteractionSource() }
-    Surface(tap, modifier.squish(touches, .96f, HapticFeedbackType.VirtualKey), enabled, shape = CircleShape,
+    Surface(tap, modifier.squish(touches, .96f, HapticFeedbackType.VirtualKey), enabled, shape = Corners.button(height),
         color = color, contentColor = if (enabled) content else content.copy(alpha = .5f), interactionSource = touches) {
         Row(
             Modifier.heightIn(min = height).padding(horizontal = if (small) 16.dp else 12.dp),
@@ -831,11 +846,8 @@ private fun PickLine(call: Call) {
     val context = LocalContext.current
     accounts(context).forEach { line ->
         val label = lineLabel(context, line)
-        SpringTonalButton(
-            { call.phoneAccountSelected(line, false) },
-            Modifier.fillMaxWidth().heightIn(min = ACTION),
-        ) {
-            Text(label)
+        LocalCallTone.current?.let { tone ->
+            Pill(Glyph.Sim, label, tone.button to tone.text, Modifier.fillMaxWidth()) { call.phoneAccountSelected(line, false) }
         }
     }
 }
@@ -930,7 +942,7 @@ private fun Tile(
             Modifier.fillMaxWidth()
                 .height(LocalCallSizes.current.tile)
                 .squish(touches, .94f)
-                .background(back, RoundedCornerShape(22.dp)),
+                .background(back, Corners.button(60.dp)),
             Alignment.Center,
         ) {
             Icon(icon, null, Modifier.size(28.dp), ink.copy(alpha = seen))
@@ -939,10 +951,7 @@ private fun Tile(
             Text(
                 label,
                 color = tone.text.copy(alpha = seen),
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                letterSpacing = (-.01).em,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -982,7 +991,7 @@ internal fun RowScope.Control(
         Box(
             (if (tone?.round == true) Modifier.size(60.dp) else Modifier.size(width = 72.dp, height = 56.dp))
                 .squish(touches, .92f)
-                .background(back, if (tone?.round == true) CircleShape else RoundedCornerShape(20.dp)),
+                .background(back, if (tone?.round == true) CircleShape else Corners.button(56.dp)),
             contentAlignment = Alignment.Center,
         ) {
             val tint =

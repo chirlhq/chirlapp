@@ -26,7 +26,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,26 +62,24 @@ internal sealed interface Moment {
 internal enum class End { Missed, Tried, Other }
 
 /**
- * The newest of each kind. [missed] counts the missed calls in a row up to now, [spoke] is when you
- * last talked, or 0, and [known] is false while the call history could not be read.
+ * The newest of each kind. [missed] counts the missed calls in a row up to now, and [known] is false
+ * while the call history could not be read.
  */
 internal data class Story(
     val talk: Moment.Talk? = null,
     val missed: Int = 0,
     val text: Moment.Text? = null,
     val note: Moment.Memo? = null,
-    val spoke: Long = 0,
     val known: Boolean = false,
 )
 
-internal fun story(events: List<Moment>, note: Moment.Memo?, spoke: Long, known: Boolean = true): Story {
+internal fun story(events: List<Moment>, note: Moment.Memo?, known: Boolean = true): Story {
     val talks = events.filterIsInstance<Moment.Talk>().sortedByDescending { it.at }
     return Story(
         talks.firstOrNull(),
         talks.takeWhile { it.end == End.Missed }.size,
         events.filterIsInstance<Moment.Text>().maxByOrNull { it.at },
         note,
-        spoke,
         known,
     )
 }
@@ -160,19 +161,6 @@ internal fun talkWords(type: Int, seconds: Long): String =
         else -> "Missed call"
     }
 
-internal fun spokeWords(at: Long, today: LocalDate, zone: ZoneId): String? {
-    if (at <= 0) return null
-    val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
-    val days = ChronoUnit.DAYS.between(date, today)
-    return when {
-        days <= 0 -> "Last spoke today"
-        days == 1L -> "Last spoke yesterday"
-        days < 60 -> "Last spoke $days days ago"
-        days < 730 -> "Last spoke ${days / 30} months ago"
-        else -> "Last spoke ${days / 365} years ago"
-    }
-}
-
 private val TITLES = setOf("dr", "mr", "mrs", "ms", "prof", "sir", "shri", "smt", "the")
 
 /** "Riya" for Riya Shah. A title or an initial alone would not say who it is. */
@@ -190,7 +178,6 @@ internal suspend fun readStory(context: Context, number: String, person: Person?
             context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
         val events = mutableListOf<Moment>()
         var known = false
-        var spoke = 0L
         // Each part is optional. A call never waits for it or fails with it.
         fun part(read: () -> Unit) =
             try {
@@ -211,12 +198,11 @@ internal suspend fun readStory(context: Context, number: String, person: Person?
                     ?.use {
                         known = true
                         var seen = 0
-                        while (it.moveToNext() && (seen < 20 || spoke == 0L)) {
+                        while (it.moveToNext() && seen < 20) {
                             if (!matchNumber(it.getString(0).orEmpty(), number)) continue
                             val seconds = it.getLong(3)
-                            if (seconds > 0 && spoke == 0L) spoke = it.getLong(1)
-                            if (seen++ < 20)
-                                events +=
+                            seen++
+                            events +=
                                     Moment.Talk(
                                         talkWords(it.getInt(2), seconds),
                                         when {
@@ -271,7 +257,7 @@ internal suspend fun readStory(context: Context, number: String, person: Person?
                 } catch (_: Exception) {
                     null
                 }
-        story(events, note, spoke, known)
+        story(events, note, known)
     }
 
 /** Whether the phone is open. Private history stays away until then. */
@@ -318,7 +304,7 @@ internal fun Reasons(list: List<Reason>, modifier: Modifier = Modifier) {
                 Modifier.fillMaxWidth()
                     .background(
                         when {
-                            !missed -> colors.raised
+                            !missed -> colors.surfaceContainerLowest
                             light -> CoralPale
                             else -> Color(0xFF5C332E)
                         },
@@ -378,7 +364,7 @@ internal class NoteDraft {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Writes the note while the call goes on. It never covers the call for good: Save or a swipe ends it. */
 @Composable
 internal fun NoteSheet(person: Person, draft: NoteDraft, close: () -> Unit, saved: () -> Unit) {
     val context = LocalContext.current.applicationContext
@@ -386,24 +372,11 @@ internal fun NoteSheet(person: Person, draft: NoteDraft, close: () -> Unit, save
     val focus = remember { FocusRequester() }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(true)) {
-        Column(
-            Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            OutlinedTextField(
-                draft.text,
-                { draft.text = it },
-                Modifier.fillMaxWidth().focusRequester(focus),
-                enabled = !busy,
-                label = { Text("Private note about ${shortName(person.name)}") },
-                isError = failed,
-                supportingText = if (failed) ({ Text("Couldn’t save. Try again.") }) else null,
-                minLines = 3,
-                maxLines = 6,
-                shape = RoundedCornerShape(20.dp),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            )
+    ChirlSheet(
+        "Note about ${shortName(person.name)}",
+        close,
+        if (failed) "Couldn’t save. Try again." else "Only you see this. The call keeps going.",
+        end = {
             SpringButton(
                 {
                     busy = true
@@ -421,12 +394,23 @@ internal fun NoteSheet(person: Person, draft: NoteDraft, close: () -> Unit, save
                         }
                     }
                 },
-                Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                Modifier.heightIn(min = 48.dp),
                 enabled = draft.text.isNotBlank() && !busy,
             ) {
-                Text("Save note")
+                Text("Save")
             }
-        }
+        },
+    ) {
+        BasicTextField(
+            draft.text,
+            { draft.text = it },
+            Modifier.fillMaxWidth().heightIn(min = 96.dp).focusRequester(focus).semantics { contentDescription = "Note" },
+            enabled = !busy,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 27.sp, color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            maxLines = 6,
+        )
     }
     LaunchedEffect(Unit) { focus.requestFocus() }
 }

@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -25,6 +26,8 @@ internal class Part(
     /** How much of the width it takes. 0 is a narrow button with only an icon. */
     val share: Float = 1f,
     val enabled: Boolean = true,
+    /** Null for an action that happens at once. */
+    val chosen: Boolean? = null,
     val tap: () -> Unit,
 )
 
@@ -54,7 +57,10 @@ internal fun Joined(
             modifier
                 .squish(touches, .96f)
                 .alpha(if (part.enabled) 1f else .45f)
-                .semantics { part.says?.let { contentDescription = it } },
+                .semantics {
+                    part.says?.let { contentDescription = it }
+                    part.chosen?.let { selected = it }
+                },
             part.enabled,
             if (tight) Corners.button(tallest) else Corners.beside(i, parts.size, Corners.round(tallest)),
             if (i == main) strong else quiet,

@@ -742,7 +742,7 @@ class CallActivity : ComponentActivity() {
                         remember {
                             val talked = if (since > 0) (System.currentTimeMillis() - since) / 1000 else 0
                             last?.let {
-                                Ended(it.name, it.person, it.number, it.line, talked, it.account, endWords(CallRegistry.cause))
+                                Ended(it.name, it.person, it.number, it.line, talked, it.account, endWords(CallRegistry.cause), since)
                             }
                         }
                     SideEffect { after = true }

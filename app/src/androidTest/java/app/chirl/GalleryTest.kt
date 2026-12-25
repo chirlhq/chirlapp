@@ -4,7 +4,11 @@ import app.chirl.look.*
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import app.chirl.reminders.Reminder
@@ -311,25 +315,39 @@ class GalleryTest {
         val longName = call(venkat.phone, Call.STATE_RINGING)
         val ringing = call(akash.phone, Call.STATE_RINGING)
         val unknown = call("+915555010142", Call.STATE_RINGING, faked = true)
+        val begun = now - 204_000
+        val stranger = call("+915555010142", Call.STATE_ACTIVE, 65)
         val talking = call(akash.phone, Call.STATE_ACTIVE, 204)
         val dialing = call(priya.phone, Call.STATE_DIALING, out = true)
+        val connecting = call(priya.phone, Call.STATE_CONNECTING, out = true)
         val second = call(mum.phone, Call.STATE_RINGING)
         val shows =
             linkedMapOf<String, @Composable () -> Unit>(
                 "Parts" to { app.chirl.look.LookSamples() },
-                "Incoming" to { VoiceScreen(ringing, 0, true, { _, _, _ -> story(listOf(missed, later), null, 0) }) {} },
-                "LongName" to { VoiceScreen(longName, 0, true, { _, _, _ -> story(listOf(missed, later), null, 0) }) {} },
+                "Incoming" to { VoiceScreen(ringing, 0, true, { _, _, _ -> story(listOf(missed, later), null) }) {} },
+                "LongName" to { VoiceScreen(longName, 0, true, { _, _, _ -> story(listOf(missed, later), null) }) {} },
                 "RingUnknown" to { VoiceScreen(unknown, 0, true, { _, _, _ -> Story(known = true) }) {} },
                 "RingLocked" to { VoiceScreen(ringing, 0, false, { _, _, _ -> Story() }) {} },
-                "CallingOut" to { VoiceScreen(dialing, 0, true, { _, _, _ -> story(listOf(talked(28, 4)), null, 0) }) {} },
+                "CallingNew" to { VoiceScreen(connecting, 0, true, { _, _, _ -> Story() }) {} },
+                "CallingOut" to { VoiceScreen(dialing, 0, true, { _, _, _ -> story(listOf(talked(28, 4)), null) }) {} },
                 "InCall" to { VoiceScreen(talking, 0, true, { _, _, _ -> Story() }) {} },
-                "SecondCall" to { VoiceScreen(second, 0, true, { _, _, _ -> story(listOf(talked(24, 0)), null, 0) }) {} },
-                "CallEnded" to { CallEnded(Ended(akash.name, akash, akash.phone, "Personal", 204), true) {} },
+                "InCallKeys" to { VoiceScreen(talking, 0, true, { _, _, _ -> Story() }) {} },
+                "InCallNote" to { VoiceScreen(talking, 0, true, { _, _, _ -> Story() }) {} },
+                "InCallUnknown" to { VoiceScreen(stranger, 0, true, { _, _, _ -> Story() }) {} },
+                "SecondCall" to { VoiceScreen(second, 0, true, { _, _, _ -> story(listOf(talked(24, 0)), null) }) {} },
+                "CallEnded" to { CallEnded(Ended(akash.name, akash, akash.phone, "Personal", 204, started = begun), true) {} },
                 "MoveSender" to { app.chirl.chat.MoveSheet("AX-MOVIBO-P", app.chirl.smart.Lane.Offers, {}, {}) {} },
                 "DeclineSend" to { ReplySheet(akash, akash.name, akash.phone, {}) {} },
             )
         @Suppress("UNCHECKED_CAST")
         val attached = CallRegistry::class.java.getDeclaredField("attached").apply { isAccessible = true }.get(CallRegistry) as MutableMap<Call, Call.Callback>
+        val notes = deviceRepositories(tools.targetContext).notes
+        runBlocking {
+            notes.put(Note("c1", akash.id, "Meet near Indiranagar Metro at 6", begun + 72_000))
+            notes.put(Note("c2", akash.id, "Pick up filter coffee on the way", begun + 165_000))
+        }
+        /** What to tap before the picture. */
+        val taps = mapOf("InCallKeys" to listOf("Keypad", "4", "0", "2", "1"), "InCallNote" to listOf("Add to the note"))
         var name by mutableStateOf("")
         ui.runOnUiThread { ui.activity.enableEdgeToEdge() }
         ui.setContent {
@@ -344,13 +362,19 @@ class GalleryTest {
             ui.runOnUiThread {
                 attached.clear()
                 if (each == "SecondCall") listOf(talking, second).forEach { attached[it] = object : Call.Callback() {} }
-                CallRegistry.people += mapOf(talking to akash, ringing to akash, dialing to priya, second to mum, longName to venkat)
+                CallRegistry.people += mapOf(talking to akash, ringing to akash, dialing to priya, connecting to priya, second to mum, longName to venkat)
                 CallRegistry.revision++
                 name = each
             }
             Thread.sleep(900)
+            for (tap in taps[each].orEmpty()) {
+                val found = if (tap.length == 1 || tap == "Keypad" || tap == "More") hasContentDescription(tap) else hasText(tap)
+                ui.onNode(found and hasClickAction()).performClick()
+                Thread.sleep(300)
+            }
             save(each + look)
         }
+        runBlocking { listOf("c1", "c2").forEach { notes.delete(it) } }
     }
 
     /** The widgets, then real alerts in the shade. Run with CLASS=app.chirl.GalleryTest#outside. */

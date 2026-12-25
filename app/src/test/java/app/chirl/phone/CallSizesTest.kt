@@ -23,10 +23,10 @@ class CallSizesTest {
     fun buttonsFollowTheHeightAndStayEasyToHit() {
         val short = CallSizes(560f)
         val tall = CallSizes(916f)
-        assertTrue(tall.tile > short.tile && tall.answer > short.answer && tall.caller > short.caller)
+        assertTrue(tall.tile > short.tile && tall.answer > short.answer)
         for (sizes in listOf(CallSizes(300f), short, tall, CallSizes(2000f))) {
             assertTrue(sizes.pill >= 56.dp && sizes.tile >= 56.dp && sizes.answer >= 72.dp)
-            assertTrue(sizes.tile <= 76.dp && sizes.answer <= 104.dp)
+            assertTrue(sizes.tile <= 68.dp && sizes.answer <= 88.dp)
         }
     }
 }
