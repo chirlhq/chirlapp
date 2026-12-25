@@ -1,8 +1,8 @@
 package app.chirl.chat
 
+import androidx.compose.ui.draw.clip
 import app.chirl.look.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.AnnotatedString
@@ -13,17 +13,11 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import app.chirl.smart.findLinks
 import app.chirl.smart.Lane
-import app.chirl.smart.Journey
-import app.chirl.smart.Parcel
-import app.chirl.smart.cardDues
-import app.chirl.smart.trips
-import app.chirl.smart.parcels
 import app.chirl.smart.threadLane
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.content.Intent
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,7 +28,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -60,7 +53,6 @@ import app.chirl.phone.placeVoiceCall
 import app.chirl.sms.*
 import app.chirl.phone.displayNumber
 import androidx.compose.ui.semantics.heading
-import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 @Composable
@@ -204,7 +196,7 @@ internal fun ColumnScope.Inbox(
                     val money = top && lane == Lane.Money
                     val before = if (money) 1 else 0
                     val rows = shown.size + if (money) 2 else 0
-                    if (money) item(key = "money") { ListRow(0, rows) { MoneyTop(go) } }
+                    if (money) item(key = "money") { Box { MoneyTop(go) } }
                     if (shown.isEmpty() && !money && !(top && (lane == Lane.Updates || lane == Lane.Offers && state.offers.isNotEmpty())))
                         item {
                             if (archive)
@@ -225,11 +217,7 @@ internal fun ColumnScope.Inbox(
                         key = { _, it -> "thread-" + it.address },
                         contentType = { _, _ -> "thread" },
                     ) { i, conversation ->
-                        ListRow(
-                            i + before,
-                            rows,
-                            if (LocalReducedMotion.current) Modifier else Modifier.animateItem(),
-                        ) {
+                        Box(if (LocalReducedMotion.current) Modifier else Modifier.animateItem()) {
                             val row = @Composable {
                                 ConversationRow(
                                     conversation,
@@ -262,7 +250,7 @@ internal fun ColumnScope.Inbox(
                     }
                     if (money)
                         item(key = "accounts") {
-                            ListRow(rows - 1, rows) {
+                            Box {
                                 MenuRow(Glyph.Card, "Accounts", "Payments and bills, by account", quiet = true) { go(Screen(Page.Accounts)) }
                             }
                         }
@@ -439,15 +427,16 @@ private fun ConversationRow(
     val weight = if (unread) FontWeight.SemiBold else FontWeight.Normal
     Row(
         Modifier.fillMaxWidth()
+            .clip(Corners.Row)
             .background(if (selected) colors.secondaryContainer else Color.Transparent)
             .combinedClickable(onLongClickLabel = "Select", onLongClick = hold, onClick = open)
             .semantics { this.selected = selected }
-            .heightIn(min = 74.dp)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .heightIn(min = 72.dp)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selecting) CheckCircle(selected)
+        if (selecting) CheckBox(selected)
         Face(person, group = group, number = latest.number)
         Column(Modifier.weight(1f)) {
             Row(
@@ -938,7 +927,7 @@ internal fun ColumnScope.Thread(
     )
     if (picking && lines.isNotEmpty())
         ChirlSheet("Send from", { picking = false }) {
-            Group {
+            Column {
                 lines.forEach { line ->
                     AnswerRow(line.label, chosen = line.id == (choice as? LineChoice.Ready)?.id) {
                         picking = false
@@ -1070,7 +1059,6 @@ private fun ScamCard(signs: List<String>, honest: String?, block: (() -> Unit)?,
             quiet = colors.background,
             main = if (block != null) 0 else -1,
             height = 60.dp,
-            round = 28.dp,
             strong = colors.error,
             onStrong = colors.onError,
         )

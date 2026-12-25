@@ -180,13 +180,13 @@ internal fun MoneyScreen(state: AppState, model: ConnectModel, go: (Screen) -> U
         if (month.total.minor > 0) item(key = "weeks") { Weeks(month.weeks) }
         item(key = "accounts") {
             Box(Modifier.padding(top = 12.dp)) {
-                Group { MenuRow(Glyph.Wallet, "Accounts", "Payments and bills, by account") { go(Screen(Page.Accounts)) } }
+                Column { MenuRow(Glyph.Wallet, "Accounts", "Payments and bills, by account") { go(Screen(Page.Accounts)) } }
             }
         }
         if (due.isNotEmpty())
             item(key = "due") {
                 SectionHead("Due soon")
-                Group {
+                Column {
                     due.take(5).forEach { bill ->
                         DueRow(bill, go, bill.title()) {
                             SpringIconButton({ go(billReminder(bill)) }) { Icon(Glyph.Bell, "Remind me about " + bill.billName()) }
@@ -199,7 +199,7 @@ internal fun MoneyScreen(state: AppState, model: ConnectModel, go: (Screen) -> U
                 SectionHead(if (i == 0) "Payments" else first.format(DateTimeFormatter.ofPattern("MMMM yyyy")))
             }
             items(list.size, key = { list[it].id }, contentType = { "payment" }) { at ->
-                ListRow(at, list.size) { PaymentRow(list[at], go) }
+                Box { PaymentRow(list[at], go) }
             }
         }
     }
@@ -293,7 +293,7 @@ internal fun AccountsScreen(state: AppState, model: ConnectModel, go: (Screen) -
         if (due.isNotEmpty())
             item(key = "due") {
                 SectionHead("Due soon")
-                Group {
+                Column {
                     due.forEach { bill ->
                         val card = bill.money.channel == Channel.Card
                         DueRow(bill, go, if (card) bill.sender + " " + bill.billName().replaceFirst("Card ending", "card") else bill.billName()) {
@@ -305,7 +305,7 @@ internal fun AccountsScreen(state: AppState, model: ConnectModel, go: (Screen) -
         accounts.forEach { account ->
             item(key = "head-" + account.name) { SectionHead(account.name) }
             items(account.payments.size, key = { account.payments[it].id }, contentType = { "payment" }) { at ->
-                ListRow(at, account.payments.size) { PaymentRow(account.payments[at], go) }
+                Box { PaymentRow(account.payments[at], go) }
             }
         }
         item(key = "foot") {
@@ -358,7 +358,7 @@ internal fun PaymentScreen(route: Screen, state: AppState, model: ConnectModel, 
             if (bill && before.isNotEmpty())
                 Column {
                     SectionHead("Earlier bills")
-                    Group {
+                    Column {
                         before.take(3).forEach { old ->
                             val sent = dayOf(old.message.timestamp)
                             MenuRow(
@@ -375,7 +375,7 @@ internal fun PaymentScreen(route: Screen, state: AppState, model: ConnectModel, 
                     }
                 }
             if (!bill || money.reference != null || money.account != null)
-                Group {
+                Column {
                     MenuRow(
                         now.icon(),
                         money.channel.label,
@@ -389,7 +389,7 @@ internal fun PaymentScreen(route: Screen, state: AppState, model: ConnectModel, 
             go(Screen(Page.Chat, message.number, message.id))
         }
         if (payment != null)
-            Group {
+            Column {
                 MenuRow(Glyph.Edit, "Correct this", if (fix != null) "Corrected by you" else "Chirl can misread a text") { fixing = true }
             }
         if (bill) Footnote("Chirl never pays for you.", Modifier.padding(top = 0.dp))
@@ -406,7 +406,7 @@ internal fun PaymentScreen(route: Screen, state: AppState, model: ConnectModel, 
             }
         }
         ChirlSheet("What is this text about?", { fixing = false }) {
-            Group {
+            Column {
                 MoneyKind.entries.forEach { kind ->
                     ChoiceRow(kindLabel(kind), (fix ?: payment.money.kind.name) == kind.name) { set(kind.name) }
                 }

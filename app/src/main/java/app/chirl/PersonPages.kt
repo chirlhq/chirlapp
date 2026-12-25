@@ -143,7 +143,7 @@ internal fun VideoSheet(person: Person, number: String, dismiss: () -> Unit) {
         ) {
             PersonHead(person, number)
             if (lines.isNotEmpty() && whatsapp)
-                Group {
+                Column {
                     ChoiceRow("Your carrier", way == "sim") { way = "sim" }
                     ChoiceRow("WhatsApp", way == "whatsapp") { way = "whatsapp" }
                 }
@@ -198,7 +198,7 @@ private fun ShareSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Share ${person.name}", Modifier.padding(8.dp), style = MaterialTheme.typography.titleLarge)
-            Group {
+            Column {
                 MenuRow(Glyph.Note, "Contact card", "Opens in other contacts apps") {
                     scope.launch {
                         try {
@@ -309,7 +309,7 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
             ModalBottomSheet({ open = "" }) {
                 Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                     Text("Main number", Modifier.padding(8.dp), style = MaterialTheme.typography.titleLarge)
-                    Group {
+                    Column {
                         person.numbers.forEach { n ->
                             ChoiceRow(n, n == number) {
                                 model.change { it.copy(preferred = it.preferred + (person.id to n)) }
@@ -376,7 +376,7 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
         ) {
             PersonHead(person, number)
             (problem ?: state.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Group {
+            Column {
                 person.numbers.forEach { n ->
                     MenuRow(Glyph.Phone, extra.labels[addressKey(n)] ?: "Mobile", n) {
                         placeVoiceCall(context, n)
@@ -418,7 +418,7 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
                         videoHandoff(context, number)
                     }
             }
-            Group {
+            Column {
                 if (person.company.isNotBlank())
                     MenuRow(Glyph.Shop, "Company", person.company)
                 MenuRow(
@@ -491,7 +491,7 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
                         else open = "block"
                     }
             }
-            Group {
+            Column {
                 MenuRow(Glyph.Share, "Share contact", "") { open = "share" }
                 if (twins.isNotEmpty())
                     MenuRow(
@@ -693,7 +693,7 @@ internal fun ContactToolsScreen(state: AppState, model: ConnectModel, go: (Scree
         }
     }
     PageColumn {
-        Group {
+        Column {
             MenuRow(Glyph.File, "Import contacts", "From a contact card file (.vcf)") {
                 opener.launch(arrayOf(CARD_TYPE, "text/vcard", "text/directory"))
             }
@@ -711,7 +711,7 @@ internal fun ContactToolsScreen(state: AppState, model: ConnectModel, go: (Scree
         if (groups.isEmpty())
             Text("No duplicates found", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else
-            Group {
+            Column {
                 groups.forEach { group ->
                     MenuRow(
                         Glyph.Merge,
@@ -724,7 +724,7 @@ internal fun ContactToolsScreen(state: AppState, model: ConnectModel, go: (Scree
             }
         if (lost.isNotEmpty()) {
             SectionHead("Notes without a contact")
-            Group {
+            Column {
                 lost.forEach { (id, notes) ->
                     MenuRow(Glyph.Note, notes.first().text.take(80), "Choose who they belong to") {
                         attach = id

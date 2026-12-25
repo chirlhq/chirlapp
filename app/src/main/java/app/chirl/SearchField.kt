@@ -1,7 +1,7 @@
 package app.chirl
 
 import app.chirl.look.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -20,7 +20,7 @@ fun SearchField(query: String, change: (String) -> Unit, hint: String, modifier:
         change,
         modifier,
         singleLine = true,
-        shape = CircleShape,
+        shape = Corners.button(56.dp),
         colors =
             OutlinedTextFieldDefaults.colors(
                 unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,

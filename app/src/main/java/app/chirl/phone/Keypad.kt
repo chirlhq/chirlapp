@@ -142,7 +142,7 @@ internal fun Matches(state: AppState, typed: Dialled, profile: (Person) -> Unit,
     if (exact != null) {
         Box(Modifier.fillMaxSize().padding(bottom = 4.dp), Alignment.BottomCenter) {
             Row(
-                Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)
+                Modifier.clip(Corners.Row).background(MaterialTheme.colorScheme.primaryContainer)
                     .clickable(onClickLabel = "Open contact") { profile(exact) }
                     .heightIn(min = 48.dp).padding(start = 6.dp, end = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -160,7 +160,7 @@ internal fun Matches(state: AppState, typed: Dialled, profile: (Person) -> Unit,
     LaunchedEffect(shown) { list.scrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize(), list) {
         itemsIndexed(found, key = { _, it -> (it.person?.id ?: "") + "/" + it.number }) { i, match ->
-            ListRow(i, found.size) {
+            Box {
                 SuggestionRow(match, { typed.fill(match.number) }) {
                     placeVoiceCall(context, match.number)
                 }
@@ -398,7 +398,7 @@ private fun Waiting(empty: Boolean, paste: (String) -> Unit) {
                             ?: Toast.makeText(context, "No phone number in what you copied", Toast.LENGTH_SHORT).show()
                     },
                     Modifier.heightIn(min = 48.dp),
-                    shape = Corners.Button,
+                    shape = Corners.button(48.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
                 ) {
                     Row(
@@ -535,9 +535,10 @@ private fun SuggestionRow(match: Suggestion, pick: () -> Unit, call: () -> Unit)
     val places = remember(shown, match) { DialOffsets(shown).let { at -> match.inNumber.map(at::originalToTransformed) } }
     Row(
         Modifier.fillMaxWidth()
+            .clip(Corners.Row)
             .clickable(onClickLabel = "Use this number", onClick = pick)
-            .heightIn(min = 74.dp)
-            .padding(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
+            .heightIn(min = 72.dp)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {

@@ -153,7 +153,7 @@ internal fun ColumnScope.CodesList(state: AppState, go: (Screen) -> Unit, trash:
             item(key = "earlier") {
                 app.chirl.look.SectionHead("Earlier", action = if (old.isEmpty()) null else "Delete old codes") { trash(old) {} }
             }
-            itemsIndexed(earlier, key = { _, it -> it.id }) { i, code -> ListRow(i, earlier.size) { CodeRow(code, state, go) } }
+            itemsIndexed(earlier, key = { _, it -> it.id }) { i, code -> Box { CodeRow(code, state, go) } }
         }
         item(key = "foot") {
             Footnote(
@@ -179,8 +179,9 @@ private fun CodeRow(message: Interaction, state: AppState, go: (Screen) -> Unit)
     val over = until <= System.currentTimeMillis()
     Row(
         Modifier.fillMaxWidth()
+            .clip(Corners.Row)
             .clickable(onClickLabel = "Open message") { go(Screen(Page.Chat, message.number, message.id)) }
-            .padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+            .padding(horizontal = 4.dp, vertical = 10.dp),
         Arrangement.spacedBy(12.dp),
         Alignment.CenterVertically,
     ) {

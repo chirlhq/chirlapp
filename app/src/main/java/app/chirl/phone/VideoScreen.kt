@@ -3,7 +3,6 @@
 package app.chirl.phone
 
 import app.chirl.look.*
-import android.content.Context
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
@@ -576,7 +575,8 @@ private fun Hang(call: Call, size: Dp) {
     FilledIconButton(
         { call.disconnect() },
         Modifier.size(size).squish(touches, .92f),
-        colors = IconButtonDefaults.filledIconButtonColors(Color(0xffd5363c), Color.White),
+        shape = Corners.button(size),
+        colors = IconButtonDefaults.filledIconButtonColors(CallColors.End, CallColors.OnEnd),
         interactionSource = touches,
     ) {
         Icon(Glyph.HangUp, "End call", Modifier.size(size * .46f))

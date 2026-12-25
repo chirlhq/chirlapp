@@ -2,6 +2,7 @@
 
 package app.chirl.phone
 
+import androidx.compose.ui.draw.clip
 import app.chirl.look.*
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -19,7 +20,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -309,7 +309,7 @@ private fun LazyListScope.history(
                     )
                 }
                 itemsIndexed(list, { _, it -> it.first().id }, { _, _ -> "call" }) { i, calls ->
-                    ListRow(i, list.size, if (LocalReducedMotion.current) Modifier else Modifier.animateItem()) {
+                    Box(if (LocalReducedMotion.current) Modifier else Modifier.animateItem()) {
                         CallRow(calls, state, model, go)
                     }
                 }
@@ -376,6 +376,7 @@ private fun CallRow(
     Box {
         Row(
             Modifier.fillMaxWidth()
+                .clip(Corners.Row)
                 .combinedClickable(
                     onLongClickLabel = "More actions",
                     onLongClick = { menu = true },
@@ -383,7 +384,7 @@ private fun CallRow(
                     if (call.number.isNotBlank() || person != null) go(call.destination()) else menu = true
                 }
                 .heightIn(min = 72.dp)
-                .padding(start = 14.dp, end = if (call.number.isNotBlank()) 4.dp else 14.dp, top = 12.dp, bottom = 12.dp),
+                .padding(horizontal = 4.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Face(person, number = call.number)

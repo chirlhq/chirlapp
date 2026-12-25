@@ -1,17 +1,14 @@
 package app.chirl.reminders
 
+import androidx.compose.ui.draw.clip
 import app.chirl.look.*
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import android.text.format.DateFormat
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -20,13 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -38,28 +29,15 @@ import app.chirl.art.EmptyState
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.util.Date
 import java.util.UUID
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import app.chirl.chat.owner
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 val AppState.pendingReminders
     get() = (reminders as? Content.Ready)?.value.orEmpty().filter { it.pending }
@@ -156,7 +134,7 @@ fun RemindersScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) 
                     itemsIndexed(group, key = { _, it -> it.id }) { i, reminder ->
                         val still = LocalReducedMotion.current
                         // The gap folds shut when a reminder is done or put off.
-                        ListRow(i, group.size, if (still) Modifier else Modifier.animateItem(tween(120), Springs.fold(), tween(120))) {
+                        Box(if (still) Modifier else Modifier.animateItem(tween(120), Springs.fold(), tween(120))) {
                             ReminderRow(
                                 reminder,
                                 state,
@@ -172,7 +150,7 @@ fun RemindersScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) 
                 if (texts.isNotEmpty()) {
                     item(key = "texts") {
                         SectionHead("Scheduled texts", action = "See all") { go(Screen(Page.Scheduled)) }
-                        Group {
+                        Column {
                             texts.take(3).forEach { text ->
                                 val held = text.hold != app.chirl.sms.Hold.None
                                 ChirlRow(
@@ -197,7 +175,7 @@ fun RemindersScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) 
     }
 }
 
-/** A ring to finish it, the words to change it. One that is due has the reminder colour. */
+/** A ring to finish it, the words to change it. One that is due has a yellow dot. */
 @Composable
 private fun ReminderRow(reminder: Reminder, state: AppState, due: Boolean, edit: () -> Unit, done: () -> Unit, snooze: () -> Unit) {
     val context = LocalContext.current
@@ -207,15 +185,14 @@ private fun ReminderRow(reminder: Reminder, state: AppState, due: Boolean, edit:
     val today = LocalDate.now()
     Row(
         Modifier.fillMaxWidth()
-            .background(if (due) colors.tertiaryContainer else colors.surfaceContainer)
+            .clip(Corners.Row)
             .clickable(onClickLabel = "Edit reminder", onClick = edit)
-            .heightIn(min = 78.dp)
-            .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            .heightIn(min = 72.dp)
+            .padding(vertical = 8.dp),
         Arrangement.spacedBy(10.dp),
         Alignment.CenterVertically,
     ) {
-        val ink = if (due) colors.onTertiaryContainer else colors.onSurface
-        DoneRing("Mark done: " + reminder.text, if (due) ink else colors.primary, done)
+        DoneRing("Mark done: " + reminder.text, done = done)
         Column(Modifier.weight(1f)) {
             Text(
                 reminder.text,
@@ -223,59 +200,22 @@ private fun ReminderRow(reminder: Reminder, state: AppState, due: Boolean, edit:
                 overflow = TextOverflow.Ellipsis,
                 fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-                color = ink,
+                color = colors.onSurface,
             )
-            Text(
+            if (due) DueLine("Due since " + if (day == today) localTime(reminder.dueAt) else inline(day) + ", " + localTime(reminder.dueAt))
+            else Text(
                 when {
-                    due -> "Since " + if (day == today) localTime(reminder.dueAt) else inline(day) + ", " + localTime(reminder.dueAt)
                     reminder.yearly != null -> dueLabel(context, reminder)
                     day <= today.plusDays(1) -> listOfNotNull(person, localTime(reminder.dueAt)).joinToString(", ")
                     day < today.plusDays(300) -> listOfNotNull(person, fullDay(day), localTime(reminder.dueAt)).joinToString(", ")
                     else -> dueLabel(context, reminder)
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (due) ink else colors.onSurfaceVariant,
+                color = colors.onSurfaceVariant,
             )
         }
-        if (due) SpringIconButton(snooze) { Icon(Glyph.Clock, "Snooze 1 hour", tint = ink) }
+        if (due) SpringIconButton(snooze) { Icon(Glyph.Clock, "Snooze 1 hour") }
         else Box(Modifier.size(48.dp), Alignment.Center) { Onward() }
-    }
-}
-
-/** The same soft outline as a face. It fills for a moment, then the row folds away. */
-@Composable
-private fun DoneRing(says: String, color: androidx.compose.ui.graphics.Color, done: () -> Unit) {
-    var filled by remember { mutableStateOf(false) }
-    val still = LocalReducedMotion.current
-    val haptics = LocalHapticFeedback.current
-    LaunchedEffect(filled) {
-        if (!filled) return@LaunchedEffect
-        // Leaving meanwhile must not undo a tap that was already confirmed.
-        try {
-            if (!still) delay(260)
-        } finally {
-            done()
-        }
-        // Still here a moment later means that saving failed, so the ring opens again.
-        delay(1_500)
-        filled = false
-    }
-    val touches = remember { MutableInteractionSource() }
-    Box(
-        Modifier.size(48.dp).squish(touches, .8f).clickable(touches, null, !filled, role = Role.Button) {
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            filled = true
-        }
-            .semantics { contentDescription = says },
-        Alignment.Center,
-    ) {
-        val shape = remember(says) { Pebble.of(says) }
-        Box(
-            Modifier.size(32.dp).border(2.2.dp, color, shape).background(if (filled) color else androidx.compose.ui.graphics.Color.Transparent, shape),
-            Alignment.Center,
-        ) {
-            if (filled) Icon(Glyph.Check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.surface)
-        }
     }
 }
 

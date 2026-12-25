@@ -1,7 +1,7 @@
 package app.chirl.chat
 
+import androidx.compose.ui.draw.clip
 import app.chirl.look.*
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -253,7 +253,7 @@ internal fun ScheduledList(state: AppState, go: (Screen) -> Unit, retry: () -> U
                     if (group.isEmpty()) continue
                     item(key = title) { app.chirl.look.SectionHead(title) }
                     items(group, key = { it.id }) { plan ->
-                        Group { PlannedRow(plan, state) { go(editPlanned(plan)) } }
+                        Column { PlannedRow(plan, state) { go(editPlanned(plan)) } }
                     }
                 }
             }
@@ -266,9 +266,9 @@ private fun PlannedRow(plan: Planned, state: AppState, open: () -> Unit) {
     val context = LocalContext.current
     val held = plan.hold != Hold.None
     Row(
-        Modifier.fillMaxWidth().clickableRow(open).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(Corners.Row).clickableRow(open).padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         val person = state.owner(plan.number)
         Face(person)

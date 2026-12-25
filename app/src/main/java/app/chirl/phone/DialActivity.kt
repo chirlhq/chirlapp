@@ -16,7 +16,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.chirl.look.ConnectTheme
-import app.chirl.look.Group
 import app.chirl.MenuRow
 
 /**
@@ -60,7 +59,7 @@ class DialActivity : ComponentActivity() {
                         )
                         val lines =
                             remember { if (video) videoLines(this@DialActivity) else accounts(this@DialActivity) }
-                        Group {
+                        Column {
                             lines.forEach { line ->
                                 MenuRow(Glyph.Sim, lineLabel(this@DialActivity, line), "") {
                                     placeVoiceCall(this@DialActivity, number, line, video)

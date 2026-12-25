@@ -53,11 +53,11 @@ internal fun UpdatesTop(state: AppState, go: (Screen) -> Unit) {
     Column(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(12.dp)) {
         live?.let { LiveCode(it, state, large = false) }
         if (state.journeys.isNotEmpty() || state.parcels.isNotEmpty())
-            Group {
+            Column {
                 state.journeys.take(3).forEach { TripRow(it, go) }
                 state.parcels.take(4).forEach { ParcelRow(it, go) }
             }
-        Group {
+        Column {
             MenuRow(Glyph.Calendar, "Coming up", "Everything your texts mention, by day") { go(Screen(Page.Upcoming)) }
             MenuRow(
                 Glyph.Key,
@@ -122,7 +122,7 @@ internal fun OffersTop(state: AppState, keep: () -> Unit) {
     val days = state.prefs?.offersFor ?: 0
     Column(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
         state.offers.take(4).forEach { offer -> Coupon(offer) { copyText(context, offer.code) } }
-        Group {
+        Column {
             MenuRow(
                 Glyph.Bin,
                 "Clear old offers",
@@ -236,13 +236,12 @@ internal fun MoveSheet(who: String?, now: Lane?, cancel: () -> Unit, block: (() 
             ),
             main = if (block != null) 1 else 0,
             height = 60.dp,
-            round = 28.dp,
         )
     }
 }
 
 @Composable
-private fun LanePicks(chosen: Lane?, choose: (Lane) -> Unit) = Group {
+private fun LanePicks(chosen: Lane?, choose: (Lane) -> Unit) = Column {
     Lane.entries.forEach { AnswerRow(it.title, it.holds, it == chosen) { choose(it) } }
 }
 
@@ -252,7 +251,7 @@ private val OFFER_DAYS = listOf(0 to "Never", 7 to "7 days", 30 to "30 days")
 @Composable
 internal fun KeepSheet(days: Int, cancel: () -> Unit, keep: (Int) -> Unit) =
     ChirlSheet("Clear old offers", cancel, "Older offers move to Trash once a day, and you can restore them from there.") {
-        Group { OFFER_DAYS.forEach { (value, label) -> AnswerRow(if (value == 0) label else "After $label", chosen = value == days) { keep(value) } } }
+        Column { OFFER_DAYS.forEach { (value, label) -> AnswerRow(if (value == 0) label else "After $label", chosen = value == days) { keep(value) } } }
     }
 
 /** What Messages does on its own: what it clears, where it opens and what it adds to a text. */
@@ -263,7 +262,7 @@ internal fun RulesScreen(state: AppState, change: ((Preferences) -> Preferences)
     var signing by remember { mutableStateOf(false) }
     PageBody(0.dp) {
         app.chirl.look.SectionHead("Clear old texts")
-        Group {
+        Column {
             SegmentRow("Codes", "Used or expired login codes", listOf(0 to "Never", 1 to "1 day", 7 to "7 days"), prefs.codesFor) { days ->
                 change { it.copy(codesFor = days) }
             }
@@ -274,7 +273,7 @@ internal fun RulesScreen(state: AppState, change: ((Preferences) -> Preferences)
         }
         Footnote("Cleared texts wait in Trash for 30 days. Texts from people and starred texts are never cleared.")
         app.chirl.look.SectionHead("Your inbox", Modifier.padding(top = 8.dp))
-        Group {
+        Column {
             MenuRow(Glyph.Message, "Open Messages on", prefs.firstLane) { opening = true }
             SwitchRow(Glyph.Swap, "Swipe a conversation", if (prefs.rowSwipes) "Right to call, left to archive" else "Off. A swipe moves between tabs", prefs.rowSwipes) { on ->
                 change { it.copy(rowSwipes = on) }
@@ -299,7 +298,7 @@ internal fun RulesScreen(state: AppState, change: ((Preferences) -> Preferences)
     if (signing) {
         var words by remember { mutableStateOf(prefs.signature) }
         ChirlSheet("Signature", { signing = false }, "Added under each text you send. It counts towards the length of the text.") {
-            OutlinedTextField(words, { words = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Signature") }, singleLine = true, shape = Corners.Field)
+            OutlinedTextField(words, { words = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Signature") }, singleLine = true, shape = Corners.button(56.dp))
             BigButton("Save", height = 60.dp) {
                 change { it.copy(signature = words.trim()) }
                 signing = false

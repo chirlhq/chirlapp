@@ -99,7 +99,7 @@ private val REPLIES = listOf("Can’t talk now. What’s up?", "I’ll call you 
 internal fun ReplySheet(who: Person?, name: String, number: String, close: () -> Unit, decline: (String?) -> Unit) {
     val context = LocalContext.current
     ChirlSheet("Decline and send", close) {
-        Group {
+        Column {
             REPLIES.forEach { reply ->
                 ChirlRow(AnnotatedString(reply), trail = { Icon(Glyph.Send, null, Modifier.size(24.dp)) }) { decline(reply) }
             }
@@ -209,7 +209,7 @@ internal fun CallEnded(call: Ended, unlocked: Boolean, close: () -> Unit) {
                                 colors = bareField(colors.onTertiaryContainer),
                             )
                         }
-                    Group {
+                    Column {
                         MenuRow(Glyph.Bell, "Remind me about $short", "Pick a time") {
                             touched = true
                             reminding = true

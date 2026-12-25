@@ -33,8 +33,8 @@ internal fun SettingsScreen(state: AppState, go: (Screen) -> Unit) {
     fun open(page: Page): () -> Unit = { go(Screen(page)) }
     val context = LocalContext.current
     PageBody {
-        BirdCard("Nothing leaves this phone", "Chirl has no Internet permission.")
-        Group {
+        StateHead("Nothing leaves this phone", "Chirl has no Internet permission.")
+        Column {
             MenuRow(Glyph.Palette, "Appearance", "Colours, theme, motion", click = open(Page.Appearance))
             MenuRow(Glyph.Phone, "Calls", "SIMs, speed dial, recordings", click = open(Page.Calling))
             MenuRow(Glyph.Message, "Messages", "Inbox rules, codes, old offers", click = open(Page.Rules))
@@ -51,20 +51,20 @@ internal fun SettingsScreen(state: AppState, go: (Screen) -> Unit) {
                 click = open(Page.Protection),
             )
         }
-        Group {
+        Column {
             MenuRow(Glyph.Bell, "Alerts", "Sound, pop-ups and lock screen", click = open(Page.Alerts))
             MenuRow(Glyph.Clock, "Reminders", "Follow-ups, birthdays and bills", click = open(Page.Reminders))
             MenuRow(Glyph.People, "Contacts", "Import, export and duplicates", click = open(Page.ContactTools))
             MenuRow(ImageVector.vectorResource(R.drawable.ic_bird), "Suggestions", "What Chirl can help with", click = open(Page.Suggestions))
         }
-        Group {
+        Column {
             MenuRow(Glyph.Save, "Privacy and backup", backupLine(context), click = open(Page.Privacy))
             MenuRow(Glyph.Tiles, "Widgets", "Quick dial, next reminder", click = open(Page.Widgets))
             MenuRow(Glyph.Bin, "Trash", "Kept for 30 days", click = open(Page.Trash))
             MenuRow(Glyph.Chats, "Messaging support", "SMS, RCS and WhatsApp", click = open(Page.Channels))
         }
         val off = Access.entries.filter { state.grants[it] != Grant.Ready && state.grants[it] != Grant.Unavailable }
-        Group {
+        Column {
             MenuRow(
                 Glyph.Check,
                 "Default apps and access",
@@ -109,7 +109,7 @@ internal fun AppearanceScreen(prefs: Preferences, change: ((Preferences) -> Pref
             change { it.copy(theme = theme) }
         }
         SectionHead("Comfort")
-        Group {
+        Column {
             SwitchRow(null, "Pure black", "In the dark theme, for OLED screens", prefs.black) { on -> change { it.copy(black = on) } }
             SwitchRow(null, "Reduce motion", "Screens change without bouncing", prefs.reducedMotion) { on -> change { it.copy(reducedMotion = on) } }
             SwitchRow(null, "Haptics", "A small tap when something lands", prefs.haptics) { on -> change { it.copy(haptics = on) } }
@@ -151,7 +151,7 @@ private fun Source(title: String, detail: String, icon: ImageVector, place: Int,
         selected = on,
         onClick = choose,
         modifier = modifier.fillMaxHeight(),
-        shape = Corners.beside(place, 2),
+        shape = Corners.beside(place, 2, 22.dp),
         color = if (on) colors.primary else colors.surfaceContainer,
         contentColor = if (on) colors.onPrimary else colors.onSurface,
     ) {
@@ -200,7 +200,7 @@ fun Setup(state: AppState, request: (Access) -> Unit, first: Boolean = false, fi
                 )
                 Spacer(Modifier.weight(1f))
             }
-            Group {
+            Column {
                 Access.entries.forEach { item ->
                     val grant = state.grants[item] ?: Grant.Unavailable
                     val ask = item.ask()

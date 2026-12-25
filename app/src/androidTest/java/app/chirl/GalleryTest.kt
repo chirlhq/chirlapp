@@ -209,12 +209,12 @@ class GalleryTest {
             "Widgets" to Screen(Page.Widgets),
             "Protection" to Screen(Page.Protection),
             "Calling" to Screen(Page.Calling),
+            "Notifications" to Screen(Page.Notifications),
             "NewMessage" to Screen(Page.NewMessage),
             "Details" to Screen(Page.Details, "priya"),
             "AddContact" to Screen(Page.AddContact),
             "Reminder" to Screen(Page.Reminder, "priya"),
             "Schedule" to Screen(Page.Schedule, "4155550177"),
-            "Notifications" to Screen(Page.Notifications),
         )
 
     private fun save(name: String) {
@@ -316,6 +316,7 @@ class GalleryTest {
         val second = call(mum.phone, Call.STATE_RINGING)
         val shows =
             linkedMapOf<String, @Composable () -> Unit>(
+                "Parts" to { app.chirl.look.LookSamples() },
                 "Incoming" to { VoiceScreen(ringing, 0, true, { _, _, _ -> story(listOf(missed, later), null, 0) }) {} },
                 "LongName" to { VoiceScreen(longName, 0, true, { _, _, _ -> story(listOf(missed, later), null, 0) }) {} },
                 "RingUnknown" to { VoiceScreen(unknown, 0, true, { _, _, _ -> Story(known = true) }) {} },

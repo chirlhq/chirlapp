@@ -1,12 +1,9 @@
 package app.chirl
 
 import app.chirl.look.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,7 +28,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -87,7 +83,7 @@ internal fun TabBar(
             Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp).fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Surface(Modifier.weight(1f).height(TALL), shape = CircleShape, color = colors.surfaceContainerHigh) {
+            Surface(Modifier.weight(1f).height(TALL), shape = Corners.button(TALL), color = colors.surfaceContainerHigh) {
                 Box(Modifier.padding(EDGE)) {
                     Slots(at, quiet, Modifier.selectableGroup()) {
                         tabs.forEachIndexed { i, tab ->
@@ -107,7 +103,7 @@ internal fun TabBar(
                             val left = at() * step
                             val start = if (layoutDirection == LayoutDirection.Ltr) left else size.width - left - long
                             pill.rewind()
-                            pill.addRoundRect(RoundRect(Rect(Offset(start, 0f), Size(long, size.height)), CornerRadius(size.height / 2)))
+                            pill.addRoundRect(RoundRect(Rect(Offset(start, 0f), Size(long, size.height)), CornerRadius(16.dp.toPx())))
                             clipPath(pill) {
                                 drawRect(colors.primary)
                                 this@drawWithContent.drawContent()
@@ -144,7 +140,7 @@ private fun Slots(place: () -> Float, quiet: Dp, modifier: Modifier, faces: @Com
 private fun Quiet(i: Int, tab: Page, on: Boolean, count: Int, narrow: Boolean, near: () -> Float, choose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(
-        Modifier.clip(CircleShape)
+        Modifier.clip(Corners.Row)
             .selectable(on, role = Role.Tab, onClick = choose)
             .clearAndSetSemantics {
                 text = AnnotatedString(tabName(tab))
@@ -221,17 +217,5 @@ internal fun MakeButton(page: Page, size: Dp, go: (Screen) -> Unit) {
             Page.Contacts -> Triple("Add contact", Glyph.Plus, Page.AddContact)
             else -> Triple("Keypad", Glyph.Dial, Page.Dial)
         }
-    val colors = MaterialTheme.colorScheme
-    val touches = remember { MutableInteractionSource() }
-    Surface(
-        { go(Screen(to)) },
-        Modifier.size(size).squish(touches, .92f).semantics { text = AnnotatedString(label) },
-        // A rounded square, so it reads as a button of its own and not as one more tab.
-        shape = RoundedCornerShape(if (size < 64.dp) 20.dp else 22.dp),
-        color = colors.tertiaryContainer,
-        contentColor = colors.onTertiaryContainer,
-        interactionSource = touches,
-    ) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(26.dp)) }
-    }
+    PlusButton(label, icon = icon, size = size) { go(Screen(to)) }
 }

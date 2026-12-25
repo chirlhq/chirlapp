@@ -20,15 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.foundation.border
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -332,7 +328,7 @@ internal fun VoiceScreen(
                 Row(Modifier.fillMaxWidth().hush(!settled), Arrangement.spacedBy(GAP)) {
                     if (open)
                         Tile("Hide", Glyph.Down, Modifier.weight(1f), says = "Hide keypad") { keys = false }
-                    Tile(if (live) "End call" else "Cancel call", Glyph.HangUp, Modifier.weight(2f), paint = coral()) { call.disconnect() }
+                    Tile(if (live) "End call" else "Cancel call", Glyph.HangUp, Modifier.weight(2f), paint = CallColors.End to CallColors.OnEnd) { call.disconnect() }
                 }
             }
         }
@@ -425,13 +421,9 @@ private fun Color.dimmed(by: Float) = Color(red * by, green * by, blue * by)
 
 internal val LocalCallTone = compositionLocalOf<CallTone?> { null }
 
-/** Decline and End call. Clear, but softer than the red used for errors. */
-private val Coral = Color(0xFFF59A8F)
-private val CoralDark = Color(0xFF4A1215)
 internal val CoralPale = Color(0xFFFFD9D2)
 internal val CoralInk = Color(0xFF6E211C)
 
-private fun coral() = Coral to CoralDark
 
 /** The parts of the screen that Android keeps for itself. */
 internal val callInsets: WindowInsets
@@ -660,7 +652,7 @@ private fun Incoming(call: Call, reply: () -> Unit) {
     val texts = call.details.can(Call.Details.CAPABILITY_RESPOND_VIA_TEXT)
     val tight = cramped()
     val decline: @Composable (Modifier) -> Unit = {
-        Tile("Decline", Glyph.HangUp, it, paint = coral()) { if (call.state == Call.STATE_RINGING) call.reject(false, null) }
+        Tile("Decline", Glyph.HangUp, it, paint = CallColors.End to CallColors.OnEnd) { if (call.state == Call.STATE_RINGING) call.reject(false, null) }
     }
     // Three words do not fit side by side in large text.
     if (tight) decline(Modifier.fillMaxWidth())

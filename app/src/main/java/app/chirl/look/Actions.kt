@@ -16,7 +16,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -44,7 +43,7 @@ fun FloatingAction(
     Surface(
         tap,
         modifier.squish(touches, .93f),
-        shape = RoundedCornerShape(if (tall) 22.dp else 20.dp),
+        shape = Corners.button(if (tall) 64.dp else 56.dp),
         color = color,
         interactionSource = touches,
     ) {
@@ -75,16 +74,19 @@ fun Capped(content: @Composable () -> Unit) {
     )
 }
 
-/** Calls the person in a list row. Plain, so a long list stays calm. */
+/** Calls the person in a list row. */
 @Composable
 fun RowCall(label: String, tap: () -> Unit) {
-    SpringIconButton(tap) {
-        Icon(
-            Glyph.Phone,
-            label,
-            Modifier.size(22.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
+    val touches = remember { MutableInteractionSource() }
+    Surface(
+        tap,
+        Modifier.size(48.dp).squish(touches, .85f),
+        shape = Corners.button(48.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        interactionSource = touches,
+    ) {
+        Box(contentAlignment = Alignment.Center) { Icon(Glyph.Phone, label, Modifier.size(22.dp)) }
     }
 }
 

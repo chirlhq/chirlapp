@@ -169,7 +169,7 @@ fun SpringButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    shape: Shape = ButtonDefaults.shape,
+    shape: Shape = Corners.button(ACTION),
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
@@ -190,7 +190,7 @@ fun SpringTonalButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    shape: Shape = ButtonDefaults.filledTonalShape,
+    shape: Shape = Corners.button(ACTION),
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
@@ -235,6 +235,7 @@ fun SpringFilledIconButton(
         onClick,
         modifier.squish(touches, .82f),
         enabled,
+        Corners.button(48.dp),
         interactionSource = touches,
         content = content,
     )
@@ -243,7 +244,7 @@ fun SpringFilledIconButton(
 /** The first page beside the list. The list is still there, so this page needs no Back button. */
 internal val LocalPaneRoot = compositionLocalOf { false }
 
-/** Back on every page: a filled circle, so it is easy to find with a thumb. */
+/** Back on every page: a filled square, so it is easy to find with a thumb. */
 @Composable
 fun BackButton(back: () -> Unit) {
     if (LocalPaneRoot.current) return
@@ -251,6 +252,7 @@ fun BackButton(back: () -> Unit) {
     FilledIconButton(
         back,
         Modifier.squish(touches, .8f).size(48.dp),
+        shape = Corners.button(48.dp),
         colors =
             IconButtonDefaults.filledIconButtonColors(
                 MaterialTheme.colorScheme.surfaceContainer,

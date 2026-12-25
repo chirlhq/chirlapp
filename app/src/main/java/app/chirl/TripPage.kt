@@ -88,7 +88,7 @@ internal fun TripScreen(pnr: String, state: AppState, model: ConnectModel, go: (
     PageBody {
         Ticket(trip)
         Row(
-            Modifier.fillMaxWidth().framed().padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
             Arrangement.spacedBy(12.dp),
             Alignment.CenterVertically,
         ) {

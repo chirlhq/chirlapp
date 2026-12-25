@@ -375,7 +375,7 @@ internal fun RecordingScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Group {
+        Column {
             val call = remember(recording, state.events) { recording.call(state.events) }
             MenuRow(
                 Glyph.Person,

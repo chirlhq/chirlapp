@@ -4,7 +4,6 @@ import app.chirl.look.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -56,7 +55,7 @@ private fun Ideas(state: AppState, ask: (String) -> Unit) {
     val ideas = remember(state.conversations, state.events) { ideas(state) }
     Column {
         SectionHead("Try asking")
-        Group { ideas.forEach { (icon, words) -> MenuRow(icon, words, "") { ask(words) } } }
+        Column { ideas.forEach { (icon, words) -> MenuRow(icon, words, "") { ask(words) } } }
     }
 }
 
@@ -137,7 +136,7 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
                 item { SectionHead("People") }
                 items(result.people.size, key = { "p-" + result.people[it].id }) { i ->
                     val person = result.people[i]
-                    ListRow(i, result.people.size) {
+                    Box {
                         ChirlRow(
                             AnnotatedString(person.name),
                             detail = AnnotatedString(app.chirl.phone.displayNumber(person.preferred(state.prefs))),
@@ -151,12 +150,12 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
             }
             if (result.payments.isNotEmpty()) {
                 item { SectionHead("Payments") }
-                items(result.payments.size, key = { "m-" + result.payments[it].id }) { ListRow(it, result.payments.size) { PaymentRow(result.payments[it], go) } }
+                items(result.payments.size, key = { "m-" + result.payments[it].id }) { Box { PaymentRow(result.payments[it], go) } }
             }
             if (result.reminders.isNotEmpty()) {
                 item { SectionHead("Reminders") }
                 items(result.reminders, key = { "r-" + it.id }) { reminder ->
-                    Group {
+                    Column {
                         MenuRow(Glyph.Bell, reminder.text, dueLabel(context, reminder)) {
                             go(editReminder(reminder))
                         }
@@ -166,7 +165,7 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
             if (result.notes.isNotEmpty()) {
                 item { SectionHead("Private notes") }
                 items(result.notes, key = { "n-" + it.id }) { note ->
-                    Group {
+                    Column {
                         MenuRow(
                             Glyph.Note,
                             note.text.take(120),
@@ -179,7 +178,7 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
             }
             if (result.events.isNotEmpty()) {
                 if (heard == null || result.people.isNotEmpty() || result.payments.isNotEmpty()) item { SectionHead("Calls and messages") }
-                items(result.events.size, key = { "e-" + result.events[it].id }) { ListRow(it, result.events.size) { SearchEvent(result.events[it], state, go) } }
+                items(result.events.size, key = { "e-" + result.events[it].id }) { Box { SearchEvent(result.events[it], state, go) } }
             }
             // After a question, a few more it understands.
             if (heard != null || result.empty) item(key = "ideas") { Ideas(state) { query = it } }

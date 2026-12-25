@@ -95,7 +95,7 @@ internal fun MoveIn(state: AppState, retry: () -> Unit, finish: () -> Unit) {
             }
         }
         if (switching)
-            Surface(Modifier.fillMaxWidth(), shape = Speaks, color = colors.surfaceContainer) {
+            Surface(Modifier.fillMaxWidth(), shape = Corners.SmallCard, color = colors.surfaceContainer) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Check SMS Organizer first", style = MaterialTheme.typography.titleMedium)
                     Text(

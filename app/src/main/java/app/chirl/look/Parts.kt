@@ -1,5 +1,6 @@
 package app.chirl.look
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateDpAsState
@@ -60,17 +61,22 @@ internal object Corners {
     val Ask = tail(30.dp, 8.dp)
     val Note = RoundedCornerShape(22.dp)
     val Tile = RoundedCornerShape(18.dp)
-    val Button = RoundedCornerShape(26.dp)
-    val Floating = RoundedCornerShape(20.dp)
-    val Field = RoundedCornerShape(20.dp)
+    val Dialog = RoundedCornerShape(28.dp)
+    /** A row that is pressed or selected. At rest it has no outline. */
+    val Row = RoundedCornerShape(16.dp)
     val Sheet = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)
     val Who = RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp)
 
     private fun tail(round: Dp, tail: Dp) =
         RoundedCornerShape(topStart = round, topEnd = round, bottomEnd = round, bottomStart = tail)
 
+    /** How round a button is, by its height, so that all of them look like one family. */
+    fun round(height: Dp): Dp = if (height <= 48.dp) 16.dp else if (height <= 56.dp) 18.dp else 22.dp
+
+    fun button(height: Dp): Shape = RoundedCornerShape(round(height))
+
     /** Part [i] of [count] things side by side: round outside and tight where they meet. */
-    fun beside(i: Int, count: Int, round: Dp = 26.dp, meet: Dp = 8.dp): Shape {
+    fun beside(i: Int, count: Int, round: Dp, meet: Dp = 8.dp): Shape {
         val start = if (i == 0) round else meet
         val end = if (i == count - 1) round else meet
         return RoundedCornerShape(topStart = start, topEnd = end, bottomEnd = end, bottomStart = start)
@@ -100,7 +106,7 @@ internal fun <T> FiniteAnimationSpec<T>.orCut(): FiniteAnimationSpec<T> =
 @Composable
 internal fun SectionHead(text: String, modifier: Modifier = Modifier, action: String? = null, tap: () -> Unit = {}) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 6.dp),
+        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -121,12 +127,15 @@ internal fun SectionHead(text: String, modifier: Modifier = Modifier, action: St
 internal fun Footnote(text: String, modifier: Modifier = Modifier) =
     Text(
         text,
-        modifier.padding(start = 6.dp, end = 6.dp, top = 12.dp),
+        modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-/** One row, whatever it is about: something at the start, two lines, and something at the end. */
+/**
+ * One row, whatever it is about: something at the start, two lines, and something at the end. It
+ * sits on the ground without a box. Only a [color], as for a selected row, gives it one.
+ */
 @Composable
 internal fun ChirlRow(
     title: AnnotatedString,
@@ -150,7 +159,7 @@ internal fun ChirlRow(
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth()
-            .framed()
+            .clip(Corners.Row)
             .then(if (color == Color.Unspecified) Modifier else Modifier.background(color))
             .then(
                 when {
@@ -160,8 +169,8 @@ internal fun ChirlRow(
                 }
             )
             .then(modifier)
-            .heightIn(min = 74.dp)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .heightIn(min = 72.dp)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -217,12 +226,12 @@ internal fun Sum(text: String, came: Boolean = false) =
         color = if (came) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
     )
 
-/** Chirl says something: a card with a tail. */
+/** Chirl says something: a grey card with a tail. Red only for a warning. */
 @Composable
 internal fun SpeakCard(
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.primaryContainer,
-    ink: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    color: Color = MaterialTheme.colorScheme.surfaceContainer,
+    ink: Color = MaterialTheme.colorScheme.onSurface,
     shape: Shape = Corners.Card,
     padding: PaddingValues = PaddingValues(18.dp),
     gap: Dp = 14.dp,
@@ -233,16 +242,18 @@ internal fun SpeakCard(
     }
 }
 
-/** The bird beside one plain statement, at the top of Settings and Backup. */
+/** The bird beside one plain statement, on the ground at the top of a page. */
 @Composable
-internal fun BirdCard(title: String, detail: String, pose: Pose = Pose.Idle) {
-    SpeakCard(padding = PaddingValues(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Bird(Modifier.size(60.dp), pose)
-            Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLarge.copy(lineHeight = 27.sp))
-                Text(detail, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Normal))
-            }
+internal fun StateHead(title: String, detail: String, pose: Pose = Pose.Idle) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 4.dp, vertical = 8.dp),
+        Arrangement.spacedBy(14.dp),
+        Alignment.CenterVertically,
+    ) {
+        Bird(Modifier.size(44.dp), pose)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -263,21 +274,20 @@ internal fun Original(sender: String, day: String, body: String, open: (() -> Un
     }
 }
 
-/** One choice out of a few. The chosen one fills and squares off. */
+/** One choice out of a few. The chosen one fills. */
 @Composable
 internal fun <T> Segments(
     options: List<Pair<T, String>>,
     chosen: T,
     modifier: Modifier = Modifier,
     height: Dp = 48.dp,
-    quiet: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    quiet: Color = MaterialTheme.colorScheme.surfaceContainer,
     choose: (T) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val body: @Composable (Pair<T, String>, Modifier) -> Unit = { (value, label), place ->
         val on = value == chosen
-        val corner by animateDpAsState(if (on) 16.dp else height / 2, Springs.chip<Dp>().orCut(), label = "segment")
         Surface(
             selected = on,
             onClick = {
@@ -285,7 +295,7 @@ internal fun <T> Segments(
                 choose(value)
             },
             modifier = place.heightIn(min = height).semantics { contentDescription = label },
-            shape = RoundedCornerShape(corner),
+            shape = Corners.button(height),
             color = if (on) colors.primary else quiet,
             contentColor = if (on) colors.onPrimary else colors.onSurface,
         ) {
@@ -308,7 +318,7 @@ internal fun <T> Segments(
 @Composable
 internal fun <T> SegmentRow(title: String, detail: String, options: List<Pair<T, String>>, chosen: T, choose: (T) -> Unit) {
     Column(
-        Modifier.fillMaxWidth().framed().padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp),
         Arrangement.spacedBy(11.dp),
     ) {
         Column {
@@ -324,14 +334,15 @@ internal fun <T> SegmentRow(title: String, detail: String, options: List<Pair<T,
 internal fun Toggle(on: Boolean, enabled: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     val track by animateColorAsState(if (on) colors.primary else colors.surfaceContainerHighest, Springs.chip<Color>().orCut(), label = "track")
-    val place by animateDpAsState(if (on) 20.dp else 0.dp, Springs.chip<Dp>().orCut(), label = "knob")
+    val knob by animateDpAsState(if (on) 24.dp else 16.dp, Springs.chip<Dp>().orCut(), label = "knob")
+    val place by animateDpAsState(if (on) 24.dp else 8.dp, Springs.chip<Dp>().orCut(), label = "place")
     Box(
         Modifier.size(52.dp, 32.dp)
             .background(if (enabled) track else track.copy(alpha = .5f), CircleShape)
-            .border(1.dp, if (on) Color.Transparent else colors.outline, CircleShape)
-            .padding(4.dp)
+            .border(2.dp, if (on) Color.Transparent else colors.outline, CircleShape),
+        Alignment.CenterStart,
     ) {
-        Box(Modifier.offset(x = place).size(24.dp).background(if (on) colors.onPrimary else colors.outline, CircleShape))
+        Box(Modifier.offset(x = place).size(knob).background(if (on) colors.onPrimary else colors.outline, CircleShape))
     }
 }
 
@@ -376,7 +387,7 @@ internal fun Said(mine: Boolean, modifier: Modifier = Modifier, content: @Compos
     )
 }
 
-/** Copies, squares off and says so. No other message appears. */
+/** Copies and says so. No other message appears. */
 @Composable
 internal fun CopyButton(
     modifier: Modifier = Modifier,
@@ -391,7 +402,6 @@ internal fun CopyButton(
             done = 0
         }
     }
-    val corner by animateDpAsState(if (done > 0) 14.dp else 26.dp, Springs.chip<Dp>().orCut(), label = "copied")
     val touches = remember { MutableInteractionSource() }
     Surface(
         {
@@ -399,7 +409,7 @@ internal fun CopyButton(
             done++
         },
         modifier.squish(touches, .95f),
-        shape = RoundedCornerShape(corner),
+        shape = Corners.button(height),
         color = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
         interactionSource = touches,
@@ -415,9 +425,9 @@ internal fun CopyButton(
     }
 }
 
-/** A round copy button at the end of a row, which answers with a tick. */
+/** A small copy button at the end of a row, which answers with a tick. */
 @Composable
-internal fun CopyDot(says: String, color: Color = MaterialTheme.colorScheme.surfaceContainerHigh, copy: () -> Unit) {
+internal fun CopyDot(says: String, color: Color = MaterialTheme.colorScheme.surfaceContainer, copy: () -> Unit) {
     var done by remember { mutableIntStateOf(0) }
     LaunchedEffect(done) {
         if (done > 0) {
@@ -432,7 +442,7 @@ internal fun CopyDot(says: String, color: Color = MaterialTheme.colorScheme.surf
             done++
         },
         Modifier.size(48.dp).squish(touches, .85f),
-        shape = CircleShape,
+        shape = Corners.button(48.dp),
         color = color,
         interactionSource = touches,
     ) {
@@ -451,7 +461,7 @@ internal fun BigButton(
     color: Color = MaterialTheme.colorScheme.primary,
     ink: Color = MaterialTheme.colorScheme.onPrimary,
     icon: ImageVector? = null,
-    height: Dp = 68.dp,
+    height: Dp = 60.dp,
     tap: () -> Unit,
 ) {
     val touches = remember { MutableInteractionSource() }
@@ -459,7 +469,7 @@ internal fun BigButton(
         tap,
         modifier.fillMaxWidth().squish(touches, .97f),
         enabled,
-        RoundedCornerShape(28.dp),
+        Corners.button(height),
         if (enabled) color else color.copy(alpha = .38f),
         ink,
         interactionSource = touches,
@@ -470,7 +480,7 @@ internal fun BigButton(
             Alignment.CenterVertically,
         ) {
             icon?.let { Icon(it, null, Modifier.size(20.dp)) }
-            Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = if (height >= 68.dp) 18.sp else 15.sp))
+            Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = if (height >= 60.dp) 17.sp else 15.sp))
         }
     }
 }
@@ -493,22 +503,29 @@ internal fun ChirlSheet(
         dragHandle = null,
     ) {
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 28.dp),
+            Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             Arrangement.spacedBy(14.dp),
         ) {
-            Row(Modifier.padding(start = 6.dp), Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, lineHeight = 34.sp))
+            // Large enough to tap, for someone who cannot drag the sheet down.
+            Box(
+                Modifier.align(Alignment.CenterHorizontally)
+                    .size(72.dp, 28.dp)
+                    .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = close)
+                    .semantics { contentDescription = "Close" },
+                Alignment.Center,
+            ) {
+                Box(Modifier.size(36.dp, 5.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape))
+            }
+            Column {
+                    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
                     help?.let {
                         Text(
                             it,
-                            Modifier.padding(top = 6.dp),
+                            Modifier.padding(top = 4.dp),
                             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-                CloseDot(close)
             }
             content()
         }
@@ -521,7 +538,7 @@ internal fun CloseDot(close: () -> Unit, icon: ImageVector = Glyph.Close, says: 
     Surface(
         close,
         Modifier.size(48.dp).squish(touches, .8f),
-        shape = CircleShape,
+        shape = Corners.button(48.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         interactionSource = touches,
     ) {
@@ -536,8 +553,9 @@ internal fun AnswerRow(title: String, detail: String = "", chosen: Boolean, choo
     Surface(
         selected = chosen,
         onClick = choose,
-        modifier = Modifier.fillMaxWidth().framed(),
-        color = if (chosen) colors.primary else Color.Transparent,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        shape = Corners.Row,
+        color = if (chosen) colors.primary else colors.surfaceContainer,
         contentColor = if (chosen) colors.onPrimary else colors.onSurface,
     ) {
         Row(
@@ -569,7 +587,7 @@ internal fun ChirlDialog(
     val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = cancel,
-        shape = Corners.Card,
+        shape = Corners.Dialog,
         containerColor = colors.background,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = text,
@@ -577,6 +595,7 @@ internal fun ChirlDialog(
             Button(
                 act,
                 Modifier.heightIn(min = 48.dp),
+                shape = Corners.button(48.dp),
                 colors = if (danger) ButtonDefaults.buttonColors(colors.error, colors.onError) else ButtonDefaults.buttonColors(),
             ) {
                 Text(yes)
@@ -592,7 +611,7 @@ internal fun NoticeBar(text: String, action: String?, act: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 22.dp, bottomStart = 6.dp),
+        shape = Corners.button(60.dp),
         color = colors.inverseSurface,
         contentColor = colors.inverseOnSurface,
         shadowElevation = 3.dp,

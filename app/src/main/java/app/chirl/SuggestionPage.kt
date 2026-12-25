@@ -12,7 +12,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -20,7 +19,6 @@ import app.chirl.phone.placeVoiceCall
 import app.chirl.reminders.Reminder
 import app.chirl.reminders.ReminderKind
 import app.chirl.reminders.RemindersRepository
-import app.chirl.reminders.clock
 import app.chirl.reminders.pendingReminders
 import app.chirl.sms.canReply
 import app.chirl.smart.bills
@@ -301,7 +299,7 @@ internal fun SuggestionScreen(
             }
         }
         SectionHead("How can I help?")
-        Group {
+        Column {
             if (recent != null) {
                 val name = state.directory.person(recent.personId)?.name ?: recent.number
                 MenuRow(
@@ -342,7 +340,7 @@ internal fun SuggestionScreen(
         ) {
             Text(if (prefs.suggestions) "Hide suggestions on Activity" else "Show suggestions on Activity")
         }
-        Group {
+        Column {
             SwitchRow(
                 Glyph.Note,
                 "Summaries",

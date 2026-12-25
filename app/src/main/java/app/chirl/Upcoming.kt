@@ -127,7 +127,7 @@ internal fun ComingPanel(coming: List<Coming>, go: (Screen) -> Unit) {
     Column {
         SectionHead("Coming up", action = "See all") { go(Screen(Page.Upcoming)) }
         val next = coming.first()
-        Group { MenuRow(next.icon, next.title, next.line(), warm = next.asked) { go(next.target) } }
+        Column { MenuRow(next.icon, next.title, next.line(), warm = next.asked) { go(next.target) } }
     }
 }
 
@@ -159,7 +159,7 @@ internal fun UpcomingScreen(state: AppState, go: (Screen) -> Unit) {
             item(key = day.toString()) {
                 Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(12.dp)) {
                     DayMark(day)
-                    Group(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f)) {
                         list.forEach { MenuRow(it.icon, it.title, it.inDay(), warm = it.asked, trail = {}) { go(it.target) } }
                     }
                 }

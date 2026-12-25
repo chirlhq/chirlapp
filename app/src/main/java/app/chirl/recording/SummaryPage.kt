@@ -209,7 +209,7 @@ private fun Ready(
             }
         else if (plans.isNotEmpty()) {
             app.chirl.look.SectionHead("Plans")
-            Group {
+            Column {
                 plans.forEach { plan ->
                     MenuRow(
                         Glyph.AddBell,
@@ -223,7 +223,7 @@ private fun Ready(
         }
         if (!heard && gist.questions.isNotEmpty()) {
             app.chirl.look.SectionHead("Waiting for your answer")
-            Group {
+            Column {
                 gist.questions.forEach {
                     MenuRow(Glyph.Message, it, "Reply") { go(Screen(Page.Chat, number)) }
                 }

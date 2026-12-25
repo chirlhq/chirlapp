@@ -4,7 +4,6 @@ import app.chirl.look.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
-import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,7 +25,6 @@ import app.chirl.art.Art
 import app.chirl.art.EmptyState
 import app.chirl.art.Illustration
 import app.chirl.data.ArchiveException
-import app.chirl.data.Merged
 import app.chirl.data.Every
 
 private const val SHORTEST = 10
@@ -145,21 +143,21 @@ internal fun BackupScreen(model: ConnectModel, go: (Screen) -> Unit) {
     }
     PageBody {
         when {
-            busy -> BirdCard("Locking and checking", "Chirl opens the file again to make sure it works.", Pose.Attentive)
+            busy -> StateHead("Locking and checking", "Chirl opens the file again to make sure it works.", Pose.Attentive)
             plan.broken && plan.texts && !texts && plan.count > 0 ->
-                BirdCard("Chirl can’t read your texts", "Turn on SMS in Default apps, or switch off Texts and photos here.", Pose.Quiet)
-            plan.broken -> BirdCard("The last backup didn’t work", "Choose another place, or back up now to try again.", Pose.Quiet)
+                StateHead("Chirl can’t read your texts", "Turn on SMS in Default apps, or switch off Texts and photos here.", Pose.Quiet)
+            plan.broken -> StateHead("The last backup didn’t work", "Choose another place, or back up now to try again.", Pose.Quiet)
             plan.last > 0 ->
-                BirdCard(
+                StateHead(
                     "Saved and checked",
                     lastDay(dayOf(plan.last)).let { if (it[0].isDigit()) it else fullDay(dayOf(plan.last)) } +
                         if (plan.count > 0) ", " + java.text.NumberFormat.getIntegerInstance().format(plan.count) + " texts" else "",
                     Pose.Done,
                 )
-            else -> BirdCard("No backup yet", "If this phone is lost, what only Chirl knows is lost with it.")
+            else -> StateHead("No backup yet", "If this phone is lost, what only Chirl knows is lost with it.")
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Group {
+        Column {
             SwitchRow(
                 Glyph.Message,
                 "Texts and photos",
@@ -173,7 +171,7 @@ internal fun BackupScreen(model: ConnectModel, go: (Screen) -> Unit) {
         }
         Column {
             SectionHead("Do it for me")
-            Group {
+            Column {
                 SegmentRow("Back up", "While charging and not in use", Every.entries.map { it to it.title }, plan.every) { every ->
                     model.changeBackup { it.copy(every = every) }
                     // A schedule without a place or a passphrase would never run.
@@ -194,7 +192,6 @@ internal fun BackupScreen(model: ConnectModel, go: (Screen) -> Unit) {
             ),
             main = 1,
             height = 60.dp,
-            round = 28.dp,
         )
     }
     if (locking)
@@ -276,7 +273,7 @@ internal fun RestoreScreen(model: ConnectModel, back: () -> Unit) {
             true,
             model::restoreBackup,
         ) {
-            Group {
+            Column {
                 counts.forEach { (count, word) ->
                     MenuRow(
                         when (word) {

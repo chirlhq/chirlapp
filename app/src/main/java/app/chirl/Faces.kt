@@ -120,7 +120,7 @@ private fun facePhoto(photo: String?, large: Boolean): Bitmap? {
 @Composable
 internal fun Face(
     person: Person?,
-    size: Dp = 48.dp,
+    size: Dp = 52.dp,
     group: Boolean = false,
     shape: Shape? = null,
     modifier: Modifier = Modifier,

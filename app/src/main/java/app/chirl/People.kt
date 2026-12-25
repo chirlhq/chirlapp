@@ -4,18 +4,15 @@ import app.chirl.look.*
 import androidx.compose.ui.semantics.contentDescription
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.core.net.toUri
 import android.provider.ContactsContract
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
@@ -23,10 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -36,9 +30,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.chirl.art.Art
@@ -46,9 +38,6 @@ import app.chirl.art.EmptyState
 import app.chirl.model.byLetter
 import app.chirl.phone.LinePicker
 import app.chirl.phone.placeVoiceCall
-import app.chirl.reminders.birthdayReminder
-import app.chirl.reminders.editReminder
-import app.chirl.reminders.pendingReminders
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -196,7 +185,7 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
                     }
                 }
                 itemsIndexed(group, { _, it -> it.id }, { _, _ -> "person" }) { i, person ->
-                    ListRow(i, group.size, moving()) { Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(moving()) { Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
                             // A number is what was searched for, so then it stays in view.
                             val last = latest[person.id].takeIf { query.none(Char::isDigit) }
@@ -322,7 +311,7 @@ fun ActivityFeed(
                             item(key = "coming") { ComingPanel(coming, go) }
                         item(key = "day-$date", contentType = "day") { SectionHead(day(date)) }
                         itemsIndexed(list, { _, it -> it.id }, { _, _ -> "event" }) { i, event ->
-                            ListRow(i, list.size, moving()) { EventRow(event, state, go) }
+                            Box(moving()) { EventRow(event, state, go) }
                         }
                         if (state.feed.size == 1 && date == LocalDate.now() && coming.isNotEmpty())
                             item(key = "coming") { ComingPanel(coming, go) }

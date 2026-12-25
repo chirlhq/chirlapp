@@ -2,7 +2,6 @@ package app.chirl.look
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -40,13 +39,13 @@ internal fun Joined(
     quiet: Color = MaterialTheme.colorScheme.surfaceContainer,
     main: Int = 0,
     height: Dp = 52.dp,
-    round: Dp = 26.dp,
     ink: Color = MaterialTheme.colorScheme.onSurface,
     strong: Color = MaterialTheme.colorScheme.primary,
     onStrong: Color = MaterialTheme.colorScheme.onPrimary,
     tall: Boolean = false,
 ) {
     val tight = cramped()
+    val tallest = if (tall) 84.dp else height
     @Composable
     fun Piece(i: Int, part: Part, modifier: Modifier) {
         val touches = remember { MutableInteractionSource() }
@@ -57,7 +56,7 @@ internal fun Joined(
                 .alpha(if (part.enabled) 1f else .45f)
                 .semantics { part.says?.let { contentDescription = it } },
             part.enabled,
-            if (tight) RoundedCornerShape(round) else Corners.beside(i, parts.size, round),
+            if (tight) Corners.button(tallest) else Corners.beside(i, parts.size, Corners.round(tallest)),
             if (i == main) strong else quiet,
             if (i == main) onStrong else ink,
             interactionSource = touches,
@@ -103,3 +102,16 @@ internal fun Joined(
             }
         }
 }
+
+/**
+ * What can be done about the row above: the same width and height for each, and an icon on each.
+ * The first one is the likely one, so it is light green.
+ */
+@Composable
+internal fun RowActions(parts: List<Part>) =
+    Joined(
+        parts,
+        height = 48.dp,
+        strong = MaterialTheme.colorScheme.secondaryContainer,
+        onStrong = MaterialTheme.colorScheme.onSecondaryContainer,
+    )

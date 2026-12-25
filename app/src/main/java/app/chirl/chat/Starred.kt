@@ -84,7 +84,7 @@ private fun StarredCard(message: Interaction, state: AppState, open: () -> Unit,
     val group = message.members.isNotEmpty()
     val person = state.directory.person(message.personId)
     val name = if (group) state.names(message.members) else person?.name ?: message.number
-    Surface(shape = Speaks, color = colors.surfaceContainer) {
+    Surface(shape = Corners.SmallCard, color = colors.surfaceContainer) {
         Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open conversation", onClick = open)) {
             Row(
                 Modifier.padding(start = 14.dp, top = 8.dp, end = 4.dp),

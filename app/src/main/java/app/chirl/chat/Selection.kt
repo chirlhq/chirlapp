@@ -7,11 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.widget.Toast
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -19,7 +15,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -113,7 +107,7 @@ internal fun SelectionTop(count: Int, total: Int, close: () -> Unit, all: (Boole
             style = MaterialTheme.typography.titleLarge,
         )
         Row(
-            Modifier.clip(CircleShape)
+            Modifier.clip(Corners.Row)
                 .toggleable(every, enabled = total > 0, role = Role.Checkbox, onValueChange = all)
                 .heightIn(min = 48.dp)
                 .padding(horizontal = 12.dp),
@@ -121,7 +115,7 @@ internal fun SelectionTop(count: Int, total: Int, close: () -> Unit, all: (Boole
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Select all", style = MaterialTheme.typography.labelLarge)
-            CheckCircle(every)
+            CheckBox(every)
         }
     }
 }
@@ -169,35 +163,6 @@ internal fun RowScope.SelectionAction(
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
-        }
-    }
-}
-
-/** An empty ring that fills when chosen. The row around it carries the meaning for TalkBack. */
-@Composable
-internal fun CheckCircle(chosen: Boolean, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val fill by
-        animateFloatAsState(
-            if (chosen) 1f else 0f,
-            if (LocalReducedMotion.current) snap() else spring(.5f, 700f),
-            label = "chosen",
-        )
-    Box(
-        modifier.size(24.dp).border(2.dp, colors.outline, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier.fillMaxSize()
-                .graphicsLayer {
-                    scaleX = fill
-                    scaleY = fill
-                    alpha = fill.coerceIn(0f, 1f)
-                }
-                .background(colors.primary, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Glyph.Check, null, Modifier.size(16.dp), tint = colors.onPrimary)
         }
     }
 }
@@ -271,7 +236,7 @@ internal fun Selectable(
             }
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (selecting) CheckCircle(chosen, Modifier.padding(horizontal = 8.dp))
+            if (selecting) CheckBox(chosen, Modifier.padding(horizontal = 8.dp))
             Box(Modifier.weight(1f)) { content() }
         }
         // Takes the taps. It has no semantics, so a screen reader still finds the text below.

@@ -26,7 +26,7 @@ internal fun WidgetsScreen(state: AppState, go: (Screen) -> Unit) {
         WidgetCard("Quick dial", "Your first three favourites, one tap to call.", { add(true) }) {
             val stars = state.contacts.filter { it.favorite(state.prefs) }.take(3)
             if (stars.isEmpty())
-                Group {
+                Column {
                     MenuRow(Glyph.Star, "Star a contact first", "Open someone and tap the star") { go(Screen(Page.Contacts)) }
                 }
             else
@@ -34,7 +34,7 @@ internal fun WidgetsScreen(state: AppState, go: (Screen) -> Unit) {
                     Row(Modifier.padding(16.dp).silent(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                         stars.forEach { Box(Modifier.weight(1f), Alignment.Center) { Face(it, 68.dp) } }
                         repeat(3 - stars.size) { Spacer(Modifier.weight(1f)) }
-                        Surface(Modifier.weight(1f).height(68.dp), Corners.Button, colors.primary, colors.onPrimary) {
+                        Surface(Modifier.weight(1f).height(68.dp), Corners.button(68.dp), colors.primary, colors.onPrimary) {
                             Box(contentAlignment = Alignment.Center) { Icon(Glyph.Dial, null) }
                         }
                     }
@@ -53,7 +53,7 @@ internal fun WidgetsScreen(state: AppState, go: (Screen) -> Unit) {
                         Text(next?.text ?: "No reminders", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
                         if (next != null) Text(dueLabel(context, next), style = MaterialTheme.typography.bodyMedium)
                     }
-                    Surface(Modifier.size(56.dp), Corners.Field, colors.onTertiaryContainer, colors.tertiaryContainer) {
+                    Surface(Modifier.size(56.dp), Corners.button(56.dp), colors.onTertiaryContainer, colors.tertiaryContainer) {
                         Box(contentAlignment = Alignment.Center) { Icon(if (next == null) Glyph.Plus else Glyph.Check, null) }
                     }
                 }

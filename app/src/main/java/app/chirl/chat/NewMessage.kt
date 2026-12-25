@@ -91,7 +91,7 @@ internal fun ColumnScope.NewMessage(
         items(found, key = { it.first.id + "/" + it.second }) { (person, number) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { PersonLine(person, number) { pick(number) } }
-                if (group) CheckCircle(number in chosen, Modifier.padding(end = 8.dp))
+                if (group) CheckBox(number in chosen, Modifier.padding(end = 8.dp))
             }
         }
         if (found.isEmpty() && !typed)

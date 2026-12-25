@@ -101,6 +101,6 @@ internal fun SwipeRow(right: Swipe?, left: Swipe?, content: @Composable () -> Un
                 if (on && !cramped()) Text(swipe.label, color = ink, style = MaterialTheme.typography.labelLarge)
             }
         }
-        Box(Modifier.fillMaxWidth().graphicsLayer { translationX = shift.value }.background(colors.surfaceContainer)) { content() }
+        Box(Modifier.fillMaxWidth().graphicsLayer { translationX = shift.value }.background(colors.background)) { content() }
     }
 }

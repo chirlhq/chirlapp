@@ -62,7 +62,7 @@ internal fun LineChoices(
 ) {
     val context = LocalContext.current
     val lines = remember { accounts(context).map { it.key to lineLabel(context, it) } }
-    Group {
+    Column {
         (listOf(first) + lines + (ASK to "Ask each time")).forEach { (key, label) ->
             ChoiceRow(label, current == key) { choose(key) }
         }
@@ -90,7 +90,7 @@ fun CallSettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Group {
+        Column {
             MenuRow(
                 Glyph.Dial,
                 "Speed dial",
@@ -139,7 +139,7 @@ fun SpeedDialScreen(state: AppState, change: ((Preferences) -> Preferences) -> U
             "Hold a key on the keypad to call the person behind it.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Group {
+        Column {
             ('2'..'9').map(Char::toString).forEach { digit ->
                 val number = prefs.speedDial[digit]
                 val person =
@@ -207,7 +207,7 @@ fun ProtectionScreen(
     var adding by remember { mutableStateOf(false) }
     PageColumn {
         if (!ready)
-            Group {
+            Column {
                 MenuRow(
                     Glyph.Phone,
                     "Make Chirl your phone app",
@@ -216,7 +216,7 @@ fun ProtectionScreen(
                     go(Screen(Page.Setup))
                 }
             }
-        Group {
+        Column {
             SwitchRow(
                 Glyph.Shield,
                 "Filter suspected spam",
@@ -252,7 +252,7 @@ fun ProtectionScreen(
         )
         if (suspects.isNotEmpty()) {
             app.chirl.look.SectionHead("Review")
-            Group {
+            Column {
                 suspects.take(10).forEach { (address, count) ->
                     Column(Modifier.padding(bottom = 8.dp)) {
                         MenuRow(
@@ -279,7 +279,7 @@ fun ProtectionScreen(
         }
         if (silenced.isNotEmpty()) {
             app.chirl.look.SectionHead("Recently silenced")
-            Group {
+            Column {
                 silenced.take(10).forEach { call ->
                     MenuRow(
                         Glyph.BellOff,
@@ -299,7 +299,7 @@ fun ProtectionScreen(
                 "Blocked numbers can’t call or text you.",
             )
         else
-            Group {
+            Column {
                 blocked.forEach { number ->
                     val person =
                         state.contacts.find { p -> p.numbers.any { matchNumber(it, number) } }

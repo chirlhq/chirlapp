@@ -57,7 +57,7 @@ internal fun NotificationsScreen(
     val updates = texts.isNotEmpty() || bills.isNotEmpty() || due.isNotEmpty() || held.isNotEmpty()
     PageColumn {
         if (state.grants[Access.Notifications] != Grant.Ready)
-            Group {
+            Column {
                 MenuRow(
                     Glyph.BellOff,
                     "Alerts are off",
@@ -73,7 +73,7 @@ internal fun NotificationsScreen(
         else if (missed.isEmpty() && !updates) EmptyState(Art.Bell, "You’re all caught up")
         if (missed.isNotEmpty()) {
             SectionHead("Calls")
-            Group {
+            Column {
                 missed.forEach { calls ->
                     val last = calls.first()
                     Notice({ dismiss(calls) }) {
@@ -92,7 +92,7 @@ internal fun NotificationsScreen(
         }
         if (updates) SectionHead("Updates")
         if (updates)
-            Group {
+            Column {
                 held.forEach { plan ->
                     MenuRow(Glyph.Warn, "Scheduled text not sent", plan.hold.why) {
                         go(editPlanned(plan))
@@ -104,7 +104,7 @@ internal fun NotificationsScreen(
                     }
                 }
                 bills.forEach { bill ->
-                    Notice({ change { it.copy(dismissed = it.dismissed + bill.id) } }, flush = true) {
+                    Notice({ change { it.copy(dismissed = it.dismissed + bill.id) } }) {
                         MenuRow(
                             Glyph.Receipt,
                             bill.billName() + ", " + (bill.money.amount?.show() ?: "amount unknown"),
@@ -119,7 +119,7 @@ internal fun NotificationsScreen(
                     val payment = money[last.id]
                     val code = last.code
                     fun chat() = go(Screen(Page.Chat, last.number))
-                    Notice({ dismiss(list) }, flush = code != null || payment != null) {
+                    Notice({ dismiss(list) }) {
                         when {
                             code != null ->
                                 MenuRow(Glyph.Key, "Login code", code.spaced + ", tap to copy") {
@@ -147,7 +147,7 @@ internal fun NotificationsScreen(
             SpringTonalButton({ dismiss(all) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text("Clear all")
             }
-        Group {
+        Column {
             MenuRow(Glyph.Bell, "Reminders", "Follow-ups, birthdays and bills") {
                 go(Screen(Page.Reminders))
             }
@@ -159,9 +159,8 @@ internal fun NotificationsScreen(
 }
 
 @Composable
-private fun Notice(dismiss: () -> Unit, flush: Boolean = false, content: @Composable () -> Unit) {
+private fun Notice(dismiss: () -> Unit, content: @Composable () -> Unit) {
     Row(
-        Modifier.padding(start = if (flush) 0.dp else 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f)) { content() }
@@ -226,13 +225,13 @@ internal fun AlertsScreen() {
     }
     PageColumn {
         key(round) {
-            Group {
+            Column {
                 alertKinds.forEach { kind ->
                     MenuRow(kind.icon, kind.title, alertState(context, kind.id)) { open(kind.id) }
                 }
             }
         }
-        Group {
+        Column {
             MenuRow(
                 Glyph.Lock,
                 "Lock screen",
