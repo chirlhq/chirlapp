@@ -25,11 +25,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,7 +81,7 @@ fun videoHandoff(context: Context, number: String) {
 }
 
 @Composable
-private fun Favourites(people: List<Person>, open: (Person) -> Unit) {
+private fun Favourites(people: List<Person>, held: String?, hold: (Person) -> Unit, tools: @Composable (Person) -> Unit, open: (Person) -> Unit) {
     val across = if (cramped()) 2 else 3
     Column(Modifier.padding(bottom = 6.dp), Arrangement.spacedBy(6.dp)) {
         people.chunked(across).forEach { row ->
@@ -88,7 +91,11 @@ private fun Favourites(people: List<Person>, open: (Person) -> Unit) {
                     Column(
                         Modifier.weight(1f)
                             .squish(touches, .94f)
-                            .clickable(touches, null, role = androidx.compose.ui.semantics.Role.Button) { open(person) }
+                            .background(if (person.id == held) MaterialTheme.colorScheme.surfaceContainer else androidx.compose.ui.graphics.Color.Transparent, Corners.Note)
+                            .combinedClickable(
+                                touches, null, role = Role.Button, onLongClickLabel = "Show actions",
+                                onLongClick = { hold(person) },
+                            ) { open(person) }
                             .padding(vertical = 6.dp),
                         Arrangement.spacedBy(8.dp),
                         Alignment.CenterHorizontally,
@@ -104,12 +111,65 @@ private fun Favourites(people: List<Person>, open: (Person) -> Unit) {
                 }
                 repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
             }
+            row.find { it.id == held }?.let { tools(it) }
         }
     }
 }
 
+/** What can be done with the contact that is held. They open under it, and the list makes room. */
 @Composable
-fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
+private fun PersonTools(person: Person, state: AppState, go: (Screen) -> Unit, change: ((Preferences) -> Preferences) -> Unit, done: () -> Unit) {
+    val number = person.preferred(state.prefs)
+    val star = person.favorite(state.prefs)
+    val seen = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    // The last contact on the screen opens its actions where they can be seen.
+    val above = with(androidx.compose.ui.platform.LocalDensity.current) { 140.dp.toPx() }
+    var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    LaunchedEffect(size) {
+        // With the row above it, clear of the letter that stays at the top.
+        if (size.height > 0) seen.bringIntoView(androidx.compose.ui.geometry.Rect(0f, -above, size.width.toFloat(), size.height.toFloat()))
+    }
+    Box(
+        Modifier.bringIntoViewRequester(seen)
+            .onSizeChanged { size = it }
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+    ) {
+        Joined(
+            buildList {
+                if (number.isNotBlank())
+                    add(Part("Message", Glyph.Message) {
+                        done()
+                        go(Screen(Page.Chat, number))
+                    })
+                add(Part("Favourite", if (star) Glyph.StarOn else Glyph.Star, says = if (star) "Remove favourite" else "Add favourite") {
+                    done()
+                    change { it.copy(favourites = it.favourites + (person.id to !star)) }
+                })
+                add(Part("Details", Glyph.Note) {
+                    done()
+                    go(Screen(Page.Details, person.id))
+                })
+            },
+            quiet = MaterialTheme.colorScheme.surfaceContainerLowest,
+            main = -1,
+            height = 48.dp,
+        )
+    }
+}
+
+@Composable
+fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit, change: ((Preferences) -> Preferences) -> Unit) {
+    val active = LocalPageActive.current
+    // The contact that shows its actions. One at a time, and none on a tab out of sight.
+    var held by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(active) { if (!active) held = null }
+    androidx.activity.compose.BackHandler(held != null && active) { held = null }
+    val tools: @Composable (Person) -> Unit = { PersonTools(it, state, go, change) { held = null } }
+    val hold = { it: Person -> held = if (held == it.id) null else it.id }
+    val open = { it: Person ->
+        held = null
+        go(Screen(Page.Timeline, it.id))
+    }
     var query by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     // Filtering and grouping run off the main thread as the person types. The first frame is
@@ -174,7 +234,7 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
                     item(key = "title-$title", contentType = "favourites") {
                         Column {
                             SectionHead(title)
-                            Favourites(group) { go(Screen(Page.Timeline, it.id)) }
+                            Favourites(group, held, hold, tools, open)
                         }
                     }
                     continue
@@ -185,18 +245,32 @@ fun People(state: AppState, go: (Screen) -> Unit, retry: () -> Unit) {
                     }
                 }
                 itemsIndexed(group, { _, it -> it.id }, { _, _ -> "person" }) { i, person ->
-                    Box(moving()) { Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {
-                            // A number is what was searched for, so then it stays in view.
-                            val last = latest[person.id].takeIf { query.none(Char::isDigit) }
-                            PersonLine(person, last?.let { lastWords(it) } ?: app.chirl.phone.displayNumber(person.preferred(state.prefs))) {
-                                go(Screen(Page.Timeline, person.id))
-                            }
+                    val on = person.id == held
+                    val back by androidx.compose.animation.animateColorAsState(
+                        if (on) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0f),
+                        Springs.chip<androidx.compose.ui.graphics.Color>().orCut(),
+                        label = "held",
+                    )
+                    Column(
+                        moving().bleed().background(back, if (on) Corners.Note else Corners.Row)
+                            .semantics { selected = on },
+                    ) {
+                        // A number is what was searched for, so then it stays in view.
+                        val last = latest[person.id].takeIf { query.none(Char::isDigit) }
+                        PersonLine(
+                            person,
+                            last?.let { lastWords(it) } ?: app.chirl.phone.displayNumber(person.preferred(state.prefs)),
+                            modifier = Modifier.padding(horizontal = Bleed),
+                            trail = {
+                                RowCall("Call " + person.name) { placeVoiceCall(context, person.preferred(state.prefs)) }
+                            },
+                            hold = { hold(person) },
+                        ) {
+                            // A second tap puts the actions away.
+                            if (on) held = null else open(person)
                         }
-                        RowCall("Call " + person.name) {
-                            placeVoiceCall(context, person.preferred(state.prefs))
-                        }
-                    } }
+                        if (on) tools(person)
+                    }
                 }
             }
         }

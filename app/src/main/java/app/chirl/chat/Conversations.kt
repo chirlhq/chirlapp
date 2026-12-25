@@ -108,8 +108,26 @@ internal fun ColumnScope.Inbox(
     BackHandler(selecting) { picked.close() }
     val list =
         rememberKeptList(model.places, if (archive) "archived" else "inbox." + lane.name, state.messages is Content.Ready)
+    val less =
+        if (!selecting) emptyList()
+        else {
+            val keys = selected.map { it.address }.toSet()
+            val unpin = keys.isNotEmpty() && prefs.pinned.containsAll(keys)
+            listOf(
+                Part(if (unpin) "Unpin" else "Pin", Glyph.Pin, enabled = keys.isNotEmpty()) {
+                    // Undo gives back exactly the ones that were pinned before.
+                    val before = prefs.pinned.intersect(keys)
+                    model.change { it.copy(pinned = if (unpin) it.pinned - keys else it.pinned + keys) }
+                    picked.close()
+                    model.notices.offer(if (unpin) "Unpinned" else "Pinned", "Undo") {
+                        model.change { it.copy(pinned = it.pinned - keys + before) }
+                    }
+                },
+                Part("Move to…", Glyph.Swap, enabled = keys.isNotEmpty() && selected.none { it.latest.members.isNotEmpty() }) { moving = true },
+            )
+        }
     if (selecting)
-        SelectionTop(selected.size, shown.size, picked::close) { all ->
+        SelectionTop(selected.size, shown.size, picked::close, less) { all ->
             picked.choose(if (all) shown.map { it.address } else emptyList())
         }
     ListWithAction(
@@ -320,15 +338,14 @@ internal fun ColumnScope.Inbox(
         SelectionActions {
             val keys = selected.map { it.address }.toSet()
             val some = keys.isNotEmpty()
-            val unpin = some && prefs.pinned.containsAll(keys)
-            SelectionAction(Glyph.Pin, if (unpin) "Unpin" else "Pin", some) {
-                // Undo gives back exactly the ones that were pinned before.
-                val before = prefs.pinned.intersect(keys)
-                model.change { it.copy(pinned = if (unpin) it.pinned - keys else it.pinned + keys) }
+            SelectionAction(
+                Glyph.Read,
+                "Read",
+                selected.any { it.unread > 0 },
+            ) {
+                model.markRead(selected.flatMap { it.messages }.filter { it.unread })
                 picked.close()
-                model.notices.offer(if (unpin) "Unpinned" else "Pinned", "Undo") {
-                    model.change { it.copy(pinned = it.pinned - keys + before) }
-                }
+                model.notices.tell(if (keys.size == 1) "Marked as read" else "${keys.size} marked as read")
             }
             val unmute = some && prefs.muted.containsAll(keys)
             SelectionAction(
@@ -355,18 +372,6 @@ internal fun ColumnScope.Inbox(
                 shelve(!archive)
                 picked.close()
                 model.notices.offer(moved(keys.size, if (archive) "back" else "to Archived"), "Undo") { shelve(archive) }
-            }
-            SelectionAction(Glyph.Swap, "Move", some && selected.none { it.latest.members.isNotEmpty() }) {
-                moving = true
-            }
-            SelectionAction(
-                Glyph.Read,
-                "Read",
-                selected.any { it.unread > 0 },
-            ) {
-                model.markRead(selected.flatMap { it.messages }.filter { it.unread })
-                picked.close()
-                model.notices.tell(if (keys.size == 1) "Marked as read" else "${keys.size} marked as read")
             }
             SelectionAction(Glyph.Bin, "Delete", selected.isNotEmpty(), danger = true) {
                 trash(selected.flatMap { it.messages }, picked::close)
@@ -427,16 +432,16 @@ private fun ConversationRow(
     val weight = if (unread) FontWeight.SemiBold else FontWeight.Normal
     Row(
         Modifier.fillMaxWidth()
+            .bleed()
             .clip(Corners.Row)
-            .background(if (selected) colors.secondaryContainer else Color.Transparent)
+            .background(if (selected) colors.surfaceContainer else Color.Transparent)
             .combinedClickable(onLongClickLabel = "Select", onLongClick = hold, onClick = open)
             .semantics { this.selected = selected }
             .heightIn(min = 72.dp)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp + Bleed, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selecting) CheckBox(selected)
         Face(person, group = group, number = latest.number)
         Column(Modifier.weight(1f)) {
             Row(
@@ -479,7 +484,9 @@ private fun ConversationRow(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        Column(Modifier.align(Alignment.Top).padding(top = 3.dp), Arrangement.spacedBy(4.dp), Alignment.End) {
+        // The tick takes the place of the time, so nothing else in the row moves.
+        if (selecting) CheckBox(selected)
+        else Column(Modifier.align(Alignment.Top).padding(top = 3.dp), Arrangement.spacedBy(4.dp), Alignment.End) {
             When(rowTime(latest.timestamp))
             if (unread)
                 Box(
@@ -624,7 +631,18 @@ internal fun ColumnScope.Thread(
     val selecting = picked.active
     BackHandler(selecting) { picked.close() }
     if (selecting)
-        SelectionTop(selected.size, messages.size, picked::close) { all ->
+        SelectionTop(
+            selected.size,
+            messages.size,
+            picked::close,
+            // Long press already chooses messages, so picking words happens in a window of its own.
+            listOf(
+                Part("Select text", Glyph.Letters, enabled = selected.size == 1 && selected.single().written.isNotBlank()) {
+                    reading = selected.single().written
+                    picked.close()
+                },
+            ),
+        ) { all ->
             picked.choose(if (all) messages.map { it.id } else emptyList())
         }
     else Row(
@@ -822,15 +840,6 @@ internal fun ColumnScope.Thread(
     }
     if (selecting) {
         SelectionActions {
-            // Long press already chooses messages, so picking words happens in a window of its own.
-            SelectionAction(
-                Glyph.Letters,
-                "Select text",
-                selected.size == 1 && selected.single().written.isNotBlank(),
-            ) {
-                reading = selected.single().written
-                picked.close()
-            }
             SelectionAction(
                 Glyph.Copy,
                 "Copy",

@@ -89,9 +89,12 @@ internal fun ColumnScope.NewMessage(
                 }
             }
         items(found, key = { it.first.id + "/" + it.second }) { (person, number) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { PersonLine(person, number) { pick(number) } }
-                if (group) CheckBox(number in chosen, Modifier.padding(end = 8.dp))
+            PersonLine(
+                person,
+                number,
+                trail = if (group) ({ CheckBox(number in chosen, Modifier.padding(end = 4.dp)) }) else null,
+            ) {
+                pick(number)
             }
         }
         if (found.isEmpty() && !typed)

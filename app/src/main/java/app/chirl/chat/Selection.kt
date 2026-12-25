@@ -1,26 +1,27 @@
 package app.chirl.chat
 
 import app.chirl.look.*
-import androidx.compose.ui.text.style.TextAlign
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -32,6 +33,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -92,45 +94,59 @@ internal class Selection(active: Boolean = false, ids: Set<String> = emptySet())
     }
 }
 
+/** The bar over a list while choosing. [more] holds what is done less often. */
 @Composable
-internal fun SelectionTop(count: Int, total: Int, close: () -> Unit, all: (Boolean) -> Unit) {
+internal fun SelectionTop(count: Int, total: Int, close: () -> Unit, more: List<Part> = emptyList(), all: (Boolean) -> Unit) {
     val every = total > 0 && count == total
+    var open by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 64.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SpringIconButton(close) { Icon(Glyph.Close, "Stop selecting") }
         Text(
             if (count == 0) "Tap to select" else "$count selected",
-            Modifier.weight(1f).padding(start = 4.dp),
+            Modifier.weight(1f).padding(start = 8.dp),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.titleLarge,
         )
-        Row(
-            Modifier.clip(Corners.Row)
-                .toggleable(every, enabled = total > 0, role = Role.Checkbox, onValueChange = all)
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("Select all", style = MaterialTheme.typography.labelLarge)
-            CheckBox(every)
+        TextButton({ all(!every) }, enabled = total > 0) {
+            // With large text the count needs the room.
+            if (cramped()) Text(if (every) "None" else "All", Modifier.semantics { contentDescription = if (every) "Select none" else "Select all" })
+            else Text(if (every) "Select none" else "Select all")
         }
+        if (more.isNotEmpty())
+            Box {
+                SpringIconButton({ open = true }) { Icon(Glyph.More, "More actions") }
+                DropdownMenu(open, { open = false }) {
+                    more.forEach { part ->
+                        DropdownMenuItem(
+                            { Text(part.label) },
+                            {
+                                open = false
+                                part.tap()
+                            },
+                            enabled = part.enabled,
+                            leadingIcon = part.icon?.let { { Icon(it, null) } },
+                        )
+                    }
+                }
+            }
     }
 }
 
+/** At most four, so each one has room. The others go in the bar at the top. */
 @Composable
 internal fun SelectionActions(actions: @Composable RowScope.() -> Unit) {
-    Surface(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Row(Modifier.padding(4.dp), content = actions)
-    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp),
+        Arrangement.spacedBy(8.dp),
+        content = actions,
+    )
 }
 
+/** A grey button with its word below it. */
 @Composable
 internal fun RowScope.SelectionAction(
     icon: ImageVector,
@@ -140,30 +156,26 @@ internal fun RowScope.SelectionAction(
     act: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    TextButton(
-        act,
-        Modifier.weight(1f).heightIn(min = 48.dp),
-        enabled,
-        // The usual pill would cut the corners of a wide label.
-        shape = RoundedCornerShape(16.dp),
-        contentPadding = PaddingValues(2.dp),
-        colors =
-            ButtonDefaults.textButtonColors(
-                contentColor = if (danger) colors.error else colors.onSurface
-            ),
+    val touches = remember { MutableInteractionSource() }
+    Column(
+        Modifier.weight(1f)
+            .squish(touches, .94f)
+            .alpha(if (enabled) 1f else .4f)
+            .clickable(touches, null, enabled, role = Role.Button, onClick = act),
+        Arrangement.spacedBy(7.dp),
+        Alignment.CenterHorizontally,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null)
-            // Two words may take two lines, so five actions fit.
-            Capped {
-                Text(
-                    label,
-                    maxLines = 2,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
+        Box(
+            Modifier.fillMaxWidth()
+                .height(56.dp)
+                .clip(Corners.button(64.dp))
+                .background(colors.surfaceContainer)
+                .indication(touches, ripple()),
+            Alignment.Center,
+        ) {
+            Icon(icon, null, Modifier.size(26.dp), if (danger) colors.error else colors.onSurface)
         }
+        Capped { Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
     }
 }
 
@@ -180,12 +192,14 @@ internal fun Selectable(
     val haptics = LocalHapticFeedback.current
     Box(
         Modifier.fillMaxWidth()
-            .padding(vertical = if (selecting) 1.dp else 0.dp)
+            .padding(vertical = if (selecting) 2.dp else 0.dp)
+            .bleed()
             .background(
-                if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .14f)
+                if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .2f)
                 else Color.Transparent,
-                RoundedCornerShape(16.dp),
+                Corners.Note,
             )
+            .padding(horizontal = Bleed, vertical = if (selecting) 6.dp else 0.dp)
             .semantics(mergeDescendants = selecting) {
                 if (selecting) {
                     role = Role.Checkbox
@@ -236,8 +250,9 @@ internal fun Selectable(
             }
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (selecting) CheckBox(chosen, Modifier.padding(horizontal = 8.dp))
             Box(Modifier.weight(1f)) { content() }
+            // At the end, as in the inbox, so what they wrote stays where it was.
+            if (selecting) CheckBox(chosen, Modifier.padding(start = 12.dp, end = 4.dp))
         }
         // Takes the taps. It has no semantics, so a screen reader still finds the text below.
         if (selecting)

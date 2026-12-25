@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -151,6 +152,8 @@ internal fun ChirlRow(
     lead: (@Composable () -> Unit)? = null,
     trail: (@Composable () -> Unit)? = null,
     hold: (() -> Unit)? = null,
+    /** What a screen reader says a long press does. */
+    holdLabel: String = "Select",
     /** Detail lines before the rest is cut. Large text always gets one more. */
     lines: Int = 2,
     /** New to the person, so the words are stronger. */
@@ -167,7 +170,7 @@ internal fun ChirlRow(
             .then(if (color == Color.Unspecified) Modifier else Modifier.background(color))
             .then(
                 when {
-                    hold != null -> Modifier.combinedClickable(onLongClickLabel = "Select", onLongClick = hold, onClick = click ?: {})
+                    hold != null -> Modifier.combinedClickable(onLongClickLabel = holdLabel, onLongClick = hold, onClick = click ?: {})
                     click != null -> Modifier.clickable(role = Role.Button, onClick = click)
                     else -> Modifier
                 }
@@ -210,6 +213,17 @@ internal fun ChirlRow(
         }
         trail?.invoke()
     }
+}
+
+/** How far a lit row reaches past its words, so a face or a tick never touches its edge. */
+internal val Bleed = 8.dp
+
+/** Reaches [Bleed] past both sides. Pad the content by the same, and it stays in line with the page. */
+internal fun Modifier.bleed(): Modifier = layout { measurable, limits ->
+    val side = Bleed.roundToPx()
+    val width = limits.maxWidth + 2 * side
+    val placed = measurable.measure(limits.copy(minWidth = width, maxWidth = width))
+    layout(limits.maxWidth, placed.height) { placed.place(-side, 0) }
 }
 
 /** The small arrow at the end of a row that opens a page. */

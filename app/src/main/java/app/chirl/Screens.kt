@@ -95,7 +95,7 @@ fun ContentScreen(
     when (route.page) {
         Page.Activity -> ActivityFeed(state, go, retry, change, reminders)
         Page.Search -> SearchScreen(route.id.orEmpty(), state, go, retry, back)
-        Page.Contacts -> People(state, go, retry)
+        Page.Contacts -> People(state, go, retry, change)
         Page.Settings -> SettingsScreen(state, go)
         Page.Appearance -> AppearanceScreen(prefs, change)
         Page.Suggestions -> SuggestionScreen(state, go, change)
@@ -139,13 +139,20 @@ internal fun PersonLine(
     detail: String = app.chirl.phone.displayNumber(person.phone),
     time: String = "",
     title: String = person.name,
+    modifier: Modifier = Modifier,
+    /** A button at the end. It is part of the row, so a touch lights up the whole width. */
+    trail: (@Composable () -> Unit)? = null,
+    hold: (() -> Unit)? = null,
     click: (() -> Unit)? = null,
 ) {
     ChirlRow(
         AnnotatedString(title),
+        modifier,
         detail = AnnotatedString(detail),
         lead = { Face(person) },
-        trail = if (time.isNotBlank()) ({ When(time) }) else null,
+        trail = trail ?: if (time.isNotBlank()) ({ When(time) }) else null,
+        hold = hold,
+        holdLabel = "Show actions",
         lines = 1,
         click = click,
     )
