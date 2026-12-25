@@ -99,6 +99,52 @@ class LedgerTest {
     }
 
     @Test
+    fun aBillThatIsNotOneLeavesWhatIsToPay() {
+        val card = text("Your card ending 42 bill of Rs 900 is due by 28 Dec 2026", "HDFCBK", "2026-12-16T10:00")
+        val power = text("Your bill of Rs 400 is due by 20 Dec 2026", "CITYPW", "2026-12-16T09:00")
+        val list = ledger(listOf(card, power), zone)
+        fun due(fixes: Map<String, String>) = list.corrected(fixes, zone).let { toPay(it, cardDues(it, today), today, emptySet()) }.map { it.id }
+        assertEquals(listOf(power.id, card.id), due(emptyMap()))
+        for (choice in listOf("None", "Spent", "Received")) assertEquals(choice, listOf(power.id), due(mapOf(card.id to choice)))
+        assertEquals(listOf(card.id), due(mapOf(power.id to "Spent")))
+        assertEquals(listOf(power.id), toPay(list, cardDues(list, today), today, setOf(card.id)).map { it.id })
+    }
+
+    @Test
+    fun aPaymentThatIsReallyABillGetsTheDueDayInItsText() {
+        val sent = text("Rs 400 to be paid from a/c XX42 to City Power, pay by 20 Dec 2026", "HDFCBK", "2026-12-16T09:00")
+        val list = ledger(listOf(sent), zone)
+        assertEquals(MoneyKind.Spent, list[0].money.kind)
+        val fixed = list.corrected(mapOf(sent.id to "Bill"), zone)
+        assertEquals(LocalDate.of(2026, 12, 20), fixed[0].money.due)
+        assertEquals(1, toPay(fixed, emptyList(), today, emptySet()).size)
+        // The day it was paid is not a day it is due.
+        val spent = text("Rs 400 spent at Cafe Blue on 16-12-26 from a/c XX42", "HDFCBK", "2026-12-16T09:00")
+        assertEquals(null, ledger(listOf(spent), zone).corrected(mapOf(spent.id to "Bill"), zone)[0].money.due)
+    }
+
+    @Test
+    fun aCorrectionReadsWhoAgain() {
+        val sent = text("Rs 850 credited to a/c XX42 from Kabir Shah via UPI", "HDFCBK", "2026-12-16T09:00")
+        val list = ledger(listOf(sent), zone)
+        assertEquals("Kabir Shah", list[0].money.party)
+        assertEquals("Kabir Shah", list.corrected(mapOf(sent.id to "Reminder"), zone)[0].money.party)
+        // Choosing what was read already changes nothing.
+        assertEquals(list, list.corrected(mapOf(sent.id to "Received"), zone))
+    }
+
+    @Test
+    fun aSenderIsNamedOnlyAsItsTextNamesIt() {
+        assertEquals("Novabank", writtenName("NOVABK", "Rs.1,240.00 spent on Novabank Card XX4021"))
+        assertEquals("HDFC Bank", writtenName("HDFCBK", "Paid from HDFC Bank a/c 42"))
+        assertEquals("Quikpy", writtenName("QUIKPY", "482913 is your Quikpy login OTP"))
+        assertEquals("CITYPW", writtenName("CITYPW", "Your bill of Rs.2,180.00 is due. Ignore if paid."))
+        assertEquals("CITYPW", writtenName("CITYPW", "Citizens of Pune, wake up"))
+        assertEquals("59059", writtenName("59059", "Hello from Us"))
+        assertEquals("HDFCBK", writtenName("HDFCBK", ""))
+    }
+
+    @Test
     fun understandsPlainPhrases() {
         val april = Person("a", "April Shah", "+15550100")
         val texts =

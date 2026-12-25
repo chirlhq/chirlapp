@@ -82,6 +82,51 @@ class SpendingTest {
     }
 
     @Test
+    fun aPastMonthHasAllItsWeeks() {
+        val all = listOf(paid("a", 30, 500, month = 11), paid("b", 2, 100))
+        val november = spending(all, LocalDate.of(2026, 11, 30), zone)
+        assertEquals(500L, november.total.minor)
+        assertEquals(29 to 30, november.weeks.last().let { it.from to it.to })
+    }
+
+    @Test
+    fun anotherCurrencyIsSaidAndNotAdded() {
+        val all = listOf(paid("a", 2, 100), paid("b", 3, 200), paid("c", 4, 999, currency = "USD"))
+        assertEquals(1, spending(all, today, zone).others)
+    }
+
+    @Test
+    fun billsThatWaitAreAddedOnlyWhenTheyCanBe() {
+        fun bill(id: String, minor: Long?, due: Int, currency: String = "INR") =
+            paid(id, 20, 0, kind = MoneyKind.Bill).let {
+                it.copy(money = it.money.copy(amount = minor?.let { m -> Amount(m, currency) }, due = LocalDate.of(2026, 12, due)))
+            }
+        assertNull(dueTogether(emptyList()))
+        assertEquals(DueTogether(Amount(300, "INR"), LocalDate.of(2026, 12, 28), true, false), dueTogether(listOf(bill("a", 100, 28), bill("b", 200, 28))))
+        val mixed = dueTogether(listOf(bill("a", 100, 28), bill("b", 200, 30, "USD"), bill("c", null, 27)))!!
+        assertNull(mixed.total)
+        assertEquals(LocalDate.of(2026, 12, 27), mixed.first)
+        assertEquals(false, mixed.sameDay)
+        assertTrue(mixed.open)
+    }
+
+    @Test
+    fun aBillIsComparedOnlyInTheSameCurrency() {
+        assertEquals(240L, moreThan(paid("a", 2, 2180), paid("b", 1, 1940)))
+        assertNull(moreThan(paid("a", 2, 2180), paid("b", 1, 1940, currency = "USD")))
+    }
+
+    @Test
+    fun paymentsToTheSamePlaceComeNewestFirst() {
+        fun at(id: String, day: Int, party: String?, kind: MoneyKind = MoneyKind.Spent) =
+            paid(id, day, 100, kind = kind).let { it.copy(money = it.money.copy(party = party)) }
+        val now = at("now", 20, "Green Leaf")
+        val all = listOf(now, at("a", 9, "GREEN LEAF"), at("b", 17, "Green Leaf"), at("c", 18, "Other"), at("d", 19, "Green Leaf", MoneyKind.Received), at("e", 22, "Green Leaf"))
+        assertEquals(listOf("b", "a"), hereBefore(now, all).map { it.id })
+        assertTrue(hereBefore(at("x", 23, null), listOf(at("y", 1, null))).isEmpty())
+    }
+
+    @Test
     fun earlierBillsComeFromTheSameSenderAndAccount() {
         fun bill(id: String, day: Int, month: Int) = paid(id, day, 100, kind = MoneyKind.Bill, month = month)
         val now = bill("now", 20, 12)

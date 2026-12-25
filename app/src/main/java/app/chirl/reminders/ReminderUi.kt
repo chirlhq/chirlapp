@@ -410,10 +410,7 @@ fun ReminderEditor(
             kind == ReminderKind.Birthday && birthday != null ->
                 YearlyRule(birthday.monthValue, birthday.dayOfMonth, 9 * 60)
                     .after(LocalDateTime.now())
-            bill?.money?.due != null -> {
-                val due = bill.money.due.atTime(MORNING)
-                listOf(due.minusDays(1), due).find { it > LocalDateTime.now() } ?: tomorrow()
-            }
+            bill?.money?.due != null -> billMorning(bill.money.due, LocalDateTime.now()) ?: tomorrow()
             plan != null ->
                 plan.substringBefore(':').toLongOrNull()
                     ?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() }

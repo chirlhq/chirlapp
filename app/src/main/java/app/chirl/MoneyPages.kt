@@ -25,11 +25,12 @@ import app.chirl.smart.MoneyKind
 import app.chirl.smart.Payment
 import app.chirl.smart.Week
 import app.chirl.smart.accounts
-import app.chirl.smart.bills
+import app.chirl.smart.cardDues
 import app.chirl.smart.corrected
 import app.chirl.smart.earlierBills
 import app.chirl.smart.show
 import app.chirl.smart.spending
+import app.chirl.smart.toPay
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -37,13 +38,12 @@ import java.time.format.DateTimeFormatter
 internal val AppState.money: List<Payment>
     get() = payments.corrected(prefs?.money.orEmpty())
 
-/** Bills still to pay, the soonest first: what the texts say, without what you marked as paid. */
+/** Bills still to pay, the soonest first. */
 internal fun AppState.toPay(today: LocalDate = LocalDate.now()): List<Payment> {
-    val paid = prefs?.dismissed.orEmpty()
-    // A card may be in both lists. Its newest statement is the one that counts.
-    val cards = dues.filter { it.id !in paid }
-    val cleared = money.filter { it.money.kind == MoneyKind.Bill && it.money.channel == Channel.Card }.map { it.id } - cards.map { it.id }.toSet()
-    return (cards + money.bills(today, paid).filter { it.id !in cleared }).distinctBy { it.id }.sortedBy { it.money.due }
+    val money = money
+    // The cards were found while loading, before any correction.
+    val cards = if (prefs?.money.isNullOrEmpty() || payments.isEmpty()) dues else cardDues(money, today)
+    return toPay(money, cards, today, prefs?.dismissed.orEmpty())
 }
 
 internal val Channel.label

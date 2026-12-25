@@ -89,6 +89,10 @@ const val HOUR = 3_600_000L
 val EVENING: LocalTime = LocalTime.of(20, 0)
 val MORNING: LocalTime = LocalTime.of(9, 0)
 
+/** The morning before a bill is due, or of that day when it is too late for that. Null when both are over. */
+internal fun billMorning(due: LocalDate, now: LocalDateTime): LocalDateTime? =
+    due.atTime(MORNING).let { day -> listOf(day.minusDays(1), day).find { it > now } }
+
 /** One tap instead of a day and a time. [exact] is set when it is a moment and not a clock time. */
 data class Quick(val label: String, val time: LocalDateTime, val exact: Boolean = false)
 

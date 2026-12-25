@@ -113,4 +113,12 @@ class ReminderModelTest {
         assertTrue(old.pending)
         assertEquals(5, old.refreshed(1, kolkata).dueAt)
     }
+
+    @Test
+    fun aBillIsRememberedTheMorningBefore() {
+        val due = java.time.LocalDate.of(2026, 12, 28)
+        assertEquals("2026-12-27T09:00", billMorning(due, java.time.LocalDateTime.of(2026, 12, 25, 12, 0)).toString())
+        assertEquals("2026-12-28T09:00", billMorning(due, java.time.LocalDateTime.of(2026, 12, 27, 9, 0)).toString())
+        assertEquals(null, billMorning(due, java.time.LocalDateTime.of(2026, 12, 28, 9, 0)))
+    }
 }

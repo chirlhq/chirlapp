@@ -142,11 +142,31 @@ fun readMoney(text: String, sender: String, sentAt: Long, zone: ZoneId): MoneyTe
     if (!notice && channel == Channel.Unknown && reference == null &&
         !has("""\b(?:debited|credited|withdrawn|charged|refunded|payment|transaction)\b""") &&
         !pattern("""bank|hdfc|icici|sbi|paypal|paytm""").containsMatchIn(sender)) return null
+    val due = if (notice) dueDate(body, Instant.ofEpochMilli(sentAt).atZone(zone).toLocalDate()) else null
+    return MoneyText(kind, amount, minimum, channel, party(body, kind), account, due, reference)
+}
+
+/** Who was paid, or who paid. */
+private fun party(body: String, kind: MoneyKind): String? {
     val prep = if (kind == MoneyKind.Received) "from" else "at|to"
-    val party = pattern("""\b(?:$prep)\s+(?:vpa\s+)?([\p{L}\d@_.&'-]+(?: +[\p{L}\d@_.&'-]+){0,5})""")
+    return pattern("""\b(?:$prep)\s+(?:vpa\s+)?([\p{L}\d@_.&'-]+(?: +[\p{L}\d@_.&'-]+){0,5})""")
         .findAll(body).map { it.groupValues[1] }
         .map { it.split(pattern("""(?:^| +)(?:on|via|using|by|from|for|ref\w*|upi|avl|bal|your|card|account|txn|utr|inr|rs|at|to)\b""")).first().trimEnd('.') }
         .firstOrNull { it.isNotBlank() && it.first().isLetter() && !it.equals("a", true) && !it.matches(pattern("""[x*]+\d+""")) }
-    val due = if (notice) dueDate(body, Instant.ofEpochMilli(sentAt).atZone(zone).toLocalDate()) else null
-    return MoneyText(kind, amount, minimum, channel, party, account, due, reference)
+}
+
+/**
+ * The same text once the person has said what it is about. A payment has no due date, and a bill
+ * gets the one in its text. The day of a payment is not a due date, so only a later day counts.
+ */
+fun MoneyText.readAs(chosen: MoneyKind, text: String, sentAt: Long, zone: ZoneId): MoneyText {
+    if (chosen == kind) return this
+    val body = advice.replace(text, "")
+    val sent = Instant.ofEpochMilli(sentAt).atZone(zone).toLocalDate()
+    val waits = chosen == MoneyKind.Bill || chosen == MoneyKind.Reminder
+    return copy(
+        kind = chosen,
+        party = party(body, chosen) ?: party,
+        due = if (waits) due ?: dueDate(body, sent)?.takeIf { it > sent } else null,
+    )
 }

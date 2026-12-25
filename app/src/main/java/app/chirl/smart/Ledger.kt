@@ -67,8 +67,48 @@ fun ledger(messages: List<Interaction>, zone: ZoneId): List<Payment> {
     return kept
 }
 
+/**
+ * The name a bank or shop writes for itself in [text]: "Novabank" for NOVABK, "HDFC Bank" for
+ * HDFCBK. The sender's letters must all be in it, in order. Without such words the ID stays.
+ */
+fun writtenName(sender: String, text: String): String {
+    val id = sender.filter(Char::isLetter).uppercase()
+    if (id.length < 4) return sender
+    fun fits(words: String): Boolean {
+        val name = words.filter(Char::isLetter).uppercase()
+        if (!name.startsWith(id.take(3)) || name.length > id.length * 2) return false
+        var at = 0
+        for (letter in name) if (at < id.length && letter == id[at]) at++
+        return at == id.length
+    }
+    val words = NAME.findAll(text).toList()
+    for (many in 1..3)
+        for (from in 0..words.size - many) {
+            val last = words[from + many - 1]
+            val name = text.substring(words[from].range.first, last.range.last + 1)
+            if (words.subList(from, from + many).all { it.value[0].isUpperCase() } && '\n' !in name && NAME_GAP.matches(name) && fits(name)) return name
+        }
+    return sender
+}
+
+private val NAME = Regex("""\p{L}[\p{L}&'’]*""")
+/** Words of one name have nothing but a space between them. */
+private val NAME_GAP = Regex("""[\p{L}&'’]+(?: [\p{L}&'’]+)*""")
+
+/**
+ * What is still to pay, the soonest first: what the texts say, without what the person marked as
+ * paid. [money] has the corrections in it. A card may be in both lists. Its newest statement in
+ * [cards] is the one that counts.
+ */
+fun toPay(money: List<Payment>, cards: List<Payment>, today: LocalDate, done: Set<String>): List<Payment> {
+    val open = cards.filter { it.id !in done }
+    val asked = open.map { it.id }.toSet()
+    val cleared = money.filter { it.money.kind == MoneyKind.Bill && it.money.channel == Channel.Card && it.id !in asked }.map { it.id }.toSet()
+    return (open + money.bills(today, done).filter { it.id !in cleared }).distinctBy { it.id }.sortedBy { it.money.due }
+}
+
 /** Applies what the person corrected. "None" means that the text is not about money at all. */
-fun List<Payment>.corrected(fixes: Map<String, String>): List<Payment> =
+fun List<Payment>.corrected(fixes: Map<String, String>, zone: ZoneId = ZoneId.systemDefault()): List<Payment> =
     if (fixes.isEmpty()) this
     else
         mapNotNull { payment ->
@@ -77,7 +117,8 @@ fun List<Payment>.corrected(fixes: Map<String, String>): List<Payment> =
                 "None" -> null
                 else ->
                     MoneyKind.entries.find { it.name == fix }
-                        ?.let { payment.copy(money = payment.money.copy(kind = it)) } ?: payment
+                        ?.let { payment.copy(money = payment.money.readAs(it, payment.message.label, payment.message.timestamp, zone)) }
+                        ?: payment
             }
         }
 
