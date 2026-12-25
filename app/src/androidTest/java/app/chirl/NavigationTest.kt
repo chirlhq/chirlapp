@@ -129,7 +129,7 @@ class NavigationTest {
             ui.onNode(hasSetTextAction()).performTextInput("202555$run$index")
             ui.onNodeWithText("Write message").performClick()
             ui.onNodeWithContentDescription("Call").assertExists()
-            ui.onNodeWithContentDescription("Video call").assertExists()
+            ui.onNodeWithContentDescription("More actions").assertExists()
             ui.onNodeWithText("Draft $run-0").assertDoesNotExist()
             ui.onNode(hasSetTextAction()).performTextInput("Draft $run-$index")
             // The page that asked for a number is done, so one Back returns to the list.

@@ -17,7 +17,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -28,15 +27,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.emoji2.emojipicker.EmojiPickerView
 import app.chirl.*
 import app.chirl.sms.MAX_PHOTOS
+import app.chirl.sms.Planned
+import java.util.UUID
 import app.chirl.sms.keepPhoto
 import app.chirl.sms.photosAllowed
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextOverflow
 import java.io.File
@@ -66,7 +60,9 @@ internal fun Composer(
     report: (String?) -> Unit,
     /** The SIM that sends, when there are several. */
     from: String?,
-    choose: (() -> Unit)?,
+    person: Person?,
+    /** How many people get this. */
+    readers: Int,
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -120,12 +116,12 @@ internal fun Composer(
         field = next
         if (changed) model.editDraft(number, next.text)
     }
-    var tray by rememberSaveable(number) { mutableStateOf(false) }
+    var adds by remember(number) { mutableStateOf(false) }
+    var later by remember(number) { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     if (sharing)
         PersonPicker(state, "Send a contact", { sharing = false }, typing = false, whole = true) { who, _ ->
             sharing = false
-            tray = false
             if (who != null)
                 scope.launch {
                     val card = runCatching { cardFile(context, who).path }.getOrNull()
@@ -137,14 +133,41 @@ internal fun Composer(
     LaunchedEffect(touches) {
         touches.interactions.collect { if (it is PressInteraction.Press) emoji = false }
     }
-    BackHandler(emoji || tray) {
-        emoji = false
-        tray = false
+    BackHandler(emoji) { emoji = false }
+    // Photos and groups go as multimedia, which can't be scheduled safely yet.
+    val plain = !group && photos.isEmpty() && !sending
+    fun sendLater() {
+        // Without words there is nothing to send later, so the page to write them on opens.
+        if (field.text.isBlank()) go(Screen(Page.Schedule, number)) else later = true
     }
+    if (adds)
+        AddSheet(
+            { adds = false },
+            person,
+            room = !sending && !adding && photos.size < MAX_PHOTOS,
+            photo = { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+            card = { sharing = true },
+            later = ::sendLater.takeIf { plain },
+            reminder = { go(Screen(Page.Reminder, person?.id ?: number)) }.takeIf { !group },
+            note = person?.let { { go(Screen(Page.Note, it.id)) } }.takeIf { !group },
+            emoji = {
+                emoji = true
+                keyboard?.hide()
+            },
+        )
+    if (later)
+        SendLaterSheet(field.text.trim(), state, go, { later = false }, { go(Screen(Page.Schedule, number)) }) { at ->
+            later = false
+            withLine { line ->
+                model.plan(Planned(UUID.randomUUID().toString(), number, field.text.trim(), at, line), clearDraft = true) { saved ->
+                    if (saved) field = TextFieldValue("") else report("Couldn’t save this text. It is still here.")
+                }
+            }
+        }
 
     if (photos.isNotEmpty() || adding)
         Row(
-            Modifier.padding(top = 8.dp),
+            Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -179,73 +202,50 @@ internal fun Composer(
     if (hint != null)
         Text(
             hint,
-            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )
-    val still = LocalReducedMotion.current
-    AnimatedVisibility(
-        tray,
-        enter = if (still) EnterTransition.None else expandVertically(Springs.fold()) + fadeIn(),
-        exit = if (still) ExitTransition.None else shrinkVertically(Springs.fold()) + fadeOut(),
-    ) {
-        Box(Modifier.padding(top = 8.dp)) {
-            val room = !sending && !adding && photos.size < MAX_PHOTOS
-            Joined(
-                listOfNotNull(
-                    Part("Photo", Glyph.Image, enabled = room) {
-                        tray = false
-                        picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
-                    },
-                    Part("Contact", Glyph.Person, enabled = room) { sharing = true },
-                    Part("Emoji", Glyph.Smile) {
-                        tray = false
-                        emoji = true
-                        keyboard?.hide()
-                    },
-                    choose?.let {
-                        Part("SIM", Glyph.Sim, "Choose the SIM to send from") {
-                            tray = false
-                            it()
-                        }
-                    },
-                ),
-                main = -1,
-                tall = true,
-            )
-        }
-    }
     Row(
-        Modifier.padding(top = 12.dp, bottom = 12.dp),
+        Modifier.padding(12.dp),
         Arrangement.spacedBy(6.dp),
         Alignment.Bottom,
     ) {
-        Box(Modifier.height(60.dp), Alignment.Center) {
-            CloseDot(
-                {
-                    tray = !tray
-                    if (tray) emoji = false
-                },
-                if (tray) Glyph.Close else Glyph.Image,
-                if (tray) "Close attachments" else "Add photos and more",
-            )
+        val press = remember { MutableInteractionSource() }
+        Surface(
+            {
+                emoji = false
+                adds = true
+            },
+            Modifier.size(56.dp).squish(press, .9f),
+            shape = Corners.button(56.dp),
+            color = colors.surfaceContainer,
+            interactionSource = press,
+        ) {
+            Box(contentAlignment = Alignment.Center) { Icon(Glyph.Plus, "Add to your text") }
         }
         TextField(
             field,
             ::edit,
-            Modifier.weight(1f).heightIn(min = 60.dp).focusRequester(focus),
+            Modifier.weight(1f).heightIn(min = 56.dp).focusRequester(focus),
             enabled = state.drafts != null,
             // Disabling the field would drop focus and close the keyboard after every send.
             readOnly = sending,
             placeholder = {
                 Text(
-                    if (photos.isNotEmpty()) "Caption" else if (from != null) "Text from $from" else "Message",
+                    when {
+                        photos.isNotEmpty() -> "Caption"
+                        readers == 2 -> "Text to both"
+                        group -> "Text to everyone"
+                        from != null -> "Text on $from"
+                        else -> "Message"
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             },
             maxLines = 5,
-            shape = Corners.Write,
+            shape = Corners.Text,
             interactionSource = touches,
             trailingIcon = {
                 if (emoji)
@@ -255,19 +255,9 @@ internal fun Composer(
                     }) {
                         Icon(Glyph.Keys, "Keyboard")
                     }
-                // Photos and groups go as multimedia, which can't be scheduled safely yet.
-                else if (!group && photos.isEmpty())
-                    SpringIconButton({ go(Screen(Page.Schedule, number)) }, enabled = !sending) { Icon(Glyph.Clock, "Schedule this text") }
+                else if (plain) SpringIconButton(::sendLater) { Icon(Glyph.Clock, "Send later") }
             },
-            colors =
-                TextFieldDefaults.colors(
-                    focusedContainerColor = colors.surfaceContainer,
-                    unfocusedContainerColor = colors.surfaceContainer,
-                    disabledContainerColor = colors.surfaceContainer,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                ),
+            colors = bare(colors.surfaceContainer),
         )
         val ready = (field.text.isNotBlank() || photos.isNotEmpty()) && !sending && !adding
         fun send() = withLine { line ->
@@ -289,9 +279,9 @@ internal fun Composer(
         val pressed = remember { MutableInteractionSource() }
         Surface(
             ::send,
-            Modifier.size(60.dp).squish(pressed, .9f),
+            Modifier.size(56.dp).squish(pressed, .9f),
             enabled = ready,
-            shape = Corners.button(60.dp),
+            shape = Corners.button(56.dp),
             color = colors.primary,
             contentColor = colors.onPrimary,
             interactionSource = pressed,

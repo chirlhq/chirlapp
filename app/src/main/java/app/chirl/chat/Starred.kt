@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.chirl.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import app.chirl.art.Art
 import app.chirl.art.EmptyState
 import java.time.LocalDate
@@ -41,7 +43,6 @@ internal fun ColumnScope.StarredList(state: AppState, go: (Screen) -> Unit, mode
     LazyColumn(
         Modifier.weight(1f),
         contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when {
             state.messages == Content.Loading -> item { Loading() }
@@ -57,7 +58,7 @@ internal fun ColumnScope.StarredList(state: AppState, go: (Screen) -> Unit, mode
             else -> {
                 items(starred, key = { it.id }) { message ->
                     Box(if (LocalReducedMotion.current) Modifier else Modifier.animateItem()) {
-                        StarredCard(message, state, { go(Screen(Page.Chat, message.number, message.id)) }) {
+                        StarredRow(message, state, { go(Screen(Page.Chat, message.number, message.id)) }) {
                             model.change { it.star(listOf(message), false) }
                             model.notices.offer("Star removed", "Undo") {
                                 model.change { it.star(listOf(message), true) }
@@ -65,55 +66,38 @@ internal fun ColumnScope.StarredList(state: AppState, go: (Screen) -> Unit, mode
                         }
                     }
                 }
-                item {
-                    Text(
-                        "Starred texts are never cleared by a rule.",
-                        Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                item { Footnote("No clean-up rule ever removes a starred text.") }
             }
         }
     }
 }
 
 @Composable
-private fun StarredCard(message: Interaction, state: AppState, open: () -> Unit, remove: () -> Unit) {
+private fun StarredRow(message: Interaction, state: AppState, open: () -> Unit, remove: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val group = message.members.isNotEmpty()
     val person = state.directory.person(message.personId)
-    val name = if (group) state.names(message.members) else person?.name ?: message.number
-    Surface(shape = Corners.SmallCard, color = colors.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open conversation", onClick = open)) {
-            Row(
-                Modifier.padding(start = 14.dp, top = 8.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Face(person, 40.dp, group = group, number = message.number)
+    val title = if (group) state.groupName(message.members) else person?.name ?: senderTitle(message.number, listOf(message))
+    Row(
+        Modifier.fillMaxWidth().bleed().clip(Corners.Row).clickable(onClickLabel = "Open conversation", onClick = open)
+            .padding(horizontal = 4.dp + Bleed, vertical = 14.dp),
+        Arrangement.spacedBy(14.dp),
+    ) {
+        if (group) GroupFace(message.members, state, 44.dp) else Face(person, 44.dp, number = message.number)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    // Your own words can be starred too, so the card says whose they are.
-                    if (message.incoming) name else "You to $name",
-                    Modifier.weight(1f),
+                    // Your own words can be starred too, so the row says whose they are.
+                    if (message.incoming) title else "You to $title",
+                    Modifier.weight(1f, fill = false),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
-                Text(
-                    if (dayOf(message.timestamp) == LocalDate.now()) message.time
-                    else localTime(message.timestamp, "d MMM"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-                SpringIconButton(remove) { Icon(Glyph.StarOn, "Remove star", tint = colors.primary) }
+                When(if (dayOf(message.timestamp) == LocalDate.now()) message.time else localTime(message.timestamp, "d MMM"))
             }
-            Text(
-                message.label,
-                Modifier.padding(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 16.dp),
-                maxLines = 6,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Text(message.label, maxLines = 6, overflow = TextOverflow.Ellipsis)
         }
+        SpringIconButton(remove) { Icon(Glyph.StarOn, "Remove star", tint = colors.primary) }
     }
 }

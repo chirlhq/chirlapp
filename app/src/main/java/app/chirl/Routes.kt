@@ -36,7 +36,7 @@ enum class Page(val title: String) {
     SpeedDial("Speed dial"),
     Channels("Channels"),
     Schedule("Schedule"),
-    Scheduled("Scheduled texts"),
+    Scheduled("Scheduled"),
     Archived("Archived"),
     Starred("Starred"),
     MoveIn("Your messages"),

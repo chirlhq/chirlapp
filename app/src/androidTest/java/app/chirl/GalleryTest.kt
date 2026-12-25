@@ -55,7 +55,7 @@ internal object Sample {
     fun at(days: Long, hour: Int, minute: Int) =
         today.plusDays(days).atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
 
-    private fun ago(minutes: Long) = System.currentTimeMillis() - minutes * 60_000
+    internal fun ago(minutes: Long) = System.currentTimeMillis() - minutes * 60_000
 
     fun date(days: Long, pattern: String): String =
         today.plusDays(days).format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
@@ -73,13 +73,13 @@ internal object Sample {
 
     private var next = 1000
 
-    private fun call(who: String, label: String, time: Long, missed: Boolean = false, new: Boolean = false) =
+    internal fun call(who: String, label: String, time: Long, missed: Boolean = false, new: Boolean = false) =
         Interaction(
             "call-${next++}", "", label, localTime(time), people.first { it.id == who }.phone, time,
             incoming = !label.startsWith("Outgoing"), missed = missed, unread = new,
         )
 
-    private fun text(from: String, body: String, time: Long, mine: Boolean = false, new: Boolean = false): Interaction {
+    internal fun text(from: String, body: String, time: Long, mine: Boolean = false, new: Boolean = false): Interaction {
         val number = people.find { it.id == from }?.phone ?: from
         val code = if (mine) null else findCode(body)
         return Interaction(
@@ -89,7 +89,7 @@ internal object Sample {
         )
     }
 
-    private val calls =
+    internal val calls =
         listOf(
             call("bela", "Incoming call, 6m 0s", ago(25)),
             call("akash", "Missed call", ago(42), missed = true, new = true),
@@ -103,7 +103,7 @@ internal object Sample {
             call("bela", "Outgoing call, 21m 0s", at(-4, 18, 32)),
         )
 
-    private val texts =
+    internal val texts =
         listOf(
             text("priya", "Dinner on Friday at 8?", ago(20), mine = true),
             text("priya", "Yes, see you there. Table for two booked", ago(12), new = true),
@@ -125,7 +125,7 @@ internal object Sample {
             text("AD-NOVABK-T", "Rs.4,200.00 debited from A/c XX2231 to Lake View Rent via UPI. Ref 512233440001.", at(-9, 10, 0)),
             text("AD-NOVABK-T", "Rs.6,150.00 spent on Novabank Card XX4021 at Harbour Travel.", at(-14, 10, 0)),
             text("AD-NOVABK-T", "Your Novabank Card XX4021 statement: total due Rs.6,310.00, minimum due Rs.320.00, due on ${date(4, "dd-MM-yyyy")}.", at(-2, 9, 0)),
-            text("VM-CITYPW-S", "Your bill of Rs.2,180.00 is due on ${date(4, "dd-MM-yyyy")}. Ignore if paid.", at(-2, 9, 20)),
+            text("VM-CITYPW-S", "City Power: your bill of Rs.2,180.00 is due on ${date(4, "dd-MM-yyyy")}. Ignore if paid.", at(-2, 9, 20)),
             text("VM-CITYPW-S", "Your bill of Rs.1,940.00 is due on ${date(-28, "dd-MM-yyyy")}. Ignore if paid.", at(-35, 9, 20)),
             text("JM-RAILTK-S", "PNR 4125558890, Train 01234, ${date(2, "dd-MMM-yyyy")}, Pune to Mumbai, Dep 07:15, C2 41. Status: booked.", at(-22, 9, 20)),
             text("JM-SHOPIX-S", "Your order SX-20418 of Desk lamp is out for delivery today.", ago(300)),
@@ -135,7 +135,7 @@ internal object Sample {
             text("+915555010199", "Dear customer, your electricity will be cut tonight at 9:30 PM. Update your KYC now: http://power-kyc.example/pay", ago(75)),
         )
 
-    private fun List<Interaction>.sorted() = sortedByDescending { it.timestamp }
+    internal fun List<Interaction>.sorted() = sortedByDescending { it.timestamp }
 
     private fun remind(id: String, text: String, time: Long, who: String = "", kind: ReminderKind = ReminderKind.Personal) =
         Reminder(id, text, time, personId = who, kind = kind)
@@ -375,7 +375,7 @@ class GalleryTest {
                 "InCallUnknown" to { VoiceScreen(stranger, 0, true, { _, _, _ -> Story() }) {} },
                 "SecondCall" to { VoiceScreen(second, 0, true, { _, _, _ -> story(listOf(talked(24, 0)), null) }) {} },
                 "CallEnded" to { CallEnded(Ended(akash.name, akash, akash.phone, "Personal", 204, started = begun), true) {} },
-                "MoveSender" to { app.chirl.chat.MoveSheet("AX-MOVIBO-P", app.chirl.smart.Lane.Offers, {}, {}) {} },
+                "MoveSender" to { app.chirl.chat.MoveSheet("Movibo", app.chirl.smart.Lane.Offers, {}, {}) {} },
                 "DeclineSend" to { ReplySheet(akash, akash.name, akash.phone, {}) {} },
             )
         @Suppress("UNCHECKED_CAST")

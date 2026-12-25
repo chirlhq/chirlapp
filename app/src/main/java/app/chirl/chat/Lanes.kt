@@ -7,6 +7,23 @@ import android.provider.Settings
 import android.os.Build
 import android.net.Uri
 import android.content.Intent
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.AnnotatedString
+import app.chirl.smart.Channel
+import app.chirl.smart.Code
+import app.chirl.smart.Payment
+import app.chirl.smart.codePurpose
+import app.chirl.smart.ended
+import app.chirl.smart.findLinks
+import app.chirl.smart.friendlySender
+import app.chirl.smart.show
+import app.chirl.smart.spending
+import app.chirl.sms.Conversation
+import app.chirl.sms.copyCode
+import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.app.LocaleManager
 import androidx.compose.foundation.layout.*
@@ -14,20 +31,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import app.chirl.*
 import app.chirl.smart.Journey
 import app.chirl.smart.Lane
-import app.chirl.smart.Offer
 import app.chirl.smart.Parcel
 import app.chirl.smart.Stage
 import java.time.LocalDate
@@ -36,62 +44,165 @@ import java.time.format.DateTimeFormatter
 /** Personal, Money, Updates and Offers, each with how many conversations wait unread. */
 @Composable
 internal fun Lanes(lane: Lane, unread: Map<Lane, Int>, choose: (Lane) -> Unit) {
-    PickRow(Modifier.padding(vertical = 8.dp)) {
-        Lane.entries.forEach { PickChip(it.title, it == lane, unread[it] ?: 0) { choose(it) } }
+    ChipBar(Modifier.padding(vertical = 8.dp)) {
+        Lane.entries.forEach { PickChip(it.title, it == lane, unread[it] ?: 0, inset = 12.dp) { choose(it) } }
     }
 }
 
-/** What waits in the Money lane above its senders. */
+/** The code of this moment, on top of the people, because it is needed right now. */
 @Composable
-internal fun MoneyTop(go: (Screen) -> Unit) =
-    MenuRow(Glyph.Wallet, "Bills and spending", "What your bank texts say") { go(Screen(Page.Finance)) }
-
-/** The code of this moment, then what is on its way to the person, then where the rest is. */
-@Composable
-internal fun UpdatesTop(state: AppState, go: (Screen) -> Unit) {
-    val live = remember(state.codes) { liveCode(state.codes, System.currentTimeMillis()) }
-    Column(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(12.dp)) {
-        live?.let { LiveCode(it, state, large = false) }
-        if (state.journeys.isNotEmpty() || state.parcels.isNotEmpty())
-            Column {
-                state.journeys.take(3).forEach { TripRow(it, go) }
-                state.parcels.take(4).forEach { ParcelRow(it, go) }
+internal fun LiveStrip(state: AppState) {
+    val message = remember(state.codes) { liveCode(state.codes, System.currentTimeMillis()) } ?: return
+    val code = message.code ?: return
+    val context = LocalContext.current
+    val until = message.codeExpiry ?: (message.timestamp + 10 * 60_000L)
+    val left by
+        produceState(until - System.currentTimeMillis(), until) {
+            while (true) {
+                value = until - System.currentTimeMillis()
+                if (value <= 0) break
+                delay(1_000)
             }
-        Column {
-            MenuRow(Glyph.Calendar, "Coming up", "Everything your texts mention, by day") { go(Screen(Page.Upcoming)) }
-            MenuRow(
-                Glyph.Key,
-                "Codes",
-                when (val days = state.prefs?.codesFor ?: 1) {
-                    0 -> "Kept until you delete them"
-                    1 -> "Cleared after a day"
-                    else -> "Cleared after $days days"
-                },
-            ) {
-                go(Screen(Page.Codes))
-            }
+        }
+    if (left <= 0) return
+    Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) {
+        CodeStrip(
+            codeTitle(message.label, message.number, state.owner(message.number)?.name),
+            code.spaced,
+            code.value.toList().joinToString(" "),
+            // A text that says no time gets no clock.
+            if (message.codeExpiry == null) message.time else clockLeft(left),
+        ) {
+            copyCode(context, code.value)
         }
     }
 }
 
-/** A journey ahead. A cancelled one shows until its day passes. */
+/** "4:12", or "2 h" for a code that lasts long. */
+internal fun clockLeft(left: Long): String {
+    val seconds = (left.coerceAtLeast(0) + 999) / 1000
+    return if (seconds >= 3600) "${(seconds + 3599) / 3600} h" else "%d:%02d".format(Locale.ROOT, seconds / 60, seconds % 60)
+}
+
+/** What has to be paid, then what went out this month. */
+@Composable
+internal fun MoneyTop(state: AppState, go: (Screen) -> Unit) {
+    val today = LocalDate.now()
+    val due = remember(state.payments, state.dues, state.prefs) { state.toPay(today).take(2) }
+    val spent = remember(state.payments, state.prefs, today) { spending(state.money, today, ZoneId.systemDefault()) }
+    Column(Modifier.padding(bottom = 8.dp)) {
+        if (due.isNotEmpty()) {
+            SectionHead("Due next")
+            due.forEach { bill ->
+                val day = bill.money.due ?: return@forEach
+                val late = day < today
+                DueItem(
+                    if (bill.money.channel == Channel.Card) Glyph.Card else Glyph.Receipt,
+                    bill.friendlyName(state),
+                    listOfNotNull(
+                            if (late) "Was due " + inline(day) else nextDay(day, today),
+                            bill.money.minimumDue?.let { "at least " + it.show() },
+                        )
+                        .joinToString(", "),
+                    bill.money.amount?.show().orEmpty(),
+                    late,
+                ) {
+                    go(Screen(Page.Transaction, bill.id))
+                }
+            }
+            val last = due.last()
+            Spacer(Modifier.height(4.dp))
+            RowActions(
+                listOf(
+                    Part("Open the bill", Glyph.Receipt, "Open the bill from " + last.friendlyName(state)) { go(Screen(Page.Transaction, last.id)) },
+                    Part("Remind me", Glyph.Bell, "Remind me about " + last.friendlyName(state)) { go(billReminder(last)) },
+                )
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+        if (spent.total.minor > 0) BigSum("Spent in " + today.format(DateTimeFormatter.ofPattern("LLLL")), spent.total.show()) { go(Screen(Page.Finance)) }
+        else MenuRow(Glyph.Wallet, "Bills and spending", "What your bank texts say", quiet = true) { go(Screen(Page.Finance)) }
+    }
+}
+
+/** "Novabank card 4021": the name the bank uses, with the card when there is one. */
+private fun Payment.friendlyName(state: AppState): String {
+    val name = state.owner(message.number)?.name ?: friendlySender(message.number, listOf(message.label))
+    val card = billName()
+    return if (card.startsWith("Card ending ")) card.replace("Card ending", "$name card") else card.replace(sender, name)
+}
+
+/** What comes to the door today, then what is ahead, then the texts. */
+@Composable
+internal fun UpdatesTop(state: AppState, go: (Screen) -> Unit) {
+    val context = LocalContext.current
+    val coming = comingUp(state).filterNot { it.id.startsWith("parcel-") || it.id.startsWith("bill-") }.take(3)
+    val gone = state.journeys.filter { it.trip.cancelled }
+    val parcels = state.parcels.take(4)
+    Column(Modifier.padding(bottom = 8.dp)) {
+        if (parcels.isNotEmpty()) {
+            val first = parcels.first()
+            SectionHead(first.delivery.stage.title)
+            parcels.forEach { parcel ->
+                val code = if (parcel === first) driverCode(parcel, state.codes) else null
+                ParcelRow(parcel, code?.value, first.delivery.stage == parcel.delivery.stage, go)
+                if (parcel === first && parcel.delivery.stage != Stage.Missed) {
+                    val done = parcel.delivery.stage.step
+                    Steps(done, 4, "Step $done of 4", Modifier.padding(top = 4.dp, bottom = 12.dp))
+                    val link = remember(parcel) { findLinks(parcel.message.label).firstOrNull { it.target.startsWith("http") }?.target }
+                    RowActions(
+                        listOfNotNull(
+                            code?.let { Part("Copy ${it.spaced}", Glyph.Copy) { copyText(context, it.value) } },
+                            if (link != null) Part("Track", Glyph.Open) { launchExternal(context, Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
+                            else Part("Open the text", Glyph.Message) { go(Screen(Page.Chat, parcel.message.number)) },
+                        )
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        gone.forEach { TripRow(it, go) }
+        if (coming.isNotEmpty()) {
+            SectionHead("Next", action = "See all") { go(Screen(Page.Upcoming)) }
+            coming.forEach { next ->
+                ChirlRow(
+                    AnnotatedString(next.title),
+                    detail = AnnotatedString(next.inDay()),
+                    lead = { DayMark(next.day) },
+                    trail = { Onward() },
+                ) {
+                    go(next.target)
+                }
+            }
+        } else MenuRow(Glyph.Calendar, "Coming up", "Everything your texts mention, by day", quiet = true) { go(Screen(Page.Upcoming)) }
+    }
+}
+
+/** The four steps a parcel takes: ordered, sent, on the road today, and at your door. */
+private val Stage.step
+    get() =
+        when (this) {
+            Stage.Shipped -> 2
+            Stage.OutForDelivery, Stage.Missed -> 3
+            Stage.Delivered -> 4
+        }
+
+/** The code the driver asks for. It comes in a text of its own, on the same day and from the same shop. */
+private fun driverCode(parcel: Parcel, codes: List<Interaction>): Code? =
+    codes.firstOrNull {
+        it.address == parcel.message.address && codePurpose(it.label) == "Delivery" &&
+            kotlin.math.abs(it.timestamp - parcel.message.timestamp) < 24 * 3_600_000L
+    }?.code
+
+/** A journey that was called off. It shows until its day passes. */
 @Composable
 private fun TripRow(journey: Journey, go: (Screen) -> Unit) {
     val t = journey.trip
-    val (coach, seat) = t.place()
-    val at = listOfNotNull(t.day?.let { nextDay(it) }, t.time?.format(DateTimeFormatter.ofPattern("HH:mm"))).joinToString(" ")
     MenuRow(
         t.kind.icon(),
         t.route() ?: listOfNotNull(t.kind.title, t.number).joinToString(" "),
-        listOfNotNull(
-                if (t.cancelled) "Cancelled" else null,
-                at.ifEmpty { null },
-                coach?.let { "coach $it" },
-                seat?.let { "seat $it" },
-                if (seat == null) "PNR ${t.pnr}" else null,
-            )
-            .joinToString(", "),
-        alert = t.cancelled,
+        listOfNotNull("Cancelled", t.day?.let { nextInline(it) }, "PNR ${t.pnr}").joinToString(", "),
+        alert = true,
     ) {
         go(Screen(Page.Trip, t.pnr))
     }
@@ -99,112 +210,78 @@ private fun TripRow(journey: Journey, go: (Screen) -> Unit) {
 
 /** A parcel on its way. Tapping it opens the shop's texts. */
 @Composable
-private fun ParcelRow(parcel: Parcel, go: (Screen) -> Unit) {
+private fun ParcelRow(parcel: Parcel, code: String?, underHead: Boolean, go: (Screen) -> Unit) {
     val d = parcel.delivery
+    val shop = friendlySender(parcel.message.number, listOf(parcel.message.label))
+    val stage = if (d.stage != Stage.Shipped || d.expected == null) d.stage.title.takeUnless { underHead } else "Arriving " + nextInline(d.expected)
     MenuRow(
         if (d.stage == Stage.Missed) Glyph.Warn else Glyph.Box,
         (d.item ?: d.order?.let { "Order $it" } ?: "Parcel").replaceFirstChar(Char::uppercase),
-        // A plain phrase, not facts glued together: "Arriving today, from JM-SHOPIX-S".
-        stageLine(d.stage, d.expected) + ", from " + parcel.message.number,
+        if (code != null) "Give the driver code $code" else listOfNotNull(stage, "from $shop").joinToString(", ").replaceFirstChar(Char::uppercase),
         alert = d.stage == Stage.Missed,
+        quiet = true,
+        trail = {},
     ) {
         go(Screen(Page.Chat, parcel.message.number))
     }
 }
 
-private fun stageLine(stage: Stage, expected: LocalDate?): String =
-    if (stage != Stage.Shipped || expected == null) stage.title else "Arriving " + nextInline(expected)
-
-/** Coupons that still work, then the rule that clears old ones. */
+/** Coupons that still work. [texts] are the ones of this lane, and [clear] takes those that are over. */
 @Composable
-internal fun OffersTop(state: AppState, keep: () -> Unit) {
+internal fun OffersTop(state: AppState, texts: List<Conversation>, go: (Screen) -> Unit, clear: (List<Interaction>) -> Unit) {
     val context = LocalContext.current
-    val days = state.prefs?.offersFor ?: 0
-    Column(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
-        state.offers.take(4).forEach { offer -> Coupon(offer) { copyText(context, offer.code) } }
-        Column {
-            MenuRow(
-                Glyph.Bin,
-                "Clear old offers",
-                if (days == 0) "Off. Offers stay until you delete them" else "Older than $days days go to Trash",
-                click = keep,
-            )
-        }
-    }
-}
-
-/** One coupon, with its code where scissors would cut. */
-@Composable
-private fun Coupon(offer: Offer, copy: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    SpeakCard(
-        color = colors.surfaceContainer,
-        ink = colors.onSurface,
-        shape = Corners.SmallCard,
-        padding = PaddingValues(horizontal = 16.dp, vertical = 15.dp),
-        gap = 12.dp,
-    ) {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-            Text(offer.message.number, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            offer.ends?.let { Text("Ends " + nextInline(it), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
-        }
-        Text(offer.title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val line = colors.outline
-            Box(
-                Modifier.weight(1f).heightIn(min = 48.dp).drawBehind {
-                    val width = 2.dp.toPx()
-                    drawRoundRect(
-                        line,
-                        Offset(width / 2, width / 2),
-                        Size(size.width - width, size.height - width),
-                        CornerRadius(14.dp.toPx()),
-                        Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))),
-                    )
-                }
-                    .padding(horizontal = 14.dp),
-                Alignment.CenterStart,
-            ) {
-                Text(offer.code, style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, letterSpacing = .05.em))
+    val today = LocalDate.now()
+    val over by
+        produceState(emptyList<Interaction>(), texts, state.prefs?.stars, today) {
+            value = withContext(Dispatchers.Default) {
+                ended(texts.flatMap { it.messages }, today, ZoneId.systemDefault()).filter { state.prefs?.starred(it) != true }
             }
-            CopyDot("Copy " + offer.code, colors.secondaryContainer, copy)
+        }
+    Column(Modifier.padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.heightIn(min = 48.dp).padding(start = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+            Icon(Glyph.BellOff, null, Modifier.size(20.dp), quiet)
+            Text("Offers never make a sound", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = quiet)
+            if (over.isNotEmpty())
+                TextButton({ clear(over) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("Clear ${over.size} ended", style = MaterialTheme.typography.labelLarge)
+                }
+        }
+        state.offers.take(4).forEach { offer ->
+            CouponCard(
+                friendlySender(offer.message.number, listOf(offer.message.label)),
+                offer.title,
+                offer.ends?.let { if (it == today) "Ends tonight" else "Ends " + nextInline(it) },
+                offer.ends == today,
+                offer.code,
+                { go(Screen(Page.Chat, offer.message.number)) },
+            ) {
+                offer.code?.let { copyText(context, it) }
+            }
         }
     }
 }
 
-/** Select, Trash and Spam, which do not need a place of their own at the top. */
+/** What Messages does not need at the top of every day. */
 @Composable
-internal fun MoreMenu(go: (Screen) -> Unit, select: (() -> Unit)?) {
+internal fun MoreMenu(go: (Screen) -> Unit, select: (() -> Unit)?, unreadOnly: Boolean, unread: (() -> Unit)?) {
     var open by remember { mutableStateOf(false) }
+    @Composable
+    fun Item(label: String, icon: ImageVector, act: () -> Unit) =
+        DropdownMenuItem({ Text(label) }, { open = false; act() }, leadingIcon = { Icon(icon, null) })
     Box {
         SpringIconButton({ open = true }) { Icon(Glyph.More, "More") }
         DropdownMenu(open, { open = false }) {
-            if (select != null)
-                DropdownMenuItem(
-                    { Text("Select") },
-                    { open = false; select() },
-                    leadingIcon = { Icon(Glyph.Done, null) },
-                )
-            DropdownMenuItem(
-                { Text("Inbox rules") },
-                { open = false; go(Screen(Page.Rules)) },
-                leadingIcon = { Icon(Glyph.Tune, null) },
-            )
-            DropdownMenuItem(
-                { Text("Scheduled texts") },
-                { open = false; go(Screen(Page.Scheduled)) },
-                leadingIcon = { Icon(Glyph.Clock, null) },
-            )
-            DropdownMenuItem(
-                { Text("Trash") },
-                { open = false; go(Screen(Page.Trash)) },
-                leadingIcon = { Icon(Glyph.Bin, null) },
-            )
-            DropdownMenuItem(
-                { Text("Spam protection") },
-                { open = false; go(Screen(Page.Protection)) },
-                leadingIcon = { Icon(Glyph.Shield, null) },
-            )
+            select?.let { Item("Select", Glyph.Done, it) }
+            unread?.let { Item(if (unreadOnly) "Show all" else "Only unread", Glyph.Message, it) }
+            Item("Scheduled texts", Glyph.Clock) { go(Screen(Page.Scheduled)) }
+            Item("Archived", Glyph.Archive) { go(Screen(Page.Archived)) }
+            Item("Trash", Glyph.Bin) { go(Screen(Page.Trash)) }
+            Item("Inbox rules", Glyph.Tune) { go(Screen(Page.Rules)) }
+            Item("Spam protection", Glyph.Shield) { go(Screen(Page.Protection)) }
+            // On the other tabs these two are buttons in the header.
+            Item("Notifications", Glyph.Bell) { go(Screen(Page.Notifications)) }
+            Item("Settings", Glyph.Sliders) { go(Screen(Page.Settings)) }
         }
     }
 }
@@ -215,7 +292,7 @@ private val Lane.holds
         when (this) {
             Lane.Personal -> "People you know"
             Lane.Money -> "Payments, bills, banks"
-            Lane.Updates -> "Codes, parcels, trips, tickets"
+            Lane.Updates -> "Codes, parcels, trips"
             Lane.Offers -> "Quiet, no sound"
         }
 
@@ -226,16 +303,20 @@ internal fun MoveSheet(who: String?, now: Lane?, cancel: () -> Unit, block: (() 
     ChirlSheet(
         if (who != null) "Move $who" else "Move to",
         cancel,
-        "New texts from this sender will go there too. Your choice always beats Chirl’s.",
+        if (who != null) "Every text from them goes there, old and new." else "Every text from these senders goes there, old and new.",
     ) {
         LanePicks(chosen) { chosen = it }
         Joined(
             listOfNotNull(
-                block?.let { Part("Block sender", Glyph.Shield, tap = it) },
-                Part("Move", Glyph.Swap, enabled = chosen != null && chosen != now) { chosen?.let(move) },
+                block?.let { Part("Block ${who ?: "sender"}", Glyph.Block, danger = true, tap = it) },
+                Part(
+                    if (chosen == null || chosen == now) "Move" else "Move to ${chosen?.title}",
+                    Glyph.Swap,
+                    share = 1.3f,
+                    enabled = chosen != null && chosen != now,
+                ) { chosen?.let(move) },
             ),
             main = if (block != null) 1 else 0,
-            height = 60.dp,
         )
     }
 }

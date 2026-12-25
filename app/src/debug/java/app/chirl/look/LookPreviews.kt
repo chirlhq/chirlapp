@@ -51,6 +51,22 @@ internal fun LookSamples() {
                 CloseDot({})
                 PlusButton("New reminder") {}
             }
+            ChipBar { listOf("Personal", "Money", "Updates", "Offers").forEachIndexed { i, name -> PickChip(name, i == 0, 2 - i) {} } }
+            CodeStrip("Quikpy login code", "482 913", "4 8 2 9 1 3", "4:12") {}
+            DueItem(Glyph.Card, "Novabank card 4021", "Monday, at least ₹320", "₹6,310", late = false) {}
+            BigSum("Spent in December", "₹18,420") {}
+            Steps(3, 4, "Step 3 of 4")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                DayTile("26", "Sat", "Saturday")
+                QuietButton("Select all") {}
+            }
+            CouponCard("Fresho", "40% off vegetables", "Ends tonight", true, "GREEN40", {}) {}
+            TalkPill(Glyph.In, "Talked for 28 minutes", "18:32, on Personal", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer) {}
+            OnlyYou("Vegetarian. Loves filter coffee.") {}
+            NextStrip(Glyph.Bell, "Return the sketches", ", tomorrow 09:00", quiet = true) {}
+            AskRow(Glyph.Clock, "Send later", "Write now, it goes out at a time you choose") {}
+            FindField("", "Name or number") {}
+            WaitingRows(2)
             BigButton("Save reminder", icon = Glyph.Bell) {}
             QuickRow("On my way", Glyph.Send) {}
             WeekStrip(

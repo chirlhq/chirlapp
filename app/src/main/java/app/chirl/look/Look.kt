@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -115,7 +116,7 @@ internal fun Lead(
 }
 
 /** Keeps what is left of a sideways flick, which would otherwise turn to the next tab. */
-private object KeepFlick : NestedScrollConnection {
+internal object KeepFlick : NestedScrollConnection {
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
         Offset(available.x, 0f)
 
@@ -137,7 +138,7 @@ internal fun PickRow(modifier: Modifier = Modifier, chips: @Composable RowScope.
 
 /** One of several choices in a row. The chosen one fills. */
 @Composable
-internal fun PickChip(label: String, on: Boolean, count: Int = 0, counted: String = "unread", choose: () -> Unit) {
+internal fun PickChip(label: String, on: Boolean, count: Int = 0, counted: String = "unread", inset: Dp = 17.dp, choose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         selected = on,
@@ -151,7 +152,7 @@ internal fun PickChip(label: String, on: Boolean, count: Int = 0, counted: Strin
         contentColor = if (on) colors.onPrimary else colors.onSurface,
     ) {
         Row(
-            Modifier.padding(horizontal = 17.dp),
+            Modifier.padding(horizontal = inset),
             horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {

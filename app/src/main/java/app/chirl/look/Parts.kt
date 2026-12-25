@@ -65,6 +65,8 @@ internal object Corners {
     val Theirs = tail(22.dp, 5.dp)
     /** The box you write in points at Send. */
     val Write = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp, bottomEnd = 8.dp, bottomStart = 30.dp)
+    /** The same for a chat, as round as the bubbles above it. */
+    val Text = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 8.dp, bottomStart = 22.dp)
     val Ask = tail(30.dp, 8.dp)
     val Note = RoundedCornerShape(22.dp)
     val Tile = RoundedCornerShape(18.dp)
@@ -74,6 +76,8 @@ internal object Corners {
     val Sheet = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)
     /** The same sheet when it stands at the end of a wide screen. */
     val SideSheet = RoundedCornerShape(topStart = 36.dp, bottomStart = 36.dp)
+    /** The top of a chat, open towards what was said. */
+    val Head = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp)
     val Who = RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp)
 
     private fun tail(round: Dp, tail: Dp) =
@@ -401,13 +405,21 @@ internal fun SaidPill(
 
 /** The bubble of a text, yours or theirs. */
 @Composable
-internal fun Said(mine: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun Said(
+    mine: Boolean,
+    modifier: Modifier = Modifier,
+    /** Only the last of several texts in a row has the tail. */
+    tail: Boolean = true,
+    /** It did not go out. */
+    failed: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        modifier.widthIn(max = 300.dp),
-        shape = if (mine) Corners.Mine else Corners.Theirs,
-        color = if (mine) colors.primary else colors.surfaceContainerHigh,
-        contentColor = if (mine) colors.onPrimary else colors.onSurface,
+        modifier.widthIn(max = 292.dp),
+        shape = if (!tail) Corners.Note else if (mine) Corners.Mine else Corners.Theirs,
+        color = if (failed) colors.errorContainer else if (mine) colors.primary else colors.surfaceContainer,
+        contentColor = if (failed) colors.onErrorContainer else if (mine) colors.onPrimary else colors.onSurface,
         content = content,
     )
 }

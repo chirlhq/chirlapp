@@ -4,7 +4,6 @@ import app.chirl.look.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -13,6 +12,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.chirl.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import app.chirl.art.Art
+import app.chirl.art.EmptyState
+import app.chirl.smart.writtenMost
 import app.chirl.sms.groupId
 
 /** More people than this makes most carriers refuse a group message. */
@@ -26,7 +33,6 @@ internal fun ColumnScope.NewMessage(
     go: (Screen) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf(start) }
-    var group by rememberSaveable { mutableStateOf(false) }
     var chosen by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val shared by model.shared.collectAsState()
     fun open(number: String) {
@@ -34,35 +40,22 @@ internal fun ColumnScope.NewMessage(
         go(Screen(Page.Chat, number))
     }
     fun pick(number: String) {
-        if (!group) open(number)
-        else {
-            chosen =
-                when {
-                    number in chosen -> chosen - number
-                    chosen.size < MAX_GROUP -> chosen + number
-                    else -> {
-                        model.notices.fail("A group message can have up to $MAX_GROUP people")
-                        chosen
-                    }
+        chosen =
+            when {
+                number in chosen -> chosen - number
+                chosen.size < MAX_GROUP -> chosen + number
+                else -> {
+                    model.notices.fail("A group message can have up to $MAX_GROUP people")
+                    chosen
                 }
-            query = ""
-        }
+            }
+        query = ""
     }
     shared?.let { SharedBanner(it, model::dropShared) }
-    ConnectField(query, { query = it }, "Name or number", Modifier.fillMaxWidth())
+    FindField(query, "Name or number") { query = it }
     if (chosen.isNotEmpty())
-        FlowRow(
-            Modifier.padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            chosen.forEach { number ->
-                InputChip(
-                    true,
-                    { chosen = chosen - number },
-                    { Text(state.owner(number)?.name ?: number) },
-                    trailingIcon = { Icon(Glyph.Close, "Remove", Modifier.size(18.dp)) },
-                )
-            }
+        FlowRow(Modifier.padding(top = 12.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+            chosen.forEach { number -> ChosenChip(state.owner(number)?.first ?: number) { chosen = chosen - number } }
         }
     val address = query.trim()
     val typed =
@@ -71,59 +64,72 @@ internal fun ColumnScope.NewMessage(
         remember(address, state.people) {
             state.contacts.filter { it.matches(address) }.flatMap { p -> p.numbers.map { p to it } }
         }
-    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
-        if (!group && address.isEmpty())
-            item(key = "group") {
-                MenuRow(Glyph.AddPerson, "New group", "Everyone sees every reply") {
-                    group = true
-                }
-            }
-        if (typed && found.none { matchNumber(it.second, address) })
-            item(key = "typed") {
-                MenuRow(
-                    Glyph.Message,
-                    address,
-                    if (group) "Add this number" else "Write message",
-                ) {
-                    pick(address)
-                }
-            }
-        items(found, key = { it.first.id + "/" + it.second }) { (person, number) ->
-            PersonLine(
-                person,
-                number,
-                trail = if (group) ({ CheckBox(number in chosen, Modifier.padding(end = 4.dp)) }) else null,
+    val most =
+        remember(state.conversations, state.people) {
+            writtenMost(state.conversations.flatMap { it.messages }, System.currentTimeMillis())
+                .mapNotNull { key -> state.owner(key)?.let { who -> who to (who.numbers.firstOrNull { addressKey(it) == key } ?: who.phone) } }
+        }
+    fun LazyListScope.people(list: List<Pair<Person, String>>, key: String) =
+        items(list, key = { key + it.first.id + "/" + it.second }) { (person, number) ->
+            val on = number in chosen
+            ChirlRow(
+                AnnotatedString(person.name),
+                Modifier.semantics { selected = on },
+                detail = AnnotatedString(app.chirl.phone.displayNumber(number)),
+                lead = { Face(person) },
+                trail = { CheckBox(on) },
             ) {
                 pick(number)
             }
         }
+    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+        if (typed && found.none { matchNumber(it.second, address) })
+            item(key = "typed") {
+                // One number that nobody has saved is almost always one person to write to.
+                MenuRow(Glyph.Message, address, if (chosen.isEmpty()) "Write message" else "Add this number") {
+                    if (chosen.isEmpty()) open(address) else pick(address)
+                }
+            }
+        if (address.isEmpty() && most.isNotEmpty()) {
+            item(key = "most") { SectionHead("You write to them most") }
+            people(most, "most-")
+            item(key = "everyone") { SectionHead("Everyone") }
+        }
+        people(if (address.isEmpty()) found.filter { it !in most } else found, "")
         if (found.isEmpty() && !typed)
             item {
-                Text(
-                    if (address.isEmpty()) "No contacts yet" else "No matches",
-                    Modifier.padding(16.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (address.isEmpty()) EmptyState(Art.CardFile, "No contacts yet", "You can still type a number.")
+                else EmptyState(Art.CardFile, "No matches")
             }
     }
-    if (group)
-        SpringButton(
-            { open(if (chosen.size == 1) chosen.single() else groupId(chosen)) },
-            Modifier.fillMaxWidth().padding(vertical = 8.dp).heightIn(min = 48.dp),
-            enabled = chosen.isNotEmpty(),
+    if (chosen.isNotEmpty())
+        BigButton(
+            if (chosen.size > 1) "Write to ${chosen.size} people" else "Write to " + (state.owner(chosen.single())?.first ?: chosen.single()),
+            Modifier.padding(top = 8.dp, bottom = 16.dp),
+            icon = Glyph.Message,
         ) {
-            Text(if (chosen.size > 1) "Write to ${chosen.size} people" else "Write message")
-            Spacer(Modifier.width(8.dp))
-            Icon(Glyph.Send, null)
+            open(if (chosen.size == 1) chosen.single() else groupId(chosen))
         }
+}
+
+/** Someone who gets the text. A tap takes them out again. */
+@Composable
+private fun ChosenChip(name: String, remove: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(remove, Modifier.semantics { contentDescription = "Remove $name" }, shape = Corners.button(48.dp), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+        Row(Modifier.heightIn(min = 48.dp).padding(start = 16.dp, end = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Text(name, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+            Icon(Glyph.Close, null, Modifier.size(18.dp))
+        }
+    }
 }
 
 @Composable
 private fun SharedBanner(shared: Shared, drop: () -> Unit) {
     Surface(
         Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = Corners.Note,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Row(
             Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
@@ -145,7 +151,6 @@ private fun SharedBanner(shared: Shared, drop: () -> Unit) {
 }
 
 /** Who is in a group, and whether it may ring. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GroupSheet(
     members: List<String>,
@@ -155,31 +160,22 @@ internal fun GroupSheet(
     go: (Screen) -> Unit,
     dismiss: () -> Unit,
 ) {
-    ModalBottomSheet(dismiss) {
-        LazyColumn(Modifier.padding(horizontal = 16.dp)) {
-            item {
-                Text(
-                    "${members.size} people",
-                    Modifier.padding(8.dp),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-            }
-            items(members) { number ->
+    ChirlSheet("${members.size} people", dismiss, "Everyone sees every reply.") {
+        Column {
+            members.forEach { number ->
                 val person = state.owner(number)
-                PersonLine(person ?: Person("", number, number, hue = 3), number) {
+                PersonLine(person ?: Person("", number, number, hue = 3)) {
                     dismiss()
                     go(person?.let { Screen(Page.Timeline, it.id) } ?: Screen(Page.Unknown, number))
                 }
             }
-            item {
-                SwitchRow(
-                    Glyph.BellOff,
-                    "Mute",
-                    "New messages arrive without an alert.",
-                    muted,
-                    change = mute,
-                )
-            }
+            SwitchRow(
+                Glyph.BellOff,
+                "Mute",
+                "New messages arrive without an alert.",
+                muted,
+                change = mute,
+            )
         }
     }
 }

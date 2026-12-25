@@ -28,6 +28,8 @@ internal class Part(
     val enabled: Boolean = true,
     /** Null for an action that happens at once. */
     val chosen: Boolean? = null,
+    /** Red words, for what is hard to take back. */
+    val danger: Boolean = false,
     val tap: () -> Unit,
 )
 
@@ -64,7 +66,7 @@ internal fun Joined(
             part.enabled,
             if (tight) Corners.button(tallest) else Corners.beside(i, parts.size, Corners.round(tallest)),
             if (i == main) strong else quiet,
-            if (i == main) onStrong else ink,
+            if (i == main) onStrong else if (part.danger) MaterialTheme.colorScheme.error else ink,
             interactionSource = touches,
         ) {
             val icon: @Composable () -> Unit = {

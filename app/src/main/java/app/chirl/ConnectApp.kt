@@ -185,15 +185,16 @@ fun ConnectApp(model: ConnectModel) {
                     val shown = active?.toRoute<Screen>()
                     // Room for the list and a page side by side, as on an unfolded phone.
                     val wide = twoPanes()
+                    val colors = MaterialTheme.colorScheme
                     val band by
                         androidx.compose.animation.animateColorAsState(
-                            if (!wide && (shown?.page == Page.Timeline || shown?.page == Page.Unknown))
-                            {
-                                val who = if (shown.page == Page.Timeline) state.directory.person(shown.id) else null
-                                if (shown.page == Page.Timeline && who == null) MaterialTheme.colorScheme.background
-                                else hueOf(who).shape
-                            }
-                            else MaterialTheme.colorScheme.background,
+                            when (shown?.page.takeUnless { wide }) {
+                                Page.Timeline -> state.directory.person(shown?.id)?.let { hueOf(it).shape } ?: colors.background
+                                Page.Unknown -> hueOf(null).shape
+                                // The top of a chat has a quiet ground of its own.
+                                Page.Chat -> colors.surfaceContainerLow
+                                else -> colors.background
+                            },
                             if (prefs.reducedMotion) snap() else androidx.compose.animation.core.tween(180),
                             label = "band",
                         )
@@ -288,7 +289,7 @@ fun ConnectApp(model: ConnectModel) {
                             Page.Trip -> TripScreen(route.id.orEmpty(), state, model, go)
                             Page.Rules -> app.chirl.chat.RulesScreen(state, model::change)
                             Page.Scheduled ->
-                                app.chirl.chat.ScheduledList(state, go, model::retry)
+                                app.chirl.chat.ScheduledList(state, go, model)
                             Page.Schedule ->
                                 app.chirl.chat.ScheduleScreen(
                                     route,
@@ -608,9 +609,10 @@ private fun Tabs(
             key = { tabs[it] },
         ) { i ->
             Column(Modifier.fillMaxSize()) {
-                if (bars) Header(tabs[i], null, go)
+                val head = remember { Head() }
+                if (bars) Header(tabs[i], null, go, head)
                 // A page out of sight lets go of the bars and of Back.
-                CompositionLocalProvider(LocalPageActive provides (i == pager.targetPage)) {
+                CompositionLocalProvider(LocalPageActive provides (i == pager.targetPage), LocalHead provides head) {
                     Box(Modifier.weight(1f)) { page(tabs[i]) }
                 }
             }
@@ -656,7 +658,7 @@ private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit, head: 
                             // Two lines stand closer together.
                             head?.detail != null -> it.copy(fontSize = 24.sp, lineHeight = 29.sp)
                             back != null -> it.copy(fontSize = 24.sp, lineHeight = 32.sp)
-                            page == Page.Activity -> it.copy(fontSize = 28.sp, lineHeight = 36.sp)
+                            page == Page.Activity || page == Page.Messages -> it.copy(fontSize = 28.sp, lineHeight = 36.sp)
                             else -> it.copy(fontSize = 32.sp, lineHeight = 40.sp)
                         }
                     },
@@ -667,7 +669,10 @@ private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit, head: 
         // Contacts has its own search field under the title.
         if (page in tabs && page != Page.Contacts)
             SpringIconButton({ go(Screen(Page.Search)) }) { Icon(Glyph.Search, "Search") }
-        if (page == Page.Activity || page == Page.Messages)
+        head?.end?.invoke()
+        // Messages fills its own end, with these two in its menu.
+        if (page == Page.Messages) return@Row
+        if (page == Page.Activity)
             SpringIconButton({ go(Screen(Page.Notifications)) }) { Icon(Glyph.Bell, "Notifications") }
         if (page == Page.Calls)
             SpringIconButton({ go(Screen(Page.Calling)) }) { Icon(Glyph.Sliders, "Call settings") }

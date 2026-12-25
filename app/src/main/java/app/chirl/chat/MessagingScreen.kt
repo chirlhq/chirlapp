@@ -6,18 +6,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.chirl.*
 import app.chirl.phone.placeVoiceCall
-import app.chirl.sms.TRASH_DAYS
 import kotlinx.coroutines.launch
 
 internal fun AppState.owner(number: String) =
@@ -44,7 +41,8 @@ fun MessagingScreen(
         model.moveToTrash(events)
     }
     Box(Modifier.fillMaxSize().imePadding()) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    // A chat's top reaches both edges, so it keeps its own distance from them.
+    Column(Modifier.fillMaxSize().padding(horizontal = if (route.page == Page.Chat) 0.dp else 16.dp)) {
         state.moving?.let { (done, total) ->
             LinearProgressIndicator(
                 { done.toFloat() / maxOf(total, 1) },
@@ -63,11 +61,11 @@ fun MessagingScreen(
             Page.Trash -> TrashList(state, model)
             Page.Codes -> CodesList(state, go, ::trash)
             Page.Starred -> StarredList(state, go, model)
-            Page.Archived -> 
+            Page.Archived ->
                 Inbox(state, go, model, covering, ::trash, archive = true)
             Page.NewMessage -> NewMessage(number, state, model, go)
             Page.Chat ->
-                if (state.grants[Access.Sms] == Grant.Ready) 
+                if (state.grants[Access.Sms] == Grant.Ready)
                     Thread(number, state, go, model, back, ::trash, route.item)
                 else Handoff(number, state, go, model, back)
             else -> Unit
@@ -108,29 +106,22 @@ private fun ColumnScope.Handoff(
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
             if (it != null) photo = it
         }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        BackButton(back)
-        TextButton(
-            {
-                go(
-                    person?.let { Screen(Page.Timeline, it.id) }
-                        ?: Screen(Page.Unknown, number)
-                )
-            },
-            Modifier.weight(1f),
-        ) {
-            Text(
-                person?.name ?: number,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
-        SpringIconButton({ placeVoiceCall(context, number) }) {
-            Icon(Glyph.Phone, "Call")
-        }
-        VideoButton(person, number)
-    }
+    var video by remember { mutableStateOf(false) }
+    val details = { go(person?.let { Screen(Page.Timeline, it.id) } ?: Screen(Page.Unknown, number)) }
+    ThreadTop(
+        number,
+        person,
+        emptyList(),
+        person?.name ?: senderTitle(number, emptyList()),
+        "Your SMS app sends this one",
+        state,
+        go,
+        back,
+        open = details,
+        call = { placeVoiceCall(context, number) },
+        menu = listOf(Part("Video call", Glyph.Video) { video = true }, Part("Details", Glyph.Person, tap = details)),
+    )
+    if (video) VideoSheet(person ?: Person("", number, number, hue = 3), number) { video = false }
     Spacer(Modifier.weight(1f))
     Text(
         if (failed) "Couldn’t open an SMS app. Your text is still here."
@@ -140,11 +131,11 @@ private fun ColumnScope.Handoff(
             "Review and send in your SMS app. This draft stays here until you clear it.",
         style = MaterialTheme.typography.bodySmall,
         color = if (failed) colors.error else colors.onSurfaceVariant,
-        modifier = Modifier.padding(12.dp),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
     )
     if (photo != null) TextButton({ photo = null }) { Text("Remove photo") }
     Row(
-        Modifier.padding(bottom = 10.dp),
+        Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SpringIconButton({ picker.launch("image/*") }) {
@@ -160,14 +151,8 @@ private fun ColumnScope.Handoff(
             enabled = state.drafts != null,
             placeholder = { Text("Message") },
             maxLines = 4,
-            shape = RoundedCornerShape(26.dp),
-            colors =
-                TextFieldDefaults.colors(
-                    focusedIndicatorColor =
-                        androidx.compose.ui.graphics.Color.Transparent,
-                    unfocusedIndicatorColor =
-                        androidx.compose.ui.graphics.Color.Transparent,
-                ),
+            shape = Corners.Text,
+            colors = bare(colors.surfaceContainer),
         )
         Spacer(Modifier.width(6.dp))
         SpringFilledIconButton(

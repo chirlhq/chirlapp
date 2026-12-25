@@ -32,6 +32,7 @@ import app.chirl.model.TrashBin
 import app.chirl.smart.rewritten
 import app.chirl.reminders.RemindersRepository
 import app.chirl.sms.CodeCleanup
+import app.chirl.sms.Hold
 import app.chirl.sms.MmsGateway
 import app.chirl.sms.Planned
 import app.chirl.sms.PlannedTexts
@@ -527,6 +528,19 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
             val saved = attempt { waiting = planned.edit(text) }
             if (saved && !waiting) notices.fail(GONE_OUT)
             done(saved)
+        }
+    }
+
+    /** Sends a text that waited for the person. It goes through the same door, so it cannot go twice. */
+    fun sendPlanned(text: Planned) {
+        viewModelScope.launch {
+            var waiting = true
+            val saved = attempt {
+                waiting = planned.edit(text.copy(at = System.currentTimeMillis(), hold = Hold.None, sending = false))
+                if (waiting) planned.reconcile()
+            }
+            if (!saved) notices.fail("Couldn’t send this text. Try again.")
+            else if (!waiting) notices.fail(GONE_OUT)
         }
     }
 

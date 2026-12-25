@@ -5,11 +5,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -45,7 +43,7 @@ internal fun Coming.line(): String =
     listOf(listOfNotNull(nextDay(day), clock()).joinToString(" "), detail).filter { it.isNotEmpty() }.joinToString(", ")
 
 /** The same without the day, for a list that has the day beside it. */
-private fun Coming.inDay(): String =
+internal fun Coming.inDay(): String =
     listOfNotNull(clock(), detail.ifEmpty { null }).joinToString(", ").replaceFirstChar(Char::uppercase)
 
 /** What the texts and your own reminders say is ahead, soonest first. */
@@ -158,7 +156,7 @@ internal fun UpcomingScreen(state: AppState, go: (Screen) -> Unit) {
         days.forEach { (day, list) ->
             item(key = day.toString()) {
                 Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(12.dp)) {
-                    DayMark(day)
+                    Box(Modifier.padding(top = 10.dp).semantics { heading() }) { DayMark(day) }
                     Column(Modifier.weight(1f)) {
                         list.forEach { MenuRow(it.icon, it.title, it.inDay(), warm = it.asked, trail = {}) { go(it.target) } }
                     }
@@ -170,23 +168,11 @@ internal fun UpcomingScreen(state: AppState, go: (Screen) -> Unit) {
 
 /** "26" over "Sat", or over "Jan" when it is more than a week away. */
 @Composable
-private fun DayMark(day: LocalDate) {
+internal fun DayMark(day: LocalDate) {
     val today = LocalDate.now()
-    Capped {
-        Column(
-            Modifier.width(46.dp).padding(top = 12.dp).semantics(mergeDescendants = true) {
-                heading()
-                contentDescription = nextDay(day)
-            },
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("${day.dayOfMonth}", Modifier.silent(), style = MaterialTheme.typography.titleLarge.copy(fontSize = 27.sp, lineHeight = 30.sp))
-            Text(
-                if (day == today) "Today" else day.format(DateTimeFormatter.ofPattern(if (day < today.plusDays(7)) "EEE" else "MMM")),
-                Modifier.silent(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+    DayTile(
+        "${day.dayOfMonth}",
+        if (day == today) "Today" else day.format(DateTimeFormatter.ofPattern(if (day < today.plusDays(7)) "EEE" else "MMM")),
+        nextDay(day),
+    )
 }
