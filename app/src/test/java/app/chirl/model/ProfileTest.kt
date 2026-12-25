@@ -44,6 +44,8 @@ class ProfileTest {
 
                 override suspend fun put(note: Note) { notes += note }
 
+                override suspend fun write(note: Note) = put(note)
+
                 override suspend fun move(from: String, to: String) {
                     notes.replaceAll { if (it.personId == from) it.copy(personId = to) else it }
                 }

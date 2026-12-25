@@ -28,7 +28,7 @@ private val spaces = Regex("""\s+""")
 
 /** A named day pins the clock to that day. A bare clock can roll over to tomorrow. */
 fun whenSaid(text: String, sent: Long, zone: ZoneId): Long? {
-    val s = spaces.replace(text.lowercase().trim(), " ")
+    val s = text.calm()
     if (past.containsMatchIn(s)) return null
     val now = Instant.ofEpochMilli(sent).atZone(zone)
     delay.find(s)?.let {
@@ -69,6 +69,33 @@ fun whenSaid(text: String, sent: Long, zone: ZoneId): Long? {
         }
     }
 }
+
+private fun String.calm() = spaces.replace(lowercase().trim(), " ")
+
+/** True when [text] says a time of day, and not only which day. */
+internal fun namesTime(text: String): Boolean {
+    val s = text.calm()
+    delay.find(s)?.let { return !it.groupValues[2].startsWith("day") }
+    return readClock(s, dayWord.find(s)?.value) != null
+}
+
+// "Sat" and "sun" are also plain words, so a short name counts only where a day would stand.
+private val fullDay = Regex(
+    """\b(?:today|tomorrow|kal|aaj|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b""" +
+        """|(?<=\b(?:on|this|next|by|till|until|coming) )(?:mon|tue|wed|thu|fri|sat|sun)\b""" +
+        """|\b(?:mon|tue|wed|thu|fri|sat|sun)\b(?= (?:at |\d))""",
+    RegexOption.IGNORE_CASE,
+)
+private val anyDate = Regex(calendar.pattern, RegexOption.IGNORE_CASE)
+private val anyDelay = Regex(delay.pattern, RegexOption.IGNORE_CASE)
+
+/** Where [text] names a day or a moment, in the order of the text. A clock alone is not a day. */
+internal fun daysSaid(text: String): List<IntRange> =
+    (fullDay.findAll(text).map { it.range } +
+            anyDate.findAll(text).filter { monthNumber(it.groupValues[2].lowercase()) > 0 }.map { it.range } +
+            anyDelay.findAll(text).map { it.range })
+        .sortedBy { it.first }
+        .toList()
 
 private fun monthNumber(name: String) =
     months.indexOfFirst { it == name || it.take(3) == name } + 1

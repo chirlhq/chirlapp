@@ -6,6 +6,10 @@ import app.chirl.model.byLetter
 import android.content.Context
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import app.chirl.data.PrivateStore
+import app.chirl.data.moved
+import app.chirl.data.readNotes
+import app.chirl.data.without
+import app.chirl.data.written
 import app.chirl.reminders.LocalReminders
 import app.chirl.reminders.RemindersRepository
 import kotlinx.coroutines.Dispatchers
@@ -161,7 +165,16 @@ data class Interaction(
 }
 
 @Serializable
-data class Note(val id: String, val personId: String, val text: String, val timestamp: Long = 0)
+data class Note(
+    val id: String,
+    /** Empty for a note about nobody. */
+    val personId: String,
+    val text: String,
+    /** When it was first written. */
+    val timestamp: Long = 0,
+    /** When the days in [text] were written, if that was later. "Saturday" counts from here. */
+    val said: Long = 0,
+)
 
 sealed interface Content<out T> {
     data object Loading : Content<Nothing>
@@ -211,6 +224,9 @@ interface ContactsRepository : Feed<Person> {
 
 interface NotesRepository : Feed<Note> {
     suspend fun put(note: Note)
+
+    /** Saves the words only. Someone else may own a note by now, as after a merge. */
+    suspend fun write(note: Note)
 
     suspend fun move(from: String, to: String)
 
@@ -338,7 +354,7 @@ private class LocalNotes(context: Context) : NotesRepository {
     private val store = PrivateStore(context)
 
     private fun read() =
-        store.read("notes.v1")?.let { Json.decodeFromString<List<Note>>(it) }.orEmpty()
+        store.read("notes.v1")?.let(::readNotes).orEmpty()
 
     private suspend fun modify(change: (List<Note>) -> List<Note>) =
         withContext(Dispatchers.IO) {
@@ -352,13 +368,11 @@ private class LocalNotes(context: Context) : NotesRepository {
         notes.filterNot { it.id == note.id } + note
     }
 
-    override suspend fun move(from: String, to: String) = modify { notes ->
-        notes.map { if (it.personId == from) it.copy(personId = to) else it }
-    }
+    override suspend fun write(note: Note) = modify { it.written(note) }
 
-    override suspend fun deleteOf(person: String) = modify { notes ->
-        notes.filterNot { it.personId == person }
-    }
+    override suspend fun move(from: String, to: String) = modify { it.moved(from, to) }
+
+    override suspend fun deleteOf(person: String) = modify { it.without(person) }
 
     override suspend fun delete(id: String) = modify { notes -> notes.filterNot { it.id == id } }
 }

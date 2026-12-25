@@ -10,6 +10,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
 import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.serialization.Serializable
 
@@ -85,8 +86,44 @@ fun Reminder.completed(now: Long, zone: ZoneId): Reminder =
 fun Reminder.snoozed(until: Long): Reminder = copy(dueAt = until, wall = null, notified = false)
 
 const val HOUR = 3_600_000L
-val EVENING: LocalTime = LocalTime.of(18, 0)
+val EVENING: LocalTime = LocalTime.of(20, 0)
 val MORNING: LocalTime = LocalTime.of(9, 0)
+
+/** One tap instead of a day and a time. [exact] is set when it is a moment and not a clock time. */
+data class Quick(val label: String, val time: LocalDateTime, val exact: Boolean = false)
+
+/** Soon, this evening and tomorrow morning. Once the evening has begun, it is tomorrow's. */
+fun quickTimes(now: LocalDateTime): List<Quick> {
+    val today = now.toLocalDate()
+    val tonight = today.atTime(EVENING)
+    return listOf(
+        Quick("In 1 hour", now.plusHours(1), exact = true),
+        if (now < tonight) Quick("Tonight", tonight) else Quick("Tomorrow evening", tonight.plusDays(1)),
+        Quick("Tomorrow morning", today.plusDays(1).atTime(MORNING)),
+    )
+}
+
+/** The next quarter of an hour, or the one before. */
+fun LocalDateTime.quarter(later: Boolean): LocalDateTime {
+    val start = truncatedTo(ChronoUnit.HOURS).plusMinutes(minute / 15 * 15L)
+    return if (later) start.plusMinutes(15) else if (start < this) start else start.minusMinutes(15)
+}
+
+/** What waits, soonest first, under the names the page gives them. */
+fun List<Reminder>.byWhen(now: Long, zone: ZoneId): List<Pair<String, List<Reminder>>> {
+    val today = local(now, zone).toLocalDate()
+    return sortedBy { it.dueAt }
+        .groupBy {
+            val day = local(it.dueAt, zone).toLocalDate()
+            when {
+                it.dueAt <= now -> "Now"
+                day == today -> "Today"
+                day == today.plusDays(1) -> "Tomorrow"
+                else -> "Later"
+            }
+        }
+        .toList()
+}
 
 /** Birthdays are stored as typed, so accept the usual forms and return null for anything else. */
 fun parseBirthday(raw: String, locale: Locale = Locale.getDefault()): MonthDay? {

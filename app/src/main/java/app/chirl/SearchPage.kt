@@ -171,7 +171,7 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
                             note.text.take(120),
                             state.directory.person(note.personId)?.name.orEmpty(),
                         ) {
-                            go(Screen(Page.Timeline, note.personId))
+                            go(if (note.personId.isEmpty()) Screen(Page.Note, item = note.id) else Screen(Page.Timeline, note.personId))
                         }
                     }
                 }

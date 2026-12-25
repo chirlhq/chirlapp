@@ -26,6 +26,34 @@ class ReminderModelTest {
     }
 
     @Test
+    fun quickTimesMoveOnOnceTheEveningBegan() {
+        assertEquals(listOf("In 1 hour", "Tonight", "Tomorrow morning"), quickTimes(nine).map { it.label })
+        assertEquals(LocalDateTime.parse("2026-12-17T20:00"), quickTimes(nine)[1].time)
+        val late = quickTimes(LocalDateTime.parse("2026-12-17T20:00"))[1]
+        assertEquals(Quick("Tomorrow evening", LocalDateTime.parse("2026-12-18T20:00")), late)
+        assertTrue(quickTimes(LocalDateTime.parse("2026-12-17T23:59")).all { it.time > LocalDateTime.parse("2026-12-17T23:59") })
+    }
+
+    @Test
+    fun quartersStepOverTheHourAndTheDay() {
+        fun at(time: String) = LocalDateTime.parse("2026-12-17T$time")
+        assertEquals(at("14:15"), at("14:04").quarter(later = true))
+        assertEquals(at("14:00"), at("14:04").quarter(later = false))
+        assertEquals(at("13:45"), at("14:00").quarter(later = false))
+        assertEquals(LocalDateTime.parse("2026-12-18T00:00"), at("23:45").quarter(later = true))
+    }
+
+    @Test
+    fun remindersStandUnderNowTodayTomorrowAndLater() {
+        fun due(id: String, time: String) = Reminder(id, id, LocalDateTime.parse(time).epoch(kolkata))
+        val all = listOf(due("d", "2026-12-20T09:00"), due("b", "2026-12-17T18:00"), due("a", "2026-12-16T09:00"), due("c", "2026-12-18T00:00"))
+        assertEquals(
+            listOf("Now" to listOf("a"), "Today" to listOf("b"), "Tomorrow" to listOf("c"), "Later" to listOf("d")),
+            all.byWhen(nine.epoch(kolkata), kolkata).map { (title, group) -> title to group.map { it.id } },
+        )
+    }
+
+    @Test
     fun relativeRemindersStayAtTheirInstant() {
         val due = nine.epoch(kolkata)
         val snoozed = wall(nine).copy(notified = true).snoozed(due + HOUR)

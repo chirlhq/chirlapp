@@ -72,6 +72,25 @@ class BackupTest {
     }
 
     @Test
+    fun aBackupFromBeforeNotesAboutNobodyStillLoads() {
+        val old =
+            """{"version":1,"made":1,"people":[{"id":"a","name":"Asha","phone":"11"}],"photos":{},
+            "notes":[{"id":"n","personId":"a","text":"Tea","timestamp":7},{"id":"m","personId":"a","text":"Milk"}],
+            "reminders":[],"preferences":{},"links":{},"scheduled":[]}"""
+        assertEquals(listOf(Note("n", "a", "Tea", 7), Note("m", "a", "Milk")), decode(old).notes)
+    }
+
+    @Test
+    fun aNoteAboutNobodyStaysAboutNobody() {
+        val free = Note("f", "", "Buy stamps on Friday", 5, said = 9)
+        assertEquals(free, decode(encode(full.copy(notes = listOf(free)))).notes.single())
+        // The other phone knows a contact by another id. That must not touch this note.
+        val found = restore(empty.copy(people = listOf(asha.copy(id = "b"))), full.copy(notes = listOf(note, free))) { "b" }
+        assertEquals(listOf("b", ""), found.backup.notes.map { it.personId })
+        assertEquals(2, found.change.notes)
+    }
+
+    @Test
     fun leavesDeviceDataBehind() {
         val device = Person("d", "Dev", "22", lookupUri = "uri", photo = "device")
         val local = full.copy(

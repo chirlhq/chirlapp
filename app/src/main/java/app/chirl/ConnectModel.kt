@@ -29,6 +29,7 @@ import app.chirl.model.Profile
 import app.chirl.model.ProviderChanges
 import app.chirl.model.Reloader
 import app.chirl.model.TrashBin
+import app.chirl.smart.rewritten
 import app.chirl.reminders.RemindersRepository
 import app.chirl.sms.CodeCleanup
 import app.chirl.sms.MmsGateway
@@ -640,6 +641,34 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
         done: (saved: Boolean) -> Unit,
     ) {
         viewModelScope.launch { done(attempt { repos.reminders.change() }) }
+    }
+
+    /** Words of notes that are not saved yet, by note, and whether the last try failed. */
+    val noteWaiting = graph.notes.waiting
+    val noteFailed = graph.notes.failed
+
+    /** Saves by itself, a moment after the last letter. [before] is the note as it was opened. */
+    fun writeNote(before: Note, text: String) = graph.notes.write(before.rewritten(text, System.currentTimeMillis()))
+
+    /** Saves what waits right now. [done] receives false when it could not. */
+    fun keepNotes(done: (Boolean) -> Unit = {}) {
+        // Asked before the screen goes, so it must not stop with it.
+        graph.background {
+            val saved = graph.notes.save()
+            done(saved)
+        }
+    }
+
+    /** Deletes at once. The notice brings the note back as it was. */
+    fun dropNote(note: Note, done: () -> Unit) {
+        viewModelScope.launch {
+            if (!attempt { graph.notes.delete(note.id) }) {
+                notices.fail("Couldn’t delete this note. Try again.")
+                return@launch
+            }
+            done()
+            if (note.text.isNotBlank()) notices.offer("Note deleted", "Undo") { saveNote(note, false) {} }
+        }
     }
 
     fun saveNote(note: Note, delete: Boolean, done: () -> Unit) {

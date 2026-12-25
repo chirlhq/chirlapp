@@ -32,5 +32,11 @@ class CallPlanTest {
     }
 
     @Test
+    fun aDayWithoutATimeIsSaidThatMorning() {
+        val saturday = Instant.parse("2026-12-26T09:00:00Z").toEpochMilli()
+        assertEquals(CallPlan("Anu moves in on Saturday", saturday, saturday), plan("15:10", "Anu moves in on Saturday" to "15:01"))
+    }
+
+    @Test
     fun aTimeThatWentByIsNoPlan() = assertNull(plan("18:30", "Meet today at 6" to "15:01"))
 }

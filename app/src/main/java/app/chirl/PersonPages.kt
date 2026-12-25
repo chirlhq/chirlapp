@@ -621,7 +621,7 @@ internal fun ContactToolsScreen(state: AppState, model: ConnectModel, go: (Scree
     val lost =
         if (state.grants[Access.Contacts] != Grant.Ready || state.people == Content.Loading) emptyMap()
         else
-            (state.notes as? Content.Ready)?.value.orEmpty().filter { it.personId !in ids }
+            (state.notes as? Content.Ready)?.value.orEmpty().filter { it.personId.isNotEmpty() && it.personId !in ids }
                 .groupBy { it.personId }
     merging?.let { group ->
         MergeDialog(

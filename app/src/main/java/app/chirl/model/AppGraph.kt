@@ -15,6 +15,7 @@ internal class AppGraph private constructor(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val messages: MessageGateway = DeviceMessages(context)
     val drafts = Drafts(scope, PrivateDrafts(PrivateStore(context)))
+    val notes = NotePad(scope, app.chirl.deviceRepositories(context).notes)
     val recordings = app.chirl.recording.Recordings(context)
     val outbox = Outbox(scope, drafts, messages)
 
