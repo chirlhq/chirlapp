@@ -14,7 +14,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import app.chirl.art.Art
 import app.chirl.art.EmptyState
-import app.chirl.reminders.RemindersRepository
 
 @Composable
 fun BrandMark() {
@@ -84,18 +83,16 @@ fun ContentScreen(
     route: Screen,
     state: AppState,
     go: (Screen) -> Unit,
-    retry: () -> Unit,
-    change: ((Preferences) -> Preferences) -> Unit,
-    dismiss: (List<Interaction>) -> Unit,
-    reminders: (suspend RemindersRepository.() -> Unit, (Boolean) -> Unit) -> Unit,
+    model: ConnectModel,
     back: () -> Unit,
 ) {
     val prefs = state.prefs ?: return
+    val change = model::change
     fun open(page: Page) = go(Screen(page))
     when (route.page) {
-        Page.Activity -> ActivityFeed(state, go, retry, change, reminders)
-        Page.Search -> SearchScreen(route.id.orEmpty(), state, go, retry, back)
-        Page.Contacts -> People(state, go, retry, change)
+        Page.Activity -> ActivityFeed(state, model, go)
+        Page.Search -> SearchScreen(route.id.orEmpty(), state, model, go, back)
+        Page.Contacts -> People(state, go, model::retry, change)
         Page.Settings -> SettingsScreen(state, go)
         Page.Appearance -> AppearanceScreen(prefs, change)
         Page.Suggestions -> SuggestionScreen(state, go, change)
@@ -127,7 +124,7 @@ fun ContentScreen(
                     }
                 }
             }
-        Page.Notifications -> NotificationsScreen(state, go, retry, dismiss, change)
+        Page.Notifications -> NotificationsScreen(state, model, go)
         Page.Alerts -> AlertsScreen()
         else -> Unit
     }

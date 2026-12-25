@@ -93,13 +93,13 @@ internal fun Payment.billName(): String {
 internal fun Payment.owed(): String = (if (money.channel == Channel.Card) accountName() else null) ?: billName()
 
 /** In the middle of a line, where the bank says nothing new: "card 4021". */
-private fun Payment.owedInline(): String =
+internal fun Payment.owedInline(): String =
     money.account?.takeIf { money.channel == Channel.Card }?.let { "card " + it.takeLast(4) } ?: billName()
 
 private val ON_RAILS = Regex("""\b(?:metro|rail\w*|trains?|irctc)\b""", RegexOption.IGNORE_CASE)
 
 /** What a payment was, or how it was made when the text names nobody. */
-private fun Payment.icon(): ImageVector =
+internal fun Payment.icon(): ImageVector =
     when (money.kind) {
         MoneyKind.Received -> Glyph.In
         MoneyKind.Bill -> if (money.channel == Channel.Card) Glyph.Card else Glyph.Receipt

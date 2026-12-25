@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,16 +40,15 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.chirl.*
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -136,42 +134,25 @@ internal fun Matches(state: AppState, typed: Dialled, profile: (Person) -> Unit,
         }
     val shown = result?.first
     val found = result?.second.orEmpty()
-    val exact = found.singleOrNull()?.takeIf {
-        shown == number && number.count(Char::isDigit) >= 7 && matchNumber(it.number, number)
-    }?.person
-    if (exact != null) {
-        Box(Modifier.fillMaxSize().padding(bottom = 4.dp), Alignment.BottomCenter) {
-            Row(
-                Modifier.clip(Corners.Row).background(MaterialTheme.colorScheme.primaryContainer)
-                    .clickable(onClickLabel = "Open contact") { profile(exact) }
-                    .heightIn(min = 48.dp).padding(start = 6.dp, end = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Face(exact, 34.dp)
-                Text(exact.name, style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        return
-    }
+    // A whole number that is somebody's: there is nothing left to choose, so the row opens them.
+    val exact = found.singleOrNull()?.takeIf { shown == number && number.count(Char::isDigit) >= 7 && matchNumber(it.number, number) }?.person
     val list = rememberLazyListState()
     LaunchedEffect(shown) { list.scrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize(), list) {
         itemsIndexed(found, key = { _, it -> (it.person?.id ?: "") + "/" + it.number }) { i, match ->
-            Box {
-                SuggestionRow(match, { typed.fill(match.number) }) {
-                    placeVoiceCall(context, match.number)
-                }
+            SuggestionRow(match, exact != null, { if (exact != null) profile(exact) else typed.fill(match.number) }) {
+                placeVoiceCall(context, match.number)
             }
         }
-        // A full number that is nobody's yet can be saved, also when it is in the call history.
-        if (
-            shown == number &&
-                (found.isEmpty() || (number.length > 6 && found.all { it.person == null }))
-        )
-            item { MenuRow(Glyph.AddPerson, "Save number", number) { save(number) } }
+        // What is typed may be a new number. One that someone has already is never offered again.
+        if (shown == number && number.count(Char::isDigit) >= 3 && found.none { it.person != null && matchNumber(it.number, number) })
+            item(key = "save") {
+                Wide {
+                    ChirlRow(AnnotatedString("Save " + displayNumber(number)), it, AnnotatedString("New contact"), lead = { Lead(Glyph.AddPerson) }) {
+                        save(number)
+                    }
+                }
+            }
     }
 }
 
@@ -201,10 +182,7 @@ internal fun DialPanel(
                 onDragStopped = { speed -> if (pulled > far && speed >= 0f) close() },
             )
     ) {
-
-        Column(
-            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
-        ) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             NumberField(typed)
             DialKeys(
                 key,
@@ -245,9 +223,9 @@ internal fun DialPanel(
                         if (placeVoiceCall(context, number, line)) typed.clear()
                     } else last?.let { typed.fill(it.number) }
                 }
-            else Row(Modifier.padding(top = 10.dp).height(72.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            else Row(Modifier.padding(top = 12.dp).height(64.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (lines.size > 2)
-                    Box(Modifier.width(60.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(56.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         LinePicker(state, change, compact = true)
                     }
                 CallPart(
@@ -285,12 +263,11 @@ private fun CallPart(
 ) {
     val colors = MaterialTheme.colorScheme
     val touches = remember { MutableInteractionSource() }
-    val outer = if (first) 30.dp else 8.dp
     Surface(
         tap,
         modifier.fillMaxHeight().squish(touches, .95f).semantics { says?.let { contentDescription = it } },
         enabled = enabled,
-        shape = RoundedCornerShape(outer, 8.dp, 8.dp, outer),
+        shape = Corners.beside(if (first) 0 else 1, 3, Corners.round(64.dp)),
         color = (if (main) colors.primary else colors.secondaryContainer),
         contentColor = (if (main) colors.onPrimary else colors.onSecondaryContainer).copy(alpha = if (enabled) 1f else .5f),
         interactionSource = touches,
@@ -300,8 +277,9 @@ private fun CallPart(
             horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Glyph.Phone, null, Modifier.size(20.dp))
-            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            // Large text needs the room, and the names of the SIMs tell the buttons apart.
+            if (!cramped()) Icon(Glyph.Phone, null, Modifier.size(20.dp))
+            Capped { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) }
         }
     }
 }
@@ -314,7 +292,7 @@ private fun WritePart(chat: (() -> Unit)?) {
         { chat?.invoke() },
         Modifier.width(76.dp).fillMaxHeight(),
         enabled = chat != null,
-        shape = RoundedCornerShape(8.dp, 30.dp, 30.dp, 8.dp),
+        shape = Corners.beside(2, 3, Corners.round(64.dp)),
         color = colors.surfaceContainer,
         contentColor = colors.onSurface.copy(alpha = if (chat != null) 1f else .4f),
     ) {
@@ -335,7 +313,7 @@ private fun TwoLines(
     call: (android.telecom.PhoneAccountHandle) -> Unit,
 ) {
     val chosen = lines.any { it.handle.key == usual }
-    Row(Modifier.padding(top = 10.dp).height(72.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.padding(top = 12.dp).height(64.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         lines.forEachIndexed { i, line ->
             CallPart(
                 if (plain(line.label)) "SIM ${line.slot}" else line.label,
@@ -514,54 +492,32 @@ private fun NumberField(typed: Dialled) {
     }
 }
 
+/** Smaller as the number grows, so that all of it stays in sight. */
 @Composable
-private fun textStyleFor(length: Int) =
-    MaterialTheme.typography.headlineSmall.copy(
-        lineHeight = 52.sp,
-        fontSize = if (length <= 9) 42.sp else if (length <= 11) 36.sp else if (length <= 14) 30.sp else if (length <= 18) 22.sp else 17.sp,
-        fontWeight = FontWeight.Medium,
-    )
-
-/** Marks what matches the digits, the way a pen would. */
-private fun marked(text: String, places: List<Int>, paper: Color, ink: Color): AnnotatedString =
-    buildAnnotatedString {
-        append(text)
-        places.forEach { addStyle(SpanStyle(ink, background = paper), it, it + 1) }
-    }
+private fun textStyleFor(length: Int): TextStyle {
+    val type = MaterialTheme.typography
+    val size = if (length <= 11) type.displaySmall else if (length <= 14) type.headlineMedium else if (length <= 18) type.titleLarge else type.titleMedium
+    return size.copy(fontWeight = FontWeight.Medium)
+}
 
 @Composable
-private fun SuggestionRow(match: Suggestion, pick: () -> Unit, call: () -> Unit) {
+private fun SuggestionRow(match: Suggestion, whole: Boolean, pick: () -> Unit, call: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shown = displayNumber(match.number)
     // The spaces move the digits along, so the marks move with them.
     val places = remember(shown, match) { DialOffsets(shown).let { at -> match.inNumber.map(at::originalToTransformed) } }
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(Corners.Row)
-            .clickable(onClickLabel = "Use this number", onClick = pick)
-            .heightIn(min = 72.dp)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Face(match.person)
-        Column(Modifier.weight(1f)) {
-            Text(
-                if (match.person == null) marked(shown, places, colors.primaryContainer, colors.onPrimaryContainer)
-                else marked(match.name, match.inName, colors.primaryContainer, colors.onPrimaryContainer),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
-            )
-            Text(
-                if (match.person == null) AnnotatedString("Not saved")
-                else marked(shown, places, colors.primaryContainer, colors.onPrimaryContainer),
-                maxLines = 1,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-            )
-        }
-        RowCall("Call " + match.name, call)
+    val number = marked(shown, places, colors.primaryContainer, colors.onPrimaryContainer)
+    val name = match.person?.let { marked(it.name, match.inName, colors.primaryContainer, colors.onPrimaryContainer) }
+    Wide {
+        ChirlRow(
+            name ?: number,
+            it.semantics { onClick(if (whole) "Open contact" else "Use this number", null) },
+            if (name == null) AnnotatedString("Not saved") else number,
+            lead = { Face(match.person, number = match.number) },
+            trail = { RowCall("Call " + match.name, call) },
+            lines = 1,
+            click = pick,
+        )
     }
 }
 
@@ -572,22 +528,11 @@ internal fun DialKeys(
     hold: ((Char) -> Unit)? = null,
     press: (Char) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val rows = listOf("123", "456", "789", "*0#")
-        rows.forEachIndexed { y, row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                row.forEachIndexed { x, key ->
-                    // The four outside corners are large, so the keys read as one block.
-                    fun corner(top: Boolean, left: Boolean) =
-                        if (y == (if (top) 0 else 3) && x == (if (left) 0 else 2)) 30.dp else 8.dp
-                    DialKey(
-                        key,
-                        height,
-                        RoundedCornerShape(corner(true, true), corner(true, false), corner(false, false), corner(false, true)),
-                        hold,
-                        press,
-                    )
-                }
+        rows.forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { DialKey(it, height, hold, press) }
             }
         }
     }
@@ -597,7 +542,6 @@ internal fun DialKeys(
 private fun RowScope.DialKey(
     key: Char,
     height: Dp,
-    shape: RoundedCornerShape,
     hold: ((Char) -> Unit)?,
     press: (Char) -> Unit,
 ) {
@@ -607,7 +551,7 @@ private fun RowScope.DialKey(
     val down by touches.collectIsPressedAsState()
     val color by
         animateColorAsState(
-            if (down) colors.secondaryContainer else colors.surfaceContainer,
+            if (down) colors.secondaryContainer else colors.surfaceContainerLow,
             tween(if (down || LocalReducedMotion.current) 0 else 230),
             label = "key",
         )
@@ -615,7 +559,7 @@ private fun RowScope.DialKey(
         Modifier.weight(1f)
             .height(height)
             .squish(touches, .94f, feel = null)
-            .clip(shape)
+            .clip(Corners.Note)
             .drawBehind { drawRect(color) }
             .combinedClickable(
                 touches,
@@ -646,27 +590,13 @@ private fun RowScope.DialKey(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            key.toString(),
-            style = MaterialTheme.typography.titleLarge,
-            fontSize = if (height >= 58.dp) 29.sp else 24.sp,
-            lineHeight = if (height >= 58.dp) 32.sp else 28.sp,
-            fontWeight = FontWeight.Bold,
-            color = colors.onSurface,
-        )
+        // The keys never grow with the text, so their digits are measured by the key and not by the page.
+        val type = MaterialTheme.typography
+        Capped { Text(key.toString(), style = if (height >= 58.dp) type.headlineMedium else type.headlineSmall, color = colors.onSurface) }
         val letters = keyLetters(key)
-        if (key == '1' && height >= 52.dp) {
-            if (hold != null) Icon(Glyph.Voicemail, null, Modifier.size(14.dp), tint = colors.onSurfaceVariant)
-            else Spacer(Modifier.height(12.dp))
+        if (height >= 52.dp) {
+            if (key == '1' && hold != null) Icon(Glyph.Voicemail, null, Modifier.size(14.dp), tint = colors.onSurfaceVariant)
+            if (letters.isNotEmpty()) Capped { Text(letters, style = type.labelSmall, color = colors.onSurfaceVariant) }
         }
-        if (letters.isNotEmpty() && height >= 52.dp)
-            Text(
-                letters,
-                fontSize = 12.sp,
-                lineHeight = 15.sp,
-                letterSpacing = .7.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onSurfaceVariant,
-            )
     }
 }

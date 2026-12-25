@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import app.chirl.chat.nameOf
 import app.chirl.reminders.editReminder
 import app.chirl.reminders.pendingReminders
@@ -25,6 +26,8 @@ internal data class Coming(
     /** The part after the time, such as the seat. */
     val detail: String,
     val target: Screen,
+    /** What it is in a sentence: "your train". */
+    val said: String,
     /** The person asked for this one, so it has the reminder colour. */
     val asked: Boolean = false,
     /** What to tell the driver. Only the page shows it, never the first screen. */
@@ -36,6 +39,10 @@ private fun Coming.clock() = time?.format(DateTimeFormatter.ofPattern("HH:mm"))
 /** "Saturday 07:15, coach C2", or "2 January 07:15" when it is more than a week away. */
 internal fun Coming.line(): String =
     listOf(listOfNotNull(nextDay(day), clock()).joinToString(" "), detail).filter { it.isNotEmpty() }.joinToString(", ")
+
+/** The end of a sentence: "on Saturday, 07:15", "tomorrow", "on 2 January". */
+internal fun Coming.moment(): String =
+    listOfNotNull(nextInline(day).let { if (it == "today" || it == "tomorrow") it else "on $it" }, clock()).joinToString(", ")
 
 /** The same without the day, for a list that has the day beside it. */
 internal fun Coming.inDay(): String =
@@ -62,6 +69,7 @@ internal fun comingUp(state: AppState): List<Coming> {
                             listOfNotNull(coach?.let { "coach $it" }, seat?.let { "seat $it" }).joinToString(", ")
                         }.ifEmpty { "PNR " + t.pnr },
                         Screen(Page.Trip, t.pnr),
+                        "your " + t.kind.title.lowercase(),
                     )
                 )
             }
@@ -78,6 +86,7 @@ internal fun comingUp(state: AppState): List<Coming> {
                         (d.item ?: "Parcel").replaceFirstChar(Char::uppercase) + " arrives",
                         "from " + state.nameOf(parcel.message),
                         Screen(Page.Chat, parcel.message.number),
+                        "a parcel",
                         code = parcel.handover(state.codes)?.spaced,
                     )
                 )
@@ -92,6 +101,7 @@ internal fun comingUp(state: AppState): List<Coming> {
                         bill.owed(),
                         listOfNotNull((bill.money.amount?.show() ?: "amount unknown") + " due", bill.money.minimumDue?.let { "or at least " + it.show() }).joinToString(", "),
                         Screen(Page.Transaction, bill.id),
+                        "the bill for " + bill.owedInline(),
                     )
                 )
             }
@@ -106,6 +116,7 @@ internal fun comingUp(state: AppState): List<Coming> {
                         reminder.text,
                         state.directory.person(reminder.personId)?.name.orEmpty(),
                         editReminder(reminder),
+                        "“" + reminder.text + "”",
                         asked = true,
                     )
                 )
@@ -118,10 +129,21 @@ internal fun comingUp(state: AppState): List<Coming> {
 /** The next thing ahead, on Activity. */
 @Composable
 internal fun ComingPanel(coming: List<Coming>, go: (Screen) -> Unit) {
+    val next = coming.first()
     Column {
         SectionHead("Coming up", action = "See all") { go(Screen(Page.Upcoming)) }
-        val next = coming.first()
-        Column { MenuRow(next.icon, next.title, next.line(), warm = next.asked) { go(next.target) } }
+        Wide {
+            ChirlRow(
+                AnnotatedString(next.title),
+                it,
+                // The code for a parcel stays on its own page.
+                AnnotatedString(next.copy(code = null).inDay()),
+                lead = { DayMark(next.day) },
+                trail = { Onward() },
+            ) {
+                go(next.target)
+            }
+        }
     }
 }
 

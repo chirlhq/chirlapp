@@ -80,7 +80,7 @@ internal fun TabBar(
     val at = { place().coerceIn(0f, tabs.lastIndex.toFloat()) }
     Capped {
         Row(
-            Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp).fillMaxWidth(),
+            Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 20.dp).fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Surface(Modifier.weight(1f).height(TALL), shape = Corners.button(TALL), color = colors.surfaceContainerHigh) {
@@ -214,7 +214,7 @@ internal fun MakeButton(page: Page, size: Dp, go: (Screen) -> Unit) {
     val (label, icon, to) =
         when (page) {
             Page.Messages -> Triple("New message", Glyph.Plus, Page.NewMessage)
-            Page.Contacts -> Triple("Add contact", Glyph.Plus, Page.AddContact)
+            Page.Contacts -> Triple("Add contact", Glyph.AddPerson, Page.AddContact)
             else -> Triple("Keypad", Glyph.Dial, Page.Dial)
         }
     PlusButton(label, icon = icon, size = size) { go(Screen(to)) }

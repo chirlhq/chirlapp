@@ -379,10 +379,7 @@ fun ConnectApp(model: ConnectModel) {
                                     route,
                                     state,
                                     go,
-                                    model::retry,
-                                    model::change,
-                                    model::dismiss,
-                                    model::changeReminders,
+                                    model,
                                 ) {
                                     back.onBackPressed()
                                 }
@@ -635,7 +632,7 @@ private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit, head: 
     Row(
         Modifier.fillMaxWidth()
             .padding(start = if (page in tabs && page != Page.Activity) 20.dp else 16.dp, end = 16.dp)
-            .heightIn(min = if (page == Page.Activity) 64.dp else 56.dp),
+            .heightIn(min = if (page in tabs) 64.dp else 56.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (back != null) 12.dp else 0.dp),
     ) {
@@ -658,25 +655,17 @@ private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit, head: 
                             // Two lines stand closer together.
                             head?.detail != null -> it.copy(fontSize = 24.sp, lineHeight = 29.sp)
                             back != null -> it.copy(fontSize = 24.sp, lineHeight = 32.sp)
-                            page == Page.Activity || page == Page.Messages -> it.copy(fontSize = 28.sp, lineHeight = 36.sp)
-                            else -> it.copy(fontSize = 32.sp, lineHeight = 40.sp)
+                            else -> it.copy(fontSize = 28.sp, lineHeight = 36.sp)
                         }
                     },
             )
             head?.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        // Contacts has its own search field under the title.
-        if (page in tabs && page != Page.Contacts)
-            SpringIconButton({ go(Screen(Page.Search)) }) { Icon(Glyph.Search, "Search") }
-        head?.end?.invoke()
-        // Messages fills its own end, with these two in its menu.
-        if (page == Page.Messages) return@Row
-        if (page == Page.Activity)
-            SpringIconButton({ go(Screen(Page.Notifications)) }) { Icon(Glyph.Bell, "Notifications") }
-        if (page == Page.Calls)
-            SpringIconButton({ go(Screen(Page.Calling)) }) { Icon(Glyph.Sliders, "Call settings") }
-        else if (page in tabs)
-            SpringIconButton({ go(Screen(Page.Settings)) }) { Icon(Glyph.Sliders, "Settings") }
+        // Search stands in the same place on every tab. Activity has its bell before it, the others a menu after it.
+        if (page == Page.Activity) head?.end?.invoke()
+        if (page in tabs) SpringIconButton({ go(Screen(Page.Search)) }) { Icon(Glyph.Search, "Search") }
+        if (page == Page.Activity) SpringIconButton({ go(Screen(Page.Settings)) }) { Icon(Glyph.Sliders, "Settings") }
+        else head?.end?.invoke()
     }
 }
 
@@ -707,14 +696,14 @@ private fun Rail(page: Page, badges: Map<Page, Int>, pop: () -> Float, go: (Scre
                     val count = badges[tab] ?: 0
                     Column(
                         Modifier.width(84.dp)
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(Corners.Tile)
                             .selectable(on, role = Role.Tab) { select(tab) }
                             .semantics { if (count > 0) stateDescription = "$count new" },
                         Arrangement.spacedBy(5.dp),
                         androidx.compose.ui.Alignment.CenterHorizontally,
                     ) {
                         Box(
-                            Modifier.size(60.dp, 44.dp).background(if (on) colors.primary else Color.Transparent, RoundedCornerShape(22.dp)),
+                            Modifier.size(60.dp, 44.dp).background(if (on) colors.primary else Color.Transparent, Corners.Note),
                             androidx.compose.ui.Alignment.Center,
                         ) {
                             BadgedBox({ if (count > 0 && !on) Badge(containerColor = colors.primary, contentColor = colors.onPrimary) { Text(if (count > 99) "99+" else "$count") } }) {

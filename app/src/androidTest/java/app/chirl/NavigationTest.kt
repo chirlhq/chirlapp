@@ -40,12 +40,12 @@ class NavigationTest {
                 )
             }
             ui.waitUntil(5_000) {
-                ui.onAllNodesWithText("Notifications").fetchSemanticsNodes().isNotEmpty()
+                ui.onAllNodesWithText("What’s new").fetchSemanticsNodes().isNotEmpty()
             }
             ui.waitForIdle()
         }
         ui.activityRule.scenario.recreate()
-        ui.onNodeWithText("Notifications").assertIsDisplayed()
+        ui.onNodeWithText("What’s new").assertIsDisplayed()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Activity").assertIsDisplayed()
     }

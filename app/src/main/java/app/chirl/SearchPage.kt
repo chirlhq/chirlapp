@@ -7,30 +7,30 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import app.chirl.art.Art
-import app.chirl.art.EmptyState
 import app.chirl.phone.placeVoiceCall
 import app.chirl.reminders.dueLabel
 import app.chirl.reminders.editReminder
 import app.chirl.smart.Found
 import app.chirl.smart.Library
+import app.chirl.smart.Near
+import app.chirl.smart.around
+import app.chirl.smart.asked
 import app.chirl.smart.find
+import app.chirl.smart.near
+import app.chirl.chat.senderTitle
+import app.chirl.phone.CallMenu
+import app.chirl.phone.CallRow
+import app.chirl.phone.callGroups
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.vector.ImageVector
-import app.chirl.smart.heard
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -51,16 +51,16 @@ private fun ideas(state: AppState): List<Pair<ImageVector, String>> {
 
 /** Questions that Chirl understands. Tapping one asks it. */
 @Composable
-private fun Ideas(state: AppState, ask: (String) -> Unit) {
+private fun Ideas(state: AppState, title: String, ask: (String) -> Unit) {
     val ideas = remember(state.conversations, state.events) { ideas(state) }
     Column {
-        SectionHead("Try asking")
-        Column { ideas.forEach { (icon, words) -> MenuRow(icon, words, "") { ask(words) } } }
+        SectionHead(title)
+        ideas.forEach { (icon, words) -> LinkRow(icon, words.replaceFirstChar(Char::uppercase)) { ask(words) } }
     }
 }
 
 @Composable
-internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, retry: () -> Unit, back: () -> Unit) {
+internal fun SearchScreen(start: String, state: AppState, model: ConnectModel, go: (Screen) -> Unit, back: () -> Unit) {
     var query by rememberSaveable { mutableStateOf(start) }
     val context = LocalContext.current
     val library =
@@ -75,15 +75,20 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
         }
     // Thousands of texts take a moment, so typing never waits for the result.
     // Coming back from a result shows the last answer at once, then checks it again.
-    val found by
-        produceState(lastFound?.takeIf { it.first == query }, query, library) {
+    val answer by
+        produceState(lastAnswer?.takeIf { it.query == query }, query, library) {
             delay(120)
             value =
                 withContext(Dispatchers.Default) {
-                    query to find(query, library, System.currentTimeMillis(), ZoneId.systemDefault())
+                    val now = System.currentTimeMillis()
+                    val zone = ZoneId.systemDefault()
+                    val found = find(query, library, now, zone)
+                    Answer(query, found, if (found.empty) near(query, library, now, zone) else null)
                 }
-            lastFound = value
+            lastAnswer = value
         }
+    var asking by remember { mutableStateOf<List<Interaction>?>(null) }
+    asking?.let { CallMenu(it, state, model, go) { asking = null } }
     val focus = remember { FocusRequester() }
     // The keyboard opens once, not again on coming back from a result.
     var focused by rememberSaveable { mutableStateOf(false) }
@@ -96,147 +101,135 @@ internal fun SearchScreen(start: String, state: AppState, go: (Screen) -> Unit, 
             query,
             { query = it },
             "Search or ask",
-            Modifier.padding(top = 6.dp).fillMaxWidth().focusRequester(focus),
+            Modifier.padding(top = 8.dp).fillMaxWidth().focusRequester(focus),
             back,
         )
         if (query.isBlank()) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp)) { Ideas(state) { query = it } }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp)) { Ideas(state, "Try asking") { query = it } }
             return@Column
         }
-        val heard =
-            remember(query) {
-                val now = System.currentTimeMillis()
-                app.chirl.smart.readQuery(query, now, ZoneId.systemDefault()).heard(now, ZoneId.systemDefault())
+        val asked = remember(query) { asked(query, System.currentTimeMillis(), ZoneId.systemDefault()) }
+        if (asked.isNotEmpty())
+            FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+                asked.forEach { AskChip(it.label) { query = it.rest } }
             }
-        val result = found?.second
-        LazyColumn(
-            Modifier.weight(1f),
-            contentPadding = PaddingValues(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        val near = answer?.near
+        val result = near?.found ?: answer?.found
+        val nothing = answer?.query == query && result?.empty == true
+        // The word to point at in a long text. Only one that was typed or meant is worth it.
+        val word = near?.word ?: query.trim().takeIf { asked.isEmpty() && it.length > 1 }
+        val today = LocalDate.now()
+        val loading = state.people == Content.Loading || state.calls == Content.Loading || state.messages == Content.Loading
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
             when {
-                result == null || result.empty && (state.people == Content.Loading || state.calls == Content.Loading || state.messages == Content.Loading) ->
-                    item { Loading() }
+                result == null || result.empty && loading -> item { WaitingRows() }
                 state.people == Content.Retry || state.messages == Content.Retry || state.calls == Content.Retry ->
-                    item { Failed("Couldn’t search everything", retry) }
-                result.empty && found?.first == query ->
-                    item {
-                        EmptyState(
-                            Art.CardFile,
-                            "No matches",
-                            "Try a name, a number, or words from a message.",
-                        ) {
-                            SpringTonalButton({ query = "" }) { Text("Clear search") }
-                        }
-                    }
+                    item { Failed("Couldn’t search everything", model::retry) }
+                near != null -> item(key = "near") { SectionHead("No “${query.trim()}”. Close to it") }
+                nothing -> item(key = "nothing") { SectionHead("No “${query.trim()}”") }
             }
             if (result == null) return@LazyColumn
-            if (heard != null && !result.empty) item(key = "heard") { Understood(heard) }
             if (result.people.isNotEmpty()) {
-                item { SectionHead("People") }
-                items(result.people.size, key = { "p-" + result.people[it].id }) { i ->
-                    val person = result.people[i]
-                    Box {
+                if (near == null) item { SectionHead(counted(result.people.size, "person", "people")) }
+                items(result.people, key = { "p-" + it.id }) { person ->
+                    val number = person.preferred(state.prefs)
+                    Wide {
                         ChirlRow(
-                            AnnotatedString(person.name),
-                            detail = AnnotatedString(app.chirl.phone.displayNumber(person.preferred(state.prefs))),
+                            pointed(person.name, word),
+                            it,
+                            AnnotatedString(app.chirl.phone.displayNumber(number)),
                             lead = { Face(person) },
-                            trail = { RowCall("Call " + person.name) { placeVoiceCall(context, person.preferred(state.prefs)) } },
+                            trail = if (number.isBlank()) null else ({ RowCall("Call " + person.name) { placeVoiceCall(context, number) } }),
                         ) {
                             go(Screen(Page.Timeline, person.id))
                         }
                     }
                 }
             }
+            val calls = callGroups(result.events.filter { it.id.startsWith("call-") })
+            if (calls.isNotEmpty()) {
+                if (near == null) item { SectionHead(counted(calls.sumOf { it.size }, "call")) }
+                items(calls, key = { "c-" + it.first().id }) { CallRow(it, state, go, today) { asking = it } }
+            }
+            val texts = result.events.filterNot { it.id.startsWith("call-") }
+            if (texts.isNotEmpty()) {
+                if (near == null) item { SectionHead(counted(texts.size, "text")) }
+                items(texts, key = { "e-" + it.id }) { FoundText(it, state, word, go) }
+            }
             if (result.payments.isNotEmpty()) {
-                item { SectionHead("Payments") }
-                items(result.payments.size, key = { "m-" + result.payments[it].id }) { Box { PaymentRow(result.payments[it], go) } }
+                if (near == null) item { SectionHead(counted(result.payments.size, "payment")) }
+                items(result.payments, key = { "m-" + it.id }) { PaymentRow(it, go) }
             }
             if (result.reminders.isNotEmpty()) {
-                item { SectionHead("Reminders") }
+                if (near == null) item { SectionHead(counted(result.reminders.size, "reminder")) }
                 items(result.reminders, key = { "r-" + it.id }) { reminder ->
-                    Column {
-                        MenuRow(Glyph.Bell, reminder.text, dueLabel(context, reminder)) {
+                    Wide {
+                        ChirlRow(pointed(reminder.text, word), it, AnnotatedString(dueLabel(context, reminder)), lead = { QuietLead(Glyph.Bell) }) {
                             go(editReminder(reminder))
                         }
                     }
                 }
             }
             if (result.notes.isNotEmpty()) {
-                item { SectionHead("Private notes") }
+                if (near == null) item { SectionHead(counted(result.notes.size, "note")) }
                 items(result.notes, key = { "n-" + it.id }) { note ->
-                    Column {
-                        MenuRow(
-                            Glyph.Note,
-                            note.text.take(120),
-                            state.directory.person(note.personId)?.name.orEmpty(),
+                    Wide {
+                        ChirlRow(
+                            pointed(if (word == null) note.text.take(120) else around(note.text, word).take(120), word),
+                            it,
+                            state.directory.person(note.personId)?.let { person -> AnnotatedString("About " + person.name) },
+                            lead = { QuietLead(Glyph.Note) },
                         ) {
                             go(if (note.personId.isEmpty()) Screen(Page.Note, item = note.id) else Screen(Page.Timeline, note.personId))
                         }
                     }
                 }
             }
-            if (result.events.isNotEmpty()) {
-                if (heard == null || result.people.isNotEmpty() || result.payments.isNotEmpty()) item { SectionHead("Calls and messages") }
-                items(result.events.size, key = { "e-" + result.events[it].id }) { Box { SearchEvent(result.events[it], state, go) } }
-            }
+            if (near != null || nothing && !loading)
+                item(key = "elsewhere") {
+                    Column {
+                        SectionHead("Look somewhere else")
+                        LinkRow(Glyph.Phone, "Look through your calls") { go(Screen(Page.Calls)) }
+                        LinkRow(Glyph.Note, "Look through your notes") { go(Screen(Page.Notes)) }
+                        LinkRow(Glyph.Bin, "Look in the Trash") { go(Screen(Page.Trash)) }
+                    }
+                }
             // After a question, a few more it understands.
-            if (heard != null || result.empty) item(key = "ideas") { Ideas(state) { query = it } }
+            else if (asked.isNotEmpty()) item(key = "ideas") { Ideas(state, "You can also ask for") { query = it } }
         }
     }
 }
 
-/** "Showing missed calls since Monday", so a wrong guess is easy to see. */
-@Composable
-private fun Understood(heard: app.chirl.smart.Heard) {
-    Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        Bird(Modifier.size(28.dp), Pose.Attentive)
-        val strong = SpanStyle(fontWeight = FontWeight.Bold)
-        Text(
-            buildAnnotatedString {
-                append("Showing ")
-                withStyle(strong) { append(heard.what) }
-                heard.days?.let {
-                    append(" ")
-                    // "since" is a joining word. What follows is what was understood.
-                    val at = it.lastIndexOf("since ").let { i -> if (i == 0) 6 else 0 }
-                    append(it.take(at))
-                    withStyle(strong) { append(it.drop(at)) }
-                }
-            },
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Normal, lineHeight = 21.sp),
-        )
-    }
-}
+private fun counted(count: Int, one: String, many: String = one + "s") = if (count == 1) "1 $one" else "$count $many"
 
-/** Opens a text in its conversation and a call in its timeline, so the source is one tap away. */
+/** [text] with the first [word] in it marked. */
 @Composable
-private fun SearchEvent(event: Interaction, state: AppState, go: (Screen) -> Unit) {
-    val context = LocalContext.current
+private fun pointed(text: String, word: String?): AnnotatedString {
+    val at = word?.let { text.indexOf(it, ignoreCase = true) } ?: -1
+    if (at < 0) return AnnotatedString(text)
     val colors = MaterialTheme.colorScheme
+    return marked(text, at..<at + word!!.length, colors.primaryContainer, colors.onPrimaryContainer)
+}
+
+/** Opens a text in its conversation, at the text itself. */
+@Composable
+private fun FoundText(event: Interaction, state: AppState, word: String?, go: (Screen) -> Unit) {
     val person = state.directory.person(event.personId)
-    val call = event.id.startsWith("call-")
-    ChirlRow(
-        AnnotatedString(person?.name ?: event.number.ifBlank { "Private caller" }),
-        detail =
-            if (call)
-                buildAnnotatedString {
-                    withStyle(SpanStyle(color = if (event.missed) colors.error else colors.onSurfaceVariant)) { append(if (event.missed) "Missed" else callWords(event.label)) }
-                    append(" · " + lastDay(dayOf(event.timestamp)) + " " + event.time)
-                }
-            else AnnotatedString(eventWords(event)),
-        mark = if (call) callIcon(event) else null,
-        markTint = if (event.missed) colors.error else colors.onSurfaceVariant,
-        lead = { Face(person, number = event.number) },
-        trail = {
-            if (call && event.number.isNotBlank()) RowCall("Call " + (person?.name ?: event.number)) { placeVoiceCall(context, event.number) }
-            else When(rowTime(event.timestamp))
-        },
-    ) {
-        if (event.number.isNotBlank() && !call) go(Screen(Page.Chat, event.number, event.id))
-        else if (event.number.isNotBlank() || person != null) go(event.destination())
+    val words = eventWords(event)
+    Wide {
+        ChirlRow(
+            AnnotatedString(person?.name ?: senderTitle(event.number, listOf(event))),
+            it,
+            pointed(if (word == null) words else around(words, word), word),
+            lead = { Face(person, number = event.number) },
+            trail = { NewAt(rowTime(event.timestamp)) },
+        ) {
+            if (event.number.isNotBlank()) go(Screen(Page.Chat, event.number, event.id)) else if (person != null) go(event.destination())
+        }
     }
 }
 
-/** The last answer, so coming back from a result shows it without a spinner. Memory only. */
-private var lastFound: Pair<String, Found>? = null
+private class Answer(val query: String, val found: Found, val near: Near?)
+
+/** The last answer, so coming back from a result shows it without a wait. Memory only. */
+private var lastAnswer: Answer? = null

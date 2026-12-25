@@ -94,6 +94,10 @@ data class Preferences(
     val stars: Set<String> = emptySet(),
     /** The page that shows where the texts went has been seen. */
     val movedIn: Boolean = false,
+    /** When What’s new was last looked at. The bell has a dot for anything newer. */
+    val newsSeen: Long = 0,
+    /** When it was last cleared. A bill from before is still in Money, but no longer new. */
+    val newsCleared: Long = 0,
 )
 
 /** One picture, video or file in a photo message. */

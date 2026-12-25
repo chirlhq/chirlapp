@@ -1,178 +1,198 @@
 package app.chirl
 
-import app.chirl.look.*
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import app.chirl.art.Art
-import app.chirl.art.EmptyState
 import app.chirl.chat.editPlanned
-import app.chirl.chat.scheduled
-import app.chirl.reminders.dueLabel
+import app.chirl.chat.rowWords
+import app.chirl.chat.senderTitle
+import app.chirl.look.*
+import app.chirl.phone.displayNumber
 import app.chirl.reminders.editReminder
-import app.chirl.reminders.pendingReminders
-import app.chirl.sms.Hold
-import app.chirl.sms.copyCode
-import app.chirl.smart.bills
 import app.chirl.smart.show
-import java.time.LocalDate
+import app.chirl.smart.times
+import app.chirl.sms.copyCode
 
-/** A notice keeps its source. Dismissing it only clears this list and the matching alert. */
+/** What came since the last time this was cleared. Clearing never touches the call, the text or the bill itself. */
 @Composable
-internal fun NotificationsScreen(
-    state: AppState,
-    go: (Screen) -> Unit,
-    retry: () -> Unit,
-    dismiss: (List<Interaction>) -> Unit,
-    change: ((Preferences) -> Preferences) -> Unit,
-) {
+internal fun NotificationsScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) {
     val prefs = state.prefs ?: return
     val context = LocalContext.current
-    val now = System.currentTimeMillis()
-    val open =
-        remember(state.events, prefs.dismissed) {
-            state.events.filter { (it.missed || it.unread) && it.id !in prefs.dismissed }
+    val now = rememberNow()
+    val news = remember(state.events, state.planned, state.payments, state.dues, state.reminders, state.lanes, prefs, now / 60_000) { news(state, now) }
+    // Looking at the page is what makes it old news. The dot on the bell goes.
+    LaunchedEffect(news.count) { model.change { it.copy(newsSeen = System.currentTimeMillis()) } }
+    val events = news.missed.flatten() + news.texts.flatten()
+    val clears = events.isNotEmpty() || news.bills.isNotEmpty()
+    PageHead(
+        detail = news.words(now, java.time.ZoneId.systemDefault()),
+        end = if (!clears) null else ({
+            QuietButton("Clear all") {
+                if (events.isNotEmpty()) model.dismiss(events)
+                model.change { it.copy(newsCleared = System.currentTimeMillis()) }
+            }
+        }),
+    )
+    var clearing by remember { mutableStateOf<List<Interaction>?>(null) }
+    clearing?.let { events ->
+        ChirlSheet("Take it off this list?", { clearing = null }, "The call or text itself stays.") {
+            SheetRow(Glyph.Close, "Clear") {
+                clearing = null
+                model.dismiss(events)
+            }
         }
-    val missed =
-        remember(open) {
-            open.filter { it.missed }.groupBy { it.personId.ifEmpty { it.address } }.values.toList()
+    }
+    var paying by remember { mutableStateOf<app.chirl.smart.Payment?>(null) }
+    paying?.let { bill ->
+        ChirlSheet(bill.title(), { paying = null }) {
+            SheetRow(Glyph.Check, "Mark as paid") {
+                paying = null
+                model.paid(bill.id)
+            }
         }
-    val texts =
-        remember(open) { open.filter { !it.missed && !it.id.startsWith("call-") }.groupBy { it.address }.values.toList() }
-    val money = remember(state.payments, prefs.money) { state.money.associateBy { it.id } }
-    val bills = remember(money, prefs.dismissed) { state.money.bills(LocalDate.now(), prefs.dismissed) }
-        .filter { it.money.due!! <= LocalDate.now().plusDays(7) }
-    val due = state.pendingReminders.filter { it.dueAt <= now }
-    val held = state.scheduled.filter { it.hold != Hold.None }
-    val updates = texts.isNotEmpty() || bills.isNotEmpty() || due.isNotEmpty() || held.isNotEmpty()
-    PageColumn {
+    }
+    fun hold(events: List<Interaction>) {
+        clearing = events
+    }
+    val failed = state.messages == Content.Retry || state.calls == Content.Retry || state.reminders == Content.Retry
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp)) {
         if (state.grants[Access.Notifications] != Grant.Ready)
-            Column {
-                MenuRow(
-                    Glyph.BellOff,
-                    "Alerts are off",
-                    "Calls and texts arrive without a sound or banner.",
-                ) {
-                    go(Screen(Page.Setup))
-                }
+            item(key = "off") { ThingRow(Glyph.BellOff, "Alerts are off", "Calls and texts arrive without a sound or banner.") { go(Screen(Page.Setup)) } }
+        if (failed) item(key = "failed") { Failed("Couldn’t load everything", model::retry) }
+        else if (news.count == 0) item(key = "none") { StateHead("You’re all caught up", "Missed calls, texts and bills show up here.") }
+        if (news.missed.isNotEmpty()) {
+            item(key = "calls") { SectionHead("Calls") }
+            items(news.missed, { it.first().id }, { "call" }) { calls ->
+                Column(moving()) { MissedRow(calls, calls === news.missed.first(), state, model, go) { hold(calls) } }
             }
-        if (state.messages == Content.Retry || state.calls == Content.Retry || state.reminders == Content.Retry)
-            EmptyState(Art.Unplugged, "Couldn’t load everything") {
-                SpringButton(retry) { Text("Retry") }
+        }
+        if (news.held.isNotEmpty() || news.bills.isNotEmpty()) {
+            item(key = "updates") { SectionHead("Updates") }
+            items(news.held, { "held-" + it.id }) { plan ->
+                val name = state.directory.owner(plan.number)?.name?.substringBefore(' ') ?: displayNumber(plan.number)
+                val (title, why) = heldWords(plan.hold, name)
+                Box(moving()) { ThingRow(Glyph.Clock, title, why, rowTime(plan.at)) { go(editPlanned(plan)) } }
             }
-        else if (missed.isEmpty() && !updates) EmptyState(Art.Bell, "You’re all caught up")
-        if (missed.isNotEmpty()) {
-            SectionHead("Calls")
-            Column {
-                missed.forEach { calls ->
-                    val last = calls.first()
-                    Notice({ dismiss(calls) }) {
-                        val person = state.directory.person(last.personId)
-                        val label = last.number.ifBlank { "Private caller" }
-                        PersonLine(
-                            person ?: Person("", label, last.number, hue = 3),
-                            (if (calls.size > 1) "${calls.size} missed calls, last " else "Missed call ") +
-                                whenLabel(last.timestamp),
-                            click =
-                                if (last.number.isBlank()) null else ({ go(last.destination()) }),
-                        )
+            items(news.bills, { "bill-" + it.id }) { bill ->
+                Box(moving()) {
+                    ThingRow(
+                        bill.icon(),
+                        bill.owed() + (bill.money.amount?.let { ", " + it.show() } ?: ""),
+                        "Due " + nextInline(bill.money.due!!),
+                        rowTime(bill.message.timestamp),
+                        // Paid is what takes a bill off every list, so that is what is offered.
+                        hold = { paying = bill },
+                    ) {
+                        go(Screen(Page.Transaction, bill.id))
                     }
                 }
             }
         }
-        if (updates) SectionHead("Updates")
-        if (updates)
-            Column {
-                held.forEach { plan ->
-                    MenuRow(Glyph.Warn, "Scheduled text not sent", plan.hold.why) {
-                        go(editPlanned(plan))
-                    }
-                }
-                due.forEach { reminder ->
-                    MenuRow(Glyph.Clock, reminder.text, dueLabel(context, reminder)) {
-                        go(editReminder(reminder))
-                    }
-                }
-                bills.forEach { bill ->
-                    Notice({ change { it.copy(dismissed = it.dismissed + bill.id) } }) {
-                        MenuRow(
-                            Glyph.Receipt,
-                            bill.billName() + ", " + (bill.money.amount?.show() ?: "amount unknown"),
-                            "Due " + inline(bill.money.due!!),
+        if (news.texts.isNotEmpty()) {
+            item(key = "texts") { SectionHead("Texts") }
+            items(news.texts, { "text-" + it.first().id }, { "text" }) { texts ->
+                val last = texts.first()
+                val person = state.directory.person(last.personId)
+                val payment = state.payments.find { it.id == last.id }
+                val code = last.code
+                Box(moving()) {
+                    Wide {
+                        ChirlRow(
+                            AnnotatedString(person?.name ?: senderTitle(last.number, texts)),
+                            it,
+                            AnnotatedString(code?.let { "Code " + it.spaced + ", tap to copy" } ?: rowWords(last, payment)),
+                            lead = { Face(person, number = last.number) },
+                            trail = { NewAt(rowTime(last.timestamp), texts.size) },
+                            hold = { hold(texts) },
+                            holdLabel = "Clear",
+                            lines = 1,
+                            fresh = true,
                         ) {
-                            go(Screen(Page.Transaction, bill.id))
-                        }
-                    }
-                }
-                texts.forEach { list ->
-                    val last = list.first()
-                    val payment = money[last.id]
-                    val code = last.code
-                    fun chat() = go(Screen(Page.Chat, last.number))
-                    Notice({ dismiss(list) }) {
-                        when {
-                            code != null ->
-                                MenuRow(Glyph.Key, "Login code", code.spaced + ", tap to copy") {
-                                    copyCode(context, last)
-                                }
-                            payment != null ->
-                                MenuRow(Glyph.Bank, payment.sender, payment.title()) {
-                                    go(Screen(Page.Transaction, payment.id))
-                                }
-                            else -> {
-                                val person = state.directory.person(last.personId)
-                                PersonLine(
-                                    person ?: Person("", last.number, last.number, hue = 3),
-                                    last.summary,
-                                    if (list.size > 1) "${list.size} new" else "",
-                                    click = ::chat,
-                                )
+                            when {
+                                code != null -> copyCode(context, last)
+                                payment != null -> go(Screen(Page.Transaction, payment.id))
+                                else -> go(Screen(Page.Chat, last.number))
                             }
                         }
                     }
                 }
             }
-        val all = missed.flatten() + texts.flatten()
-        if (all.size > 1)
-            SpringTonalButton({ dismiss(all) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("Clear all")
+        }
+        if (news.due.isNotEmpty()) {
+            item(key = "due") { SectionHead("Reminders") }
+            items(news.due, { "due-" + it.id }) { reminder ->
+                val person = state.directory.person(reminder.personId)
+                Box(moving()) {
+                    Wide {
+                        ChirlRow(
+                            AnnotatedString(reminder.text),
+                            it,
+                            AnnotatedString("Due since " + dueSince(reminder.dueAt)),
+                            lead = { if (person != null) Face(person) else QuietLead(Glyph.Bell) },
+                            trail = { Onward() },
+                        ) {
+                            go(editReminder(reminder))
+                        }
+                    }
+                }
             }
-        Column {
-            MenuRow(Glyph.Bell, "Reminders", "Follow-ups, birthdays and bills") {
-                go(Screen(Page.Reminders))
-            }
-            MenuRow(Glyph.Sliders, "Alert settings", "Sound, pop-ups and lock screen") {
-                go(Screen(Page.Alerts))
+        }
+        item(key = "more") {
+            Column(Modifier.padding(top = 12.dp)) {
+                LinkRow(Glyph.Bell, "All reminders") { go(Screen(Page.Reminders)) }
+                LinkRow(Glyph.Sliders, "Alert settings") { go(Screen(Page.Alerts)) }
             }
         }
     }
 }
 
+/** A thing and not a person: a grey tile, what it is, and when it came. */
 @Composable
-private fun Notice(dismiss: () -> Unit, content: @Composable () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.weight(1f)) { content() }
-        SpringIconButton(dismiss) {
-            Icon(
-                Glyph.Close,
-                "Dismiss",
-                Modifier.size(20.dp),
-                MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+private fun ThingRow(icon: ImageVector, title: String, detail: String, time: String? = null, hold: (() -> Unit)? = null, open: () -> Unit) {
+    Wide {
+        ChirlRow(
+            AnnotatedString(title),
+            it,
+            AnnotatedString(detail),
+            lead = { QuietLead(icon) },
+            trail = { if (time != null) NewAt(time) else Onward() },
+            hold = hold,
+            holdLabel = "Show actions",
+            click = open,
+        )
     }
+}
+
+@Composable
+private fun MissedRow(calls: List<Interaction>, first: Boolean, state: AppState, model: ConnectModel, go: (Screen) -> Unit, hold: () -> Unit) {
+    val call = calls.first()
+    val person = state.directory.person(call.personId)
+    val known = call.number.isNotBlank()
+    Wide {
+        ChirlRow(
+            AnnotatedString(person?.name ?: if (known) displayNumber(call.number) else "Private caller"),
+            it,
+            AnnotatedString(times(calls.size)?.let { "Missed $it" } ?: "Missed call"),
+            lead = { Face(person, number = call.number) },
+            trail = { NewAt(rowTime(call.timestamp)) },
+            hold = hold,
+            holdLabel = "Clear",
+            click = if (known) ({ go(call.destination()) }) else null,
+        )
+    }
+    if (first && known) Box(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp)) { CallBackActions(call, person, model, go) }
 }
 
 private class AlertKind(val id: String, val title: String, val icon: ImageVector)
@@ -240,10 +260,6 @@ internal fun AlertsScreen() {
                 open(null)
             }
         }
-        Text(
-            "To quiet one person, open their details or hold their conversation and choose Mute.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Footnote("To quiet one person, open their details or hold their conversation and choose Mute.")
     }
 }

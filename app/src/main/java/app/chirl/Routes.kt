@@ -11,7 +11,7 @@ enum class Page(val title: String) {
     Contacts("Contacts"),
     Settings("Settings"),
     Setup("Default apps and access"),
-    Notifications("Notifications"),
+    Notifications("What’s new"),
     Privacy("Privacy and backup"),
     Appearance("Appearance"),
     AddContact("Add contact"),

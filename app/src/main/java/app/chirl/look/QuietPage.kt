@@ -19,7 +19,14 @@ import androidx.compose.ui.unit.dp
 
 /** A whole page with nothing on it yet: one grey pebble, what it is for, and where things come from. */
 @Composable
-internal fun QuietPage(icon: ImageVector, title: String, detail: String, modifier: Modifier = Modifier) {
+internal fun QuietPage(
+    icon: ImageVector,
+    title: String,
+    detail: String,
+    modifier: Modifier = Modifier,
+    /** What to do about it, and a quiet line under that. */
+    action: (@Composable () -> Unit)? = null,
+) {
     val colors = MaterialTheme.colorScheme
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
@@ -36,5 +43,6 @@ internal fun QuietPage(icon: ImageVector, title: String, detail: String, modifie
             style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Heading),
             color = colors.onSurfaceVariant,
         )
+        action?.invoke()
     }
 }

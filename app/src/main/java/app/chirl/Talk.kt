@@ -68,7 +68,7 @@ internal fun lastWords(event: Interaction, today: LocalDate = LocalDate.now()): 
     return when {
         !event.id.startsWith("call-") -> "Texted $day"
         talkSeconds(event.label) != null -> "Talked $day"
-        event.missed -> "Missed call $day"
+        event.missed -> "Missed $day"
         else -> "Called $day"
     }
 }

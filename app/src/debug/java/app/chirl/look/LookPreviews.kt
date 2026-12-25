@@ -66,6 +66,15 @@ internal fun LookSamples() {
             NextStrip(Glyph.Bell, "Return the sketches", ", tomorrow 09:00", quiet = true) {}
             AskRow(Glyph.Clock, "Send later", "Write now, it goes out at a time you choose") {}
             FindField("", "Name or number") {}
+            FacePanel(listOf("Mum", "Priya", "Bela", "Kabir").map { name -> Someone(name, "Call $name", { Bird(Modifier.size(it)) }, {}) {} }, "Open contact")
+            Wide { row -> ChirlRow(AnnotatedString("A row over the whole page"), row, AnnotatedString("Its words stay in line"), lead = { QuietLead(Glyph.Shield) }, trail = { NewAt("12:32", 2) }) {} }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                AskChip("Missed calls") {}
+                NewsBell(true, "What’s new") {}
+                Text(marked("plumber", 0..6, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer))
+            }
+            SheetRow(Glyph.Copy, "Copy number") {}
+            LinkRow(Glyph.Phone, "Long calls with Mum") {}
             WaitingRows(2)
             BigButton("Save reminder", icon = Glyph.Bell) {}
             QuickRow("On my way", Glyph.Send) {}
