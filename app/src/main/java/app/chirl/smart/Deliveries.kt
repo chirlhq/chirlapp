@@ -35,7 +35,7 @@ private val SHIPPED =
     words("""\bshipped\b""", """\bdispatched\b""", """\bon (?:its|the) way\b""", """\bin transit\b""", """\bwill be delivered by\b""")
 
 private val ITEM =
-    words("""\border for (.{3,60}?) (?:has been|is|was|will)\b""", """^\s*out for delivery:\s*(.{3,60}?) (?:will|is)\b""")
+    words("""\border (?:\S*\d\S* )?(?:of|for) (.{3,60}?) (?:has been|is|was|will)\b""", """^\s*out for delivery:\s*(.{3,60}?) (?:will|is)\b""")
 
 // "Order ID OD4471829", "Order #442-9918-001". It must have a digit, so "order for" is not one.
 private val ORDER = words("""\border\s*(?:id|no\.?|number)?\s*[:#]?\s*([a-z0-9-]*\d[a-z0-9-]{4,})""")

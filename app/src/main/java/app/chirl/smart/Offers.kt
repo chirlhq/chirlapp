@@ -6,8 +6,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** A coupon in a sales text: what it gives, the code, and the last day when the text says it. */
-data class Offer(val message: Interaction, val title: String, val code: String, val ends: LocalDate?)
+/** A coupon in a sales text: what it gives, the code if it needs one, and the last day when the text says it. */
+data class Offer(val message: Interaction, val title: String, val code: String?, val ends: LocalDate?)
 
 private val I = RegexOption.IGNORE_CASE
 private val COUPON =
@@ -34,7 +34,7 @@ private fun lastDay(text: String, sent: LocalDate): LocalDate? {
     return if (date < sent) date.plusYears(1) else date
 }
 
-/** Fixed rules for one sales text. A text without a coupon code is not shown as a card. */
+/** Fixed rules for one sales text. It is a card when it has a coupon code or a last day. */
 fun readOffer(message: Interaction, zone: ZoneId): Offer? {
     if (!message.incoming || !fromService(message)) return null
     val text = message.label
@@ -42,12 +42,12 @@ fun readOffer(message: Interaction, zone: ZoneId): Offer? {
     // A code is written in capitals or has a digit. "code at checkout" is not one.
     val code =
         COUPON.findAll(text).map { it.groupValues[1] }.firstOrNull { c -> c.any(Char::isDigit) || c.all(Char::isUpperCase) }
-            ?: return null
     val line = text.split(Regex("""(?<=[!?\n])\s*|\.\s+""")).firstOrNull { DEAL.containsMatchIn(it) } ?: return null
     val title = line.replace(TAIL, "").trim(' ', '.', '!', ',', '-', '\n').replaceFirstChar(Char::uppercase)
     if (title.length < 4) return null
-    val sent = Instant.ofEpochMilli(message.timestamp).atZone(zone).toLocalDate()
-    return Offer(message, if (title.length <= 60) title else title.take(57).trimEnd() + "…", code, lastDay(text, sent))
+    val ends = lastDay(text, Instant.ofEpochMilli(message.timestamp).atZone(zone).toLocalDate())
+    if (code == null && ends == null) return null
+    return Offer(message, if (title.length <= 60) title else title.take(57).trimEnd() + "…", code, ends)
 }
 
 /** Coupons that still work, the newest of each sender. One without an end shows for a week. */
@@ -61,3 +61,7 @@ fun offers(texts: List<Interaction>, now: Long, zone: ZoneId): List<Offer> {
         .distinctBy { it.message.number }
         .toList()
 }
+
+/** Sales texts whose last day is over, so nothing is lost with them. */
+fun ended(texts: List<Interaction>, today: LocalDate, zone: ZoneId): List<Interaction> =
+    texts.filter { text -> readOffer(text, zone)?.ends?.let { it < today } == true }
