@@ -188,7 +188,10 @@ internal fun CallEnded(call: Ended, unlocked: Boolean, close: () -> Unit) {
         }
     }
     val short = shortName(call.name)
-    val lines = callNotes(call.person?.id.orEmpty(), call.started, call.started + call.seconds * 1000).takeIf { full }.orEmpty()
+    val about = call.person?.id.orEmpty()
+    val notes = callNotes(if (full) about else "", call.started)
+    val lines = notesOf(notes, about, call.started, call.started + call.seconds * 1000)
+    val offer = rememberOffer(notes, about)
     fun keep() {
         val person = call.person ?: return
         val line = NoteDraft().apply { text = note }.note(person.id) ?: return
@@ -222,9 +225,27 @@ internal fun CallEnded(call: Ended, unlocked: Boolean, close: () -> Unit) {
                     }
                 }
                 if (full) {
-                    MenuRow(Glyph.Bell, "Remind me about $short", "Pick a time", warm = true) {
-                        touched = true
-                        reminding = true
+                    if (offer == null)
+                        MenuRow(Glyph.Bell, "Remind me about $short", "Pick a time", warm = true) {
+                            touched = true
+                            reminding = true
+                        }
+                    else {
+                        SectionHead(if (offer.set) "Reminder set" else "Shall I remind you?")
+                        MenuRow(if (offer.set) Glyph.Check else Glyph.Bell, offer.plan.text, "From your call note", warm = true)
+                        if (!offer.set)
+                            RowActions(
+                                listOf(
+                                    Part(offer.plan.label(), Glyph.Bell) {
+                                        touched = true
+                                        remind(context, offer.plan.text, call.person, call.number, offer.plan.time())
+                                    },
+                                    Part("Pick a time", Glyph.Clock) {
+                                        touched = true
+                                        reminding = true
+                                    },
+                                )
+                            )
                     }
                     if (call.person != null) {
                         SectionHead("Call note")
@@ -262,11 +283,9 @@ internal fun CallEnded(call: Ended, unlocked: Boolean, close: () -> Unit) {
         }
     }
     if (reminding)
-        ChirlSheet("Remind me about $short", { reminding = false }) {
-            RemindTimes {
-                remind(context, note.trim().ifEmpty { "Follow up with $short" }, call.person, call.number, it)
-                reminding = false
-            }
+        RemindSheet("Remind me about $short", offer?.plan?.time() ?: LocalDateTime.now().plusHours(1), { reminding = false }) {
+            remind(context, offer?.plan?.text ?: note.trim().ifEmpty { "Follow up with $short" }, call.person, call.number, it)
+            reminding = false
         }
 }
 

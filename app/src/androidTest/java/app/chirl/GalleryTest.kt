@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import app.chirl.reminders.Reminder
@@ -333,6 +334,8 @@ class GalleryTest {
                 "InCall" to { VoiceScreen(talking, 0, true, { _, _, _ -> Story() }) {} },
                 "InCallKeys" to { VoiceScreen(talking, 0, true, { _, _, _ -> Story() }) {} },
                 "InCallNote" to { VoiceScreen(talking, 0, true, { _, _, _ -> Story() }) {} },
+                "InCallMore" to { VoiceScreen(talking, 0, true, { _, _, _ -> Story() }) {} },
+                "Sim" to { SimSheet("Kabir Shah, 415 555 7740", "Kabir", listOf("Personal", "Work"), true, {}) { _, _ -> } },
                 "InCallUnknown" to { VoiceScreen(stranger, 0, true, { _, _, _ -> Story() }) {} },
                 "SecondCall" to { VoiceScreen(second, 0, true, { _, _, _ -> story(listOf(talked(24, 0)), null) }) {} },
                 "CallEnded" to { CallEnded(Ended(akash.name, akash, akash.phone, "Personal", 204, started = begun), true) {} },
@@ -347,14 +350,16 @@ class GalleryTest {
             notes.put(Note("c2", akash.id, "Pick up filter coffee on the way", begun + 165_000))
         }
         /** What to tap before the picture. */
-        val taps = mapOf("InCallKeys" to listOf("Keypad", "4", "0", "2", "1"), "InCallNote" to listOf("Add to the note"))
+        val taps = mapOf("InCallKeys" to listOf("Keypad", "4", "0", "2", "1"), "InCallMore" to listOf("More"), "InCallNote" to listOf("Add to the note"))
         var name by mutableStateOf("")
         ui.runOnUiThread { ui.activity.enableEdgeToEdge() }
         ui.setContent {
             ConnectTheme(if ("dark" in look) "Dark" else "Light", false, false, "wallpaper" in look, false) {
-                key(name) {
-                    val shown = shows[name]
-                    if (shown != null) shown()
+                CallFit {
+                    key(name) {
+                        val shown = shows[name]
+                        if (shown != null) shown()
+                    }
                 }
             }
         }
@@ -368,8 +373,13 @@ class GalleryTest {
             }
             Thread.sleep(900)
             for (tap in taps[each].orEmpty()) {
-                val found = if (tap.length == 1 || tap == "Keypad" || tap == "More") hasContentDescription(tap) else hasText(tap)
-                ui.onNode(found and hasClickAction()).performClick()
+                val found = hasContentDescription(tap) or hasText(tap)
+                // Large text leaves no room for the call note.
+                if (ui.onAllNodes(found and hasClickAction()).fetchSemanticsNodes().isEmpty()) continue
+                val node = ui.onNode(found and hasClickAction())
+                // Only large text needs it, and then the node is in something that scrolls.
+                runCatching { node.performScrollTo() }
+                node.performClick()
                 Thread.sleep(300)
             }
             save(each + look)

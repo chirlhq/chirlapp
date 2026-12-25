@@ -73,6 +73,7 @@ internal fun VoiceScreen(
     val person = CallRegistry.people[call]
     val name = call.title()
     var keys by remember(call) { mutableStateOf(false) }
+    var more by remember(call) { mutableStateOf(false) }
     var consent by remember(call) { mutableStateOf(false) }
     var replies by remember(call) { mutableStateOf(false) }
     LaunchedEffect(replying, call) {
@@ -160,7 +161,7 @@ internal fun VoiceScreen(
     val shown = if (person == null) displayNumber(name) else name
     val words = lineWords(line, clear)
     // The caller folds into one line when the page is needed for something else.
-    val folded = open || live && (noting || !roomyEnough)
+    val folded = open || live && (noting || wide)
     val type: (Char) -> Unit = { if (CallRegistry.sendDtmf(it)) typed += it }
     val who: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -170,9 +171,9 @@ internal fun VoiceScreen(
                 Alignment.CenterVertically,
             ) {
                 if (folded) {
-                    Portrait(person, 60.dp, held)
+                    Capped { Portrait(person, 60.dp, held) }
                     Column(Modifier.weight(1f)) {
-                        Text(shown, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+                        Text(shown, maxLines = if (cramped()) 2 else 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
                         val now =
                             when {
                                 calling -> title
@@ -239,7 +240,8 @@ internal fun VoiceScreen(
                                     when {
                                         held -> "On hold"
                                         live && muted -> "You are muted"
-                                        ringing || live -> null
+                                        // Choosing a SIM is said in the tray.
+                                        ringing || live || status == Call.STATE_SELECT_PHONE_ACCOUNT -> null
                                         else -> title
                                     }
                                 if (state != null)
@@ -264,6 +266,22 @@ internal fun VoiceScreen(
             if (link != null && !ringing) VideoRequest(link)
         }
     }
+    val extras =
+        remember(revision, call, recording) {
+            extrasOf(
+                status == Call.STATE_ACTIVE, number.isNotBlank(),
+                link != null && call.canAddVideo(), !recording && CallRecorder.supported(context),
+            )
+        }
+    if (more && live)
+        MoreSheet(extras, if (person == null) "them" else shortName(name), link?.asking == true, { more = false }) {
+            more = false
+            when (it) {
+                Extra.Message -> openChat(context, number)
+                Extra.Video -> link?.let { on -> camera { yes -> if (yes) on.start() else on.notice = "Allow the camera to turn on video" } }
+                Extra.Record -> consent = true
+            }
+        }
     val card: @Composable (Modifier) -> Unit = { modifier ->
         CallCard(modifier, wide) {
             if (ringing) {
@@ -308,9 +326,9 @@ internal fun VoiceScreen(
                             InCallKeys(typed, key, type)
                         }
                         else -> {
-                            if (live) Record(call) { consent = true }
+                            if (live) Recording(call)
                             else if (!calling) TrayTitle(title)
-                            Live(call, status, link, camera, service, takes) { keys = true }
+                            Live(call, status, service, takes, extras.isNotEmpty(), { more = true }) { keys = true }
                         }
                     }
                     RecordingNotice()
@@ -793,37 +811,50 @@ private val ROUTES =
         CallAudioState.ROUTE_WIRED_HEADSET to "Headset",
     )
 
-/** Only where this phone can record. The time itself is at the top. */
+/** What fits under More. Each one shows only while this call and this phone can do it. */
+internal enum class Extra { Message, Video, Record }
+
+internal fun extrasOf(active: Boolean, number: Boolean, video: Boolean, record: Boolean): List<Extra> =
+    buildList {
+        if (number) add(Extra.Message)
+        if (active && video) add(Extra.Video)
+        if (active && record) add(Extra.Record)
+    }
+
 @Composable
-private fun Record(call: Call, record: () -> Unit) {
-    val context = LocalContext.current
-    val tone = LocalCallTone.current ?: return
-    val session = CallRecorder.session?.takeIf { it.call === call }
-    if (session == null && (call.state != Call.STATE_ACTIVE || !CallRecorder.supported(context))) return
-    Row(Modifier.fillMaxWidth()) {
-        var seconds by remember(session) { mutableLongStateOf(0) }
-        if (session != null)
-            LaunchedEffect(session) {
-                while (true) {
-                    seconds = (android.os.SystemClock.elapsedRealtime() - session.since) / 1000
-                    delay(500)
+private fun MoreSheet(extras: List<Extra>, who: String, asking: Boolean, close: () -> Unit, choose: (Extra) -> Unit) =
+    ChirlSheet("More", close, "The call keeps going.") {
+        Column {
+            extras.forEach { extra ->
+                when (extra) {
+                    Extra.Message -> MenuRow(Glyph.Message, "Message", "Send $who a text while you talk") { choose(extra) }
+                    Extra.Video ->
+                        if (asking) MenuRow(Glyph.Video, "Switch to video", "Waiting for their answer")
+                        else MenuRow(Glyph.Video, "Switch to video", "They are asked first") { choose(extra) }
+                    Extra.Record -> MenuRow(Glyph.Record, "Record", "Ask everyone on the call first") { choose(extra) }
                 }
             }
-        val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp /
-            androidx.compose.ui.platform.LocalDensity.current.fontScale < 350
-        Tile(
-            when {
-                session == null -> "Record"
-                narrow -> callTime(seconds)
-                else -> "Recording " + callTime(seconds)
-            },
-            Glyph.Record,
-            Modifier.fillMaxWidth(),
-            paint = if (session != null) CoralPale to CoralInk else tone.button to tone.text,
-            says = if (session != null) "Stop recording" else "Record",
-        ) {
-            if (session != null) CallRecorder.stop(context) else record()
         }
+        BigButton("Back to the call", tap = close)
+    }
+
+/** Shows for as long as the call is recorded, and stops it. */
+@Composable
+private fun Recording(call: Call) {
+    val context = LocalContext.current
+    val session = CallRecorder.session?.takeIf { it.call === call } ?: return
+    var seconds by remember(session) { mutableLongStateOf(0) }
+    LaunchedEffect(session) {
+        while (true) {
+            seconds = (android.os.SystemClock.elapsedRealtime() - session.since) / 1000
+            delay(500)
+        }
+    }
+    Pill(
+        Glyph.Record, "Stop recording, " + callTime(seconds), CoralPale to CoralInk, Modifier.fillMaxWidth(),
+        height = 48.dp, says = "Stop recording",
+    ) {
+        CallRecorder.stop(context)
     }
 }
 
@@ -857,11 +888,11 @@ private fun PickLine(call: Call) {
 private fun Live(
     call: Call,
     status: Int,
-    link: VideoLink?,
-    camera: ((Boolean) -> Unit) -> Unit,
     service: InCallService?,
     /** False while the call cannot take digits. */
     takes: Boolean,
+    extras: Boolean,
+    more: () -> Unit,
     keypad: () -> Unit,
 ) {
     CallRegistry.revision
@@ -876,14 +907,8 @@ private fun Live(
                 AudioControl(service) { title, icon, on, tap -> Tile(title, icon, Modifier.weight(1f), on = on, tap = tap) }
             }
         }
-        if (active && link != null && call.canAddVideo())
-            add {
-                Tile("Video", Glyph.Video, it, enabled = !link.asking, says = "Turn on video") {
-                    camera { yes -> if (yes) link.start() else link.notice = "Allow the camera to turn on video" }
-                }
-            }
-        // Its place is kept while the call is being set up, so nothing moves under a finger.
-        if (!held) add { Tile("Keypad", Glyph.Dial, it, enabled = takes, tap = keypad) }
+        // Its place is kept while the call is set up or on hold, so nothing moves under a finger.
+        add { Tile("Keypad", Glyph.Dial, it, enabled = takes, tap = keypad) }
         if (!active && !held) return@buildList
         if (held || call.details.can(Call.Details.CAPABILITY_HOLD))
             add { Tile("Hold", Glyph.Pause, it, on = held) { if (held) call.unhold() else call.hold() } }
@@ -891,20 +916,12 @@ private fun Live(
         if (CallRegistry.canMerge)
             add { Tile("Merge", Glyph.Merge, it) { CallRegistry.merge() } }
         else if (CallRegistry.other == null)
-            add { Tile("Add call", Glyph.Plus, it) { openKeypad(context) } }
-        if (call.number().isNotBlank())
-            add { Tile("Message", Glyph.Message, it) { openChat(context, call.number()) } }
+            add { Tile("Add call", Glyph.AddPerson, it) { openKeypad(context) } }
+        if (extras) add { Tile("More", Glyph.More, it, tap = more) }
     }
-    // Three large ones first. The rest share the next row, so none is left alone.
-    val rows =
-        when {
-            tiles.size == 4 -> tiles.chunked(2)
-            tiles.size == 7 && !cramped() -> listOf(tiles.take(3), tiles.drop(3))
-            tiles.size == 7 -> listOf(tiles.take(3), tiles.subList(3, 5), tiles.drop(5))
-            else -> tiles.chunked(3)
-        }
+    val rows = if (tiles.size == 4) tiles.chunked(2) else tiles.chunked(3)
     rows.forEach { row ->
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(if (row.size > 3) 8.dp else GAP)) { row.forEach { it(Modifier.weight(1f)) } }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(GAP)) { row.forEach { it(Modifier.weight(1f)) } }
     }
 }
 

@@ -1,6 +1,5 @@
 package app.chirl.phone
 
-import app.chirl.look.Glyph
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -9,21 +8,29 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.chirl.look.ConnectTheme
-import app.chirl.MenuRow
+import app.chirl.deviceRepositories
+import app.chirl.addressKey
+import app.chirl.look.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Places a call that was started outside the main screen, and asks for a SIM when that is needed.
  * It shows nothing else, so it only appears for a moment.
  */
 class DialActivity : ComponentActivity() {
-    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -44,30 +51,31 @@ class DialActivity : ComponentActivity() {
         val prefs = CallSettings.of(this)
         setContent {
             ConnectTheme(prefs.theme, prefs.reducedMotion, prefs.haptics, prefs.wallpaper, prefs.black) {
-                ModalBottomSheet({ finish() }) {
-                    Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
-                        Text(
-                            "Call with",
-                            Modifier.padding(horizontal = 8.dp),
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Text(
-                            if (gone) "The SIM you chose isn’t in this phone. Pick another for this call."
-                            else number,
-                            Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 16.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        val lines =
-                            remember { if (video) videoLines(this@DialActivity) else accounts(this@DialActivity) }
-                        Column {
-                            lines.forEach { line ->
-                                MenuRow(Glyph.Sim, lineLabel(this@DialActivity, line), "") {
-                                    placeVoiceCall(this@DialActivity, number, line, video)
-                                    finish()
-                                }
+                val lines = remember { if (video) videoLines(this) else accounts(this) }
+                val person by
+                    produceState<app.chirl.Person?>(null) {
+                        value =
+                            try {
+                                withContext(Dispatchers.IO) { deviceRepositories(applicationContext).contacts.find(number) }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                // The number alone still says who is called.
+                                null
                             }
-                        }
                     }
+                val shown = displayNumber(number)
+                SimSheet(
+                    if (gone) "The SIM you chose isn’t in this phone. Pick another." else listOfNotNull(person?.name, shown).joinToString(", "),
+                    person?.name?.let(::shortName) ?: "this number",
+                    lines.map { lineLabel(this, it) },
+                    always = !video,
+                    { finish() },
+                ) { i, always ->
+                    val line = lines[i]
+                    if (always) save(this, null) { rememberLine(it, number, line.key) }
+                    placeVoiceCall(this, number, line, video)
+                    finish()
                 }
             }
         }
@@ -103,5 +111,41 @@ class DialActivity : ComponentActivity() {
                     .putExtra(VIDEO, video)
                     .putExtra(GONE, gone)
             )
+    }
+}
+
+/** Calls to [number] use this SIM from now on, like the choice on a person's page. */
+private suspend fun rememberLine(context: Context, number: String, key: String) {
+    val settings = deviceRepositories(context).settings
+    app.chirl.model.settingsLock.withLock {
+        val prefs = settings.preferences()
+        settings.update(prefs.copy(callLines = prefs.callLines + (addressKey(number) to key)))
+    }
+    CallSettings.outside.update { it + 1 }
+}
+
+/** Which SIM to call with. The box starts empty, because someone who asked to be asked meant it. */
+@Composable
+internal fun SimSheet(who: String, short: String, sims: List<String>, always: Boolean, close: () -> Unit, call: (Int, Boolean) -> Unit) {
+    var keep by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    ChirlSheet("Call with", close, who) {
+        Joined(
+            sims.mapIndexed { i, sim -> Part(sim, Glyph.Sim, says = "Call with $sim") { call(i, keep) } },
+            quiet = colors.secondaryContainer,
+            ink = colors.onSecondaryContainer,
+            height = 72.dp,
+        )
+        if (always)
+            Row(
+                Modifier.fillMaxWidth().clip(Corners.Row).toggleable(keep, role = Role.Checkbox) { keep = it }
+                    .heightIn(min = 52.dp).padding(horizontal = 4.dp),
+                Arrangement.spacedBy(14.dp),
+                Alignment.CenterVertically,
+            ) {
+                CheckBox(keep)
+                Text("Always use it for $short", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            }
+        BigButton("Cancel", color = colors.surfaceContainer, ink = colors.onSurface, tap = close)
     }
 }

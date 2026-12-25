@@ -46,7 +46,16 @@ import app.chirl.sms.SmsGateway
 import app.chirl.sms.canReply
 import app.chirl.sms.isSmsApp
 import app.chirl.sms.smsLine
+import app.chirl.reminders.LocalReminders
+import app.chirl.reminders.When
+import app.chirl.reminders.WhenPicker
+import app.chirl.reminders.rememberWhen
+import app.chirl.smart.CallPlan
+import app.chirl.smart.callPlan
+import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -326,14 +335,16 @@ internal fun notesOf(all: List<Note>, person: String, started: Long, ended: Long
 /** Goes up when a line of a call note was saved, so every page that shows the note reads it again. */
 internal var noteChanges by mutableIntStateOf(0)
 
+/** The notes written since [started] about one person. */
 @Composable
-internal fun callNotes(person: String, started: Long, ended: Long = Long.MAX_VALUE): List<Pair<String, String>> {
+internal fun callNotes(person: String, started: Long): List<Note> {
     val context = LocalContext.current.applicationContext
-    return produceState(emptyList<Pair<String, String>>(), person, started, noteChanges) {
-            if (person.isEmpty()) return@produceState
+    return produceState(emptyList<Note>(), person, started, noteChanges) {
+            if (person.isEmpty() || started <= 0) return@produceState
             value =
                 try {
-                    notesOf((deviceRepositories(context).notes.load() as? Content.Ready)?.value.orEmpty(), person, started, ended)
+                    (deviceRepositories(context).notes.load() as? Content.Ready)?.value.orEmpty()
+                        .filter { it.personId == person && it.timestamp >= started }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -341,6 +352,49 @@ internal fun callNotes(person: String, started: Long, ended: Long = Long.MAX_VAL
                 }
         }
         .value
+}
+
+/** A plan read from a call note, and whether its reminder is set. */
+internal class Offer(val plan: CallPlan, val set: Boolean)
+
+@Composable
+internal fun rememberOffer(notes: List<Note>, person: String): Offer? {
+    val context = LocalContext.current.applicationContext
+    val reminders = remember { LocalReminders(context) }
+    val changes by reminders.revision.collectAsState()
+    return produceState<Offer?>(null, notes, person, changes) {
+            val plan = callPlan(notes.map { it.text to it.timestamp }, System.currentTimeMillis(), ZoneId.systemDefault())
+            value =
+                if (plan == null) null
+                else
+                    try {
+                        val kept = (reminders.load() as? Content.Ready)?.value.orEmpty()
+                        Offer(plan, kept.any { it.pending && it.personId == person && it.text == plan.text })
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        Offer(plan, false)
+                    }
+        }
+        .value
+}
+
+/** "At 17:30", with the day in front when it is not today. */
+internal fun CallPlan.label(today: LocalDate = LocalDate.now()): String {
+    val day = Instant.ofEpochMilli(remind).atZone(ZoneId.systemDefault()).toLocalDate()
+    return if (day == today) "At " + localTime(remind) else nextInline(day).replaceFirstChar(Char::uppercase) + ", " + localTime(remind)
+}
+
+internal fun CallPlan.time(): LocalDateTime = Instant.ofEpochMilli(remind).atZone(ZoneId.systemDefault()).toLocalDateTime()
+
+/** Any day and time, for a reminder about [text]. */
+@Composable
+internal fun RemindSheet(title: String, start: LocalDateTime, close: () -> Unit, set: (LocalDateTime) -> Unit) {
+    val chosen = rememberWhen { When(start) }
+    ChirlSheet(title, close) {
+        WhenPicker(chosen, "Remind me at")
+        BigButton("Set reminder", icon = Glyph.Bell) { if (chosen.ready()) set(chosen.time) }
+    }
 }
 
 /**
@@ -360,6 +414,8 @@ internal fun CallNotes(person: Person, started: Long, modifier: Modifier = Modif
     }
     var failed by remember { mutableStateOf(false) }
     val notes = callNotes(person.id, started)
+    val offer = rememberOffer(notes, person.id)
+    var picking by remember { mutableStateOf(false) }
     // What was written stays at the top, and the buttons stay near the thumb.
     Surface(modifier.fillMaxWidth(), shape = Corners.Ask, color = colors.surfaceContainerLow) {
         Column(Modifier.padding(18.dp), Arrangement.SpaceBetween) {
@@ -372,16 +428,21 @@ internal fun CallNotes(person: Person, started: Long, modifier: Modifier = Modif
                     )
                     Text("Only you see this", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
-                NoteLines(notes.takeLast(4))
+                NoteLines(notesOf(notes, person.id, started).takeLast(4))
             }
             Column(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp)) {
-                val (label, at) = rememberRemindTimes().last()
                 Joined(
                     listOf(
-                        Part(if (label == "Tomorrow") "Tomorrow, 09:00" else "Remind ${label.replaceFirstChar(Char::lowercase)}", Glyph.Bell) {
-                            remind(context, notes.lastOrNull()?.second ?: "Follow up with ${shortName(person.name)}", person, person.phone, at)
+                        // A time in the note is offered at once. Without one, the person picks it.
+                        when {
+                            offer == null -> Part("Remind me", Glyph.Bell) { picking = true }
+                            offer.set -> Part("Reminder set", Glyph.Check, enabled = false) {}
+                            else ->
+                                Part(offer.plan.label(), Glyph.Bell, says = "Remind me ${offer.plan.label()}, ${offer.plan.text}", share = 1.4f) {
+                                    remind(context, offer.plan.text, person, person.phone, offer.plan.time())
+                                }
                         },
-                        Part("Save moment", Glyph.Plus) {
+                        Part("Moment", Glyph.Plus, says = "Save moment") {
                             scope.launch {
                                 failed =
                                     try {
@@ -410,6 +471,11 @@ internal fun CallNotes(person: Person, started: Long, modifier: Modifier = Modif
             }
         }
     }
+    if (picking)
+        RemindSheet("Remind me about ${shortName(person.name)}", LocalDateTime.now().plusHours(1), { picking = false }) {
+            remind(context, notes.maxByOrNull { n -> n.timestamp }?.text ?: "Follow up with ${shortName(person.name)}", person, person.phone, it)
+            picking = false
+        }
     if (writing) NoteSheet(person, draft, { writing = false }) { writing = false; failed = false; noteChanges++ }
 }
 

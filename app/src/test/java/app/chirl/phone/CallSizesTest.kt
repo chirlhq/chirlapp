@@ -30,3 +30,13 @@ class CallSizesTest {
         }
     }
 }
+
+class CallExtrasTest {
+    @Test
+    fun onlyWhatThisCallCanDoIsUnderMore() {
+        assertEquals(listOf(Extra.Message), extrasOf(active = true, number = true, video = false, record = false))
+        assertEquals(Extra.entries, extrasOf(active = true, number = true, video = true, record = true))
+        assertEquals("on hold", listOf(Extra.Message), extrasOf(active = false, number = true, video = true, record = true))
+        assertTrue("hidden number", extrasOf(active = true, number = false, video = false, record = false).isEmpty())
+    }
+}

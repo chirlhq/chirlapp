@@ -52,6 +52,8 @@ internal fun LookSamples() {
                 PlusButton("New reminder") {}
             }
             BigButton("Save reminder", icon = Glyph.Bell) {}
+            QuickRow("On my way", Glyph.Send) {}
+            CallerCard("Akash Mehta", Modifier.heightIn(min = 320.dp), face = { Bird(Modifier.size(it)) }) { Text("Calling") }
         }
     }
 }
