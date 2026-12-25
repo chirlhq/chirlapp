@@ -101,6 +101,7 @@ fun ConnectApp(model: ConnectModel) {
         }
     }
     var onTabs by remember { mutableStateOf(true) }
+    var besidePlus by remember { mutableStateOf(false) }
     val prefs = state.prefs
     val request = accessRequester(model::refresh)
     prefs?.let { LaunchedEffect(model) { model.places.firstLane(it.firstLane) } }
@@ -178,6 +179,7 @@ fun ConnectApp(model: ConnectModel) {
                     }
                     LaunchedEffect(active) {
                         onTabs = active?.toRoute<Screen>()?.page?.let { it in tabs } ?: true
+                        besidePlus = active?.toRoute<Screen>()?.page in plusPages
                     }
                     CompositionLocalProvider(LocalLeaveGuard provides guard) {
                     val shown = active?.toRoute<Screen>()
@@ -315,6 +317,7 @@ fun ConnectApp(model: ConnectModel) {
                                     if (nav.currentBackStackEntry == entry)
                                         nav.popBackStack()
                                 }
+                            Page.Notes -> NotesScreen(state, model, go)
                             Page.Reminders ->
                                 app.chirl.reminders.RemindersScreen(
                                     state,
@@ -485,7 +488,7 @@ fun ConnectApp(model: ConnectModel) {
                     .wrapContentHeight(androidx.compose.ui.Alignment.Bottom)
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(bottom = if (onTabs) 152.dp else 72.dp),
+                    .padding(bottom = if (onTabs) 152.dp else if (besidePlus) PlusPlace.Bottom + 2.dp else 72.dp, end = if (besidePlus) PlusPlace.Beside else 0.dp),
             ) {
                 NoticeBar(it.visuals.message, it.visuals.actionLabel, it::performAction)
             }
@@ -619,6 +622,9 @@ private fun Tabs(
 /** How far a list runs on under the edge of the tabs. */
 private val FADE = 26.dp
 
+/** Pages with the yellow button in the corner. A notice stands beside it and not on it. */
+private val plusPages = setOf(Page.Reminders, Page.Notes)
+
 /** Pages that draw their own top, with Back in it. */
 private val ownHeader = setOf(Page.Chat, Page.Timeline, Page.Unknown, Page.Search, Page.MoveIn)
 
@@ -636,19 +642,27 @@ private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit, head: 
             BrandMark()
             Spacer(Modifier.width(9.dp))
         }
-        Text(
-            head?.title ?: page.title,
-            Modifier.weight(1f).semantics { heading() },
-            maxLines = if (cramped()) 2 else 1,
-            style =
-                MaterialTheme.typography.headlineMedium.let {
-                    when {
-                        back != null -> it.copy(fontSize = 24.sp, lineHeight = 32.sp)
-                        page == Page.Activity -> it.copy(fontSize = 28.sp, lineHeight = 36.sp)
-                        else -> it.copy(fontSize = 32.sp, lineHeight = 40.sp)
-                    }
-                },
-        )
+        head?.lead?.invoke()
+        Column(Modifier.weight(1f)) {
+            Text(
+                head?.title ?: page.title,
+                Modifier.semantics { heading() },
+                maxLines = if (cramped()) 2 else 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                style =
+                    MaterialTheme.typography.headlineMedium.let {
+                        when {
+                            head?.lead != null -> it.copy(fontSize = 20.sp, lineHeight = 24.sp)
+                            // Two lines stand closer together.
+                            head?.detail != null -> it.copy(fontSize = 24.sp, lineHeight = 29.sp)
+                            back != null -> it.copy(fontSize = 24.sp, lineHeight = 32.sp)
+                            page == Page.Activity -> it.copy(fontSize = 28.sp, lineHeight = 36.sp)
+                            else -> it.copy(fontSize = 32.sp, lineHeight = 40.sp)
+                        }
+                    },
+            )
+            head?.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
         head?.end?.invoke()
         // Contacts has its own search field under the title.
         if (page in tabs && page != Page.Contacts)

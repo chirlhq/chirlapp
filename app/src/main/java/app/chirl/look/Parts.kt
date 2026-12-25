@@ -165,6 +165,8 @@ internal fun ChirlRow(
     alert: Boolean = false,
     color: Color = Color.Unspecified,
     ink: Color = LocalContentColor.current,
+    /** In place of the detail, for a line that is more than words. */
+    below: (@Composable () -> Unit)? = null,
     click: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -195,6 +197,7 @@ internal fun ChirlRow(
                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
                 color = ink,
             )
+            below?.invoke()
             if (!detail.isNullOrEmpty()) {
                 val tint =
                     when {
@@ -674,9 +677,11 @@ internal fun NoticeBar(text: String, action: String?, act: () -> Unit) {
     }
 }
 
-/** What the open page puts in its header: another title, or one action at the end. */
+/** What the open page puts in its header: another title, a line under it, a face, or one action at the end. */
 internal class Head {
     var title by mutableStateOf<String?>(null)
+    var detail by mutableStateOf<String?>(null)
+    var lead by mutableStateOf<(@Composable () -> Unit)?>(null)
     var end by mutableStateOf<(@Composable () -> Unit)?>(null)
 }
 
@@ -684,11 +689,14 @@ internal val LocalHead = staticCompositionLocalOf { Head() }
 
 /** Fills the header of the page around it for as long as the page shows. */
 @Composable
-internal fun PageHead(title: String? = null, end: (@Composable () -> Unit)? = null) {
+internal fun PageHead(title: String? = null, detail: String? = null, lead: (@Composable () -> Unit)? = null, end: (@Composable () -> Unit)? = null) {
     val head = LocalHead.current
     val current by rememberUpdatedState(end)
-    DisposableEffect(head, title, end == null) {
+    val face by rememberUpdatedState(lead)
+    DisposableEffect(head, title, detail, lead == null, end == null) {
         head.title = title
+        head.detail = detail
+        head.lead = if (lead == null) null else ({ face?.invoke() })
         head.end = if (end == null) null else ({ current?.invoke() })
         onDispose {}
     }

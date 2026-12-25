@@ -45,7 +45,6 @@ import app.chirl.phone.placeVoiceCall
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.withContext
@@ -796,107 +795,6 @@ private fun HistoryList(
                     }
                 }
             }
-    }
-}
-
-@Composable
-fun NoteScreen(
-    route: Screen,
-    state: AppState,
-    model: ConnectModel,
-    go: (Screen) -> Unit,
-    back: () -> Unit,
-) {
-    // A sync can give the contact a new id while someone writes. The words must not go with the old one.
-    val current = state.directory.person(route.id)
-    var known by remember { mutableStateOf(current) }
-    if (current != null) known = current
-    val person =
-        known?.let { old -> current ?: old.numbers.firstNotNullOfOrNull(state.directory::owner) ?: old }
-    if (person == null) {
-        if (state.people == Content.Loading) Loading()
-        else CenterMessage("This contact is no longer on your phone.", model::retry)
-        return
-    }
-    val found =
-        (state.notes as? Content.Ready)?.value?.find {
-            it.id == route.item
-        }
-    // A deleted note stays on screen for the moment it takes to go back.
-    var last by remember { mutableStateOf(found) }
-    if (found != null) last = found
-    val existing = found ?: last
-    if (route.item != null && existing == null) return
-    val original = existing?.text.orEmpty()
-    var text by rememberSaveable { mutableStateOf(original) }
-    // One id for this page, so a second tap on Save changes the same note.
-    val fresh = rememberSaveable { UUID.randomUUID().toString() }
-    var confirm by rememberSaveable { mutableStateOf("") }
-    val guard = LocalLeaveGuard.current
-    // Only intercept unsaved text, so an unchanged note still follows the back gesture.
-    UnsavedEdits(text != original) { confirm = "Discard" }
-    if (confirm.isNotEmpty())
-        AlertDialog(
-            onDismissRequest = {
-                confirm = ""
-                guard.stay()
-            },
-            title = { Text(confirm + " note?") },
-            confirmButton = {
-                TextButton({
-                    if (confirm == "Delete" && existing != null)
-                        model.saveNote(existing, true, back)
-                    else back()
-                    confirm = ""
-                }) {
-                    Text(confirm)
-                }
-            },
-            dismissButton = {
-                TextButton({
-                    confirm = ""
-                    guard.stay()
-                }) {
-                    Text(if (confirm == "Discard") "Keep editing" else "Cancel")
-                }
-            },
-        )
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        PersonLine(person, "Only visible to you")
-        OutlinedTextField(
-            text,
-            { text = it },
-            Modifier.fillMaxWidth().weight(1f),
-            label = { Text("Private note") },
-            shape = RoundedCornerShape(20.dp),
-        )
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        ActionTray {
-            if (existing != null)
-                SpringIconButton({ confirm = "Delete" }) { Icon(Glyph.Bin, "Delete note") }
-            if (existing != null && text == original)
-                SpringIconButton({ go(Screen(Page.Reminder, person.id, "note:" + existing.id)) }) {
-                    Icon(Glyph.Bell, "Remind me about this note")
-                }
-            SpringButton(
-                {
-                    model.saveNote(
-                        Note(
-                            existing?.id ?: fresh,
-                            person.id,
-                            text.trim(),
-                            existing?.timestamp ?: System.currentTimeMillis(),
-                        ),
-                        false,
-                        back,
-                    )
-                },
-                Modifier.heightIn(min = ACTION),
-                enabled = text.isNotBlank() && !state.saving,
-            ) {
-                Text("Save note")
-            }
-        }
     }
 }
 

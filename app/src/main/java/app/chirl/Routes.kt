@@ -27,6 +27,7 @@ enum class Page(val title: String) {
     Chat("Conversation"),
     NewMessage("New message"),
     Note("Private note"),
+    Notes("Notes"),
     Dial("Keypad"),
     Protection("Spam and blocking"),
     Trash("Trash"),
