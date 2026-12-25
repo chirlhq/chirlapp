@@ -1,4 +1,4 @@
-package app.chirl
+package app.chirl.look
 
 import android.app.UiModeManager
 import android.content.Context

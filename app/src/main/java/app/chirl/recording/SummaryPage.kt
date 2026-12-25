@@ -1,5 +1,6 @@
 package app.chirl.recording
 
+import app.chirl.look.*
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -207,7 +208,7 @@ private fun Ready(
                 Text("Set reminder" + (plans[0].at?.let { " for " + momentLabel(context, it) } ?: ""))
             }
         else if (plans.isNotEmpty()) {
-            app.chirl.SectionHead("Plans")
+            app.chirl.look.SectionHead("Plans")
             Group {
                 plans.forEach { plan ->
                     MenuRow(
@@ -221,7 +222,7 @@ private fun Ready(
             }
         }
         if (!heard && gist.questions.isNotEmpty()) {
-            app.chirl.SectionHead("Waiting for your answer")
+            app.chirl.look.SectionHead("Waiting for your answer")
             Group {
                 gist.questions.forEach {
                     MenuRow(Glyph.Message, it, "Reply") { go(Screen(Page.Chat, number)) }

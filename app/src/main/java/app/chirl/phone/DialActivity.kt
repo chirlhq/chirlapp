@@ -1,6 +1,6 @@
 package app.chirl.phone
 
-import app.chirl.Glyph
+import app.chirl.look.Glyph
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -15,8 +15,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.chirl.ConnectTheme
-import app.chirl.Group
+import app.chirl.look.ConnectTheme
+import app.chirl.look.Group
 import app.chirl.MenuRow
 
 /**

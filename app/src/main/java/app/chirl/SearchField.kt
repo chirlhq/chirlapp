@@ -1,5 +1,6 @@
 package app.chirl
 
+import app.chirl.look.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme

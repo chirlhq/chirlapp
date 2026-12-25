@@ -1,5 +1,6 @@
-package app.chirl
+package app.chirl.look
 
+import app.chirl.R
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring

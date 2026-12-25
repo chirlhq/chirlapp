@@ -1,5 +1,6 @@
 package app.chirl
 
+import app.chirl.look.*
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Brush

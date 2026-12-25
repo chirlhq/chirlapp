@@ -1,5 +1,6 @@
 package app.chirl.widget
 
+import app.chirl.look.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*

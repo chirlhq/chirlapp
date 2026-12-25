@@ -1,4 +1,4 @@
-package app.chirl
+package app.chirl.look
 
 import androidx.activity.BackEventCompat
 import androidx.compose.animation.*
@@ -239,6 +239,9 @@ fun SpringFilledIconButton(
         content = content,
     )
 }
+
+/** The first page beside the list. The list is still there, so this page needs no Back button. */
+internal val LocalPaneRoot = compositionLocalOf { false }
 
 /** Back on every page: a filled circle, so it is easy to find with a thumb. */
 @Composable

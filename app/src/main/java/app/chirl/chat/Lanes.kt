@@ -1,5 +1,6 @@
 package app.chirl.chat
 
+import app.chirl.look.*
 import java.util.Locale
 import androidx.annotation.RequiresApi
 import android.provider.Settings
@@ -261,7 +262,7 @@ internal fun RulesScreen(state: AppState, change: ((Preferences) -> Preferences)
     var opening by remember { mutableStateOf(false) }
     var signing by remember { mutableStateOf(false) }
     PageBody(0.dp) {
-        app.chirl.SectionHead("Clear old texts")
+        app.chirl.look.SectionHead("Clear old texts")
         Group {
             SegmentRow("Codes", "Used or expired login codes", listOf(0 to "Never", 1 to "1 day", 7 to "7 days"), prefs.codesFor) { days ->
                 change { it.copy(codesFor = days) }
@@ -272,7 +273,7 @@ internal fun RulesScreen(state: AppState, change: ((Preferences) -> Preferences)
             }
         }
         Footnote("Cleared texts wait in Trash for 30 days. Texts from people and starred texts are never cleared.")
-        app.chirl.SectionHead("Your inbox", Modifier.padding(top = 8.dp))
+        app.chirl.look.SectionHead("Your inbox", Modifier.padding(top = 8.dp))
         Group {
             MenuRow(Glyph.Message, "Open Messages on", prefs.firstLane) { opening = true }
             SwitchRow(Glyph.Swap, "Swipe a conversation", if (prefs.rowSwipes) "Right to call, left to archive" else "Off. A swipe moves between tabs", prefs.rowSwipes) { on ->

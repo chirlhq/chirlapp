@@ -1,5 +1,6 @@
 package app.chirl.chat
 
+import app.chirl.look.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -250,7 +251,7 @@ internal fun ScheduledList(state: AppState, go: (Screen) -> Unit, retry: () -> U
                 val (waiting, coming) = state.scheduled.partition { it.hold != Hold.None }
                 for ((title, group) in listOf("Needs you" to waiting, "Coming up" to coming)) {
                     if (group.isEmpty()) continue
-                    item(key = title) { app.chirl.SectionHead(title) }
+                    item(key = title) { app.chirl.look.SectionHead(title) }
                     items(group, key = { it.id }) { plan ->
                         Group { PlannedRow(plan, state) { go(editPlanned(plan)) } }
                     }

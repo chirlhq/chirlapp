@@ -1,5 +1,6 @@
 package app.chirl
 
+import app.chirl.look.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding

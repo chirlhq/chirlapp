@@ -1,4 +1,4 @@
-package app.chirl
+package app.chirl.look
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType

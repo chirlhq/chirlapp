@@ -3,6 +3,7 @@
 
 package app.chirl.phone
 
+import app.chirl.look.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.em
 import android.telecom.*
@@ -996,7 +997,7 @@ internal fun RowScope.Control(
                 if (on) tone?.onStrong ?: colors.onPrimary else tone?.text ?: colors.onPrimaryContainer
             Icon(icon, title.takeIf { tone?.bare == true }, Modifier.size(30.dp), tint = if (enabled) tint else tint.copy(alpha = .35f))
         }
-        if (tone?.bare != true) app.chirl.Capped {
+        if (tone?.bare != true) app.chirl.look.Capped {
             Text(
                 title,
                 maxLines = 1,

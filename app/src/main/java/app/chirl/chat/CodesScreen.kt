@@ -1,5 +1,6 @@
 package app.chirl.chat
 
+import app.chirl.look.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -150,7 +151,7 @@ internal fun ColumnScope.CodesList(state: AppState, go: (Screen) -> Unit, trash:
         live?.let { item(key = "live") { LiveCode(it, state, large = true) } }
         if (earlier.isNotEmpty()) {
             item(key = "earlier") {
-                app.chirl.SectionHead("Earlier", action = if (old.isEmpty()) null else "Delete old codes") { trash(old) {} }
+                app.chirl.look.SectionHead("Earlier", action = if (old.isEmpty()) null else "Delete old codes") { trash(old) {} }
             }
             itemsIndexed(earlier, key = { _, it -> it.id }) { i, code -> ListRow(i, earlier.size) { CodeRow(code, state, go) } }
         }

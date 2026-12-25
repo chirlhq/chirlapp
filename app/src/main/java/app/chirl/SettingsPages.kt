@@ -1,5 +1,6 @@
 package app.chirl
 
+import app.chirl.look.*
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*

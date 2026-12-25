@@ -1,5 +1,6 @@
 package app.chirl
 
+import app.chirl.look.*
 import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring

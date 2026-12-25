@@ -1,4 +1,4 @@
-package app.chirl
+package app.chirl.look
 
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background

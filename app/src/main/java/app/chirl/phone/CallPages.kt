@@ -1,5 +1,6 @@
 package app.chirl.phone
 
+import app.chirl.look.*
 import android.content.Context
 import android.net.Uri
 import android.provider.CallLog.Calls
@@ -79,7 +80,7 @@ fun CallSettingsScreen(
     val lines = remember(state.grants) { accounts(context) }
     PageColumn {
         if (lines.size > 1) {
-            app.chirl.SectionHead("SIM for calls")
+            app.chirl.look.SectionHead("SIM for calls")
             LineChoices(prefs.callLine, "" to "Android’s choice") { key ->
                 change { it.copy(callLine = key) }
             }
@@ -250,7 +251,7 @@ fun ProtectionScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (suspects.isNotEmpty()) {
-            app.chirl.SectionHead("Review")
+            app.chirl.look.SectionHead("Review")
             Group {
                 suspects.take(10).forEach { (address, count) ->
                     Column(Modifier.padding(bottom = 8.dp)) {
@@ -277,7 +278,7 @@ fun ProtectionScreen(
             }
         }
         if (silenced.isNotEmpty()) {
-            app.chirl.SectionHead("Recently silenced")
+            app.chirl.look.SectionHead("Recently silenced")
             Group {
                 silenced.take(10).forEach { call ->
                     MenuRow(
@@ -290,7 +291,7 @@ fun ProtectionScreen(
                 }
             }
         }
-        app.chirl.SectionHead("Blocked numbers")
+        app.chirl.look.SectionHead("Blocked numbers")
         if (blocked.isEmpty())
             EmptyState(
                 Art.Gate,

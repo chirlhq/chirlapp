@@ -1,5 +1,6 @@
 package app.chirl
 
+import app.chirl.look.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable

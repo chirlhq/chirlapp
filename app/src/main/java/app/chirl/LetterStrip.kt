@@ -1,5 +1,6 @@
 package app.chirl
 
+import app.chirl.look.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown

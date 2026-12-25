@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import app.chirl.ConnectTheme
+import app.chirl.look.ConnectTheme
 
 /** A line drawing in the theme's colours. It is decoration: the text beside it says what it means. */
 @Composable

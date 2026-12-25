@@ -1,4 +1,4 @@
-package app.chirl
+package app.chirl.look
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*

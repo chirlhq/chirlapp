@@ -1,7 +1,7 @@
 package app.chirl.chat
 
+import app.chirl.look.*
 import androidx.compose.ui.text.style.TextAlign
-import app.chirl.Capped
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context

@@ -1,5 +1,6 @@
 package app.chirl.chat
 
+import app.chirl.look.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -160,7 +161,7 @@ internal fun ColumnScope.Inbox(
                 }
             }
         if (draftOnly.isNotEmpty() && !selecting) {
-            item { app.chirl.SectionHead("Drafts") }
+            item { app.chirl.look.SectionHead("Drafts") }
             items(draftOnly, key = { "draft-" + it.number }) { draft ->
                 MenuRow(
                     Glyph.Edit,
@@ -184,7 +185,7 @@ internal fun ColumnScope.Inbox(
                                 Modifier.padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(Modifier.weight(1f)) { app.chirl.SectionHead(if (archive) "Conversations" else lane.title) }
+                                Box(Modifier.weight(1f)) { app.chirl.look.SectionHead(if (archive) "Conversations" else lane.title) }
                                 if (archive) {
                                     if (shown.isNotEmpty()) TextButton(picked::start) { Text("Select") }
                                 } else {

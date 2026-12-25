@@ -1,5 +1,6 @@
 package app.chirl.chat
 
+import app.chirl.look.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items

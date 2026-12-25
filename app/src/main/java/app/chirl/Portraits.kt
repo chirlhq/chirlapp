@@ -1,5 +1,6 @@
 package app.chirl
 
+import app.chirl.look.*
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap

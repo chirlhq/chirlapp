@@ -1,4 +1,4 @@
-package app.chirl
+package app.chirl.look
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FiniteAnimationSpec

@@ -1,4 +1,4 @@
-package app.chirl
+package app.chirl.look
 
 import android.os.Build
 import android.view.HapticFeedbackConstants as Buzz

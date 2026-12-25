@@ -1,6 +1,6 @@
 package app.chirl.reminders
 
-import app.chirl.Glyph
+import app.chirl.look.Glyph
 import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.foundation.BorderStroke
@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.chirl.squish
+import app.chirl.look.squish
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime

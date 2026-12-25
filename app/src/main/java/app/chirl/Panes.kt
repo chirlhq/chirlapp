@@ -1,5 +1,6 @@
 package app.chirl
 
+import app.chirl.look.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -26,9 +27,6 @@ internal fun twoPanes(): Boolean = LocalConfiguration.current.let { it.screenWid
 
 /** True while a page stands beside the list instead of over it. */
 internal val LocalPanes = staticCompositionLocalOf { false }
-
-/** The first page beside the list. The list is still there, so this page needs no Back button. */
-internal val LocalPaneRoot = compositionLocalOf { false }
 
 /** Whether a page took the bars away, to select messages or to dial. */
 internal class Bars {
