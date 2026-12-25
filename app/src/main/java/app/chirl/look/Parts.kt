@@ -57,6 +57,8 @@ internal object Corners {
     /** Who a call is with. */
     val Caller = tail(44.dp, 10.dp)
     val Kept = tail(24.dp, 6.dp)
+    /** One line about something else that goes on, such as the call that waits. */
+    val Bar = RoundedCornerShape(26.dp)
     /** The small tag that names a SIM. */
     val Line = tail(18.dp, 6.dp)
     val Mine = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 5.dp, bottomStart = 22.dp)
@@ -70,6 +72,8 @@ internal object Corners {
     /** A row that is pressed or selected. At rest it has no outline. */
     val Row = RoundedCornerShape(16.dp)
     val Sheet = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)
+    /** The same sheet when it stands at the end of a wide screen. */
+    val SideSheet = RoundedCornerShape(topStart = 36.dp, bottomStart = 36.dp)
     val Who = RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp)
 
     private fun tail(round: Dp, tail: Dp) =

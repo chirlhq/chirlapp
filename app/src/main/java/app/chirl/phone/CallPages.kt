@@ -336,12 +336,10 @@ fun ProtectionScreen(
 /** Asks before blocking, because texts from the number are lost and not only hidden. */
 @Composable
 internal fun BlockDialog(name: String, dismiss: () -> Unit, block: () -> Unit) =
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text("Block $name?") },
+    ChirlDialog(
+        "Block $name?", "Block", danger = true, cancel = dismiss,
         text = { Text("Calls and texts from this number won’t reach you. You can unblock it later.") },
-        confirmButton = { TextButton(block) { Text("Block") } },
-        dismissButton = { TextButton(dismiss) { Text("Cancel") } },
+        act = block,
     )
 
 @Composable

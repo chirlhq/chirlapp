@@ -352,17 +352,19 @@ private fun TwoLines(
     }
 }
 
-// Only introduce separators. Never add, drop or substitute a dialled character.
 @Composable
 internal fun displayNumber(raw: String): String {
     val context = LocalContext.current
-    return remember(raw, context) {
-        if (raw.length !in 7..16 || raw.any { it !in "0123456789+" }) return@remember raw
-        val region = context.getSystemService(android.telephony.TelephonyManager::class.java)
-            ?.networkCountryIso.orEmpty().uppercase(java.util.Locale.ROOT)
-        android.telephony.PhoneNumberUtils.formatNumber(raw, region)
-            ?.takeIf { formatted -> formatted.filter { it in DIALLABLE } == raw } ?: raw
-    }
+    return remember(raw, context) { displayNumber(context, raw) }
+}
+
+// Only introduce separators. Never add, drop or substitute a dialled character.
+internal fun displayNumber(context: android.content.Context, raw: String): String {
+    if (raw.length !in 7..16 || raw.any { it !in "0123456789+" }) return raw
+    val region = context.getSystemService(android.telephony.TelephonyManager::class.java)
+        ?.networkCountryIso.orEmpty().uppercase(java.util.Locale.ROOT)
+    return android.telephony.PhoneNumberUtils.formatNumber(raw, region)
+        ?.takeIf { formatted -> formatted.filter { it in DIALLABLE } == raw } ?: raw
 }
 
 /** Keep selection, paste and backspace in raw digit positions. */

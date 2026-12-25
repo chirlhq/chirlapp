@@ -54,6 +54,8 @@ internal fun LookSamples() {
             BigButton("Save reminder", icon = Glyph.Bell) {}
             QuickRow("On my way", Glyph.Send) {}
             CallerCard("Akash Mehta", Modifier.heightIn(min = 320.dp), face = { Bird(Modifier.size(it)) }) { Text("Calling") }
+            SayCard("+91 98000 00001", "India, mobile.", "Who’s this?", short = true, picture = { Doorway(false, Modifier.size(140.dp)) })
+            SayCard("+91 98000 00001", null, "Careful, it may be a fake", warn = true, picture = {})
         }
     }
 }

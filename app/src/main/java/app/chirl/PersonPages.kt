@@ -32,6 +32,7 @@ import app.chirl.model.duplicates
 import app.chirl.phone.ASK
 import app.chirl.phone.BlockDialog
 import app.chirl.phone.LineChoices
+import app.chirl.phone.VideoSheet
 import app.chirl.phone.accounts
 import app.chirl.phone.key
 import app.chirl.phone.lineLabel
@@ -119,55 +120,6 @@ internal fun TwoChoices(
                 Spacer(Modifier.width(8.dp))
             }
             Text(yes)
-        }
-    }
-}
-
-/**
- * Chooses how to make a video call. The SIM is offered only when the carrier supports it, and
- * nothing opens without a tap.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun VideoSheet(person: Person, number: String, dismiss: () -> Unit) {
-    val context = LocalContext.current
-    val lines = remember { videoLines(context) }
-    val whatsapp = remember { context.hasWhatsApp() }
-    var way by remember { mutableStateOf(if (lines.isNotEmpty()) "sim" else "whatsapp") }
-    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(true)) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            PersonHead(person, number)
-            if (lines.isNotEmpty() && whatsapp)
-                Column {
-                    ChoiceRow("Your carrier", way == "sim") { way = "sim" }
-                    ChoiceRow("WhatsApp", way == "whatsapp") { way = "whatsapp" }
-                }
-            Panel(
-                when {
-                    way == "sim" ->
-                        "Your carrier makes this call with your SIM. It works when the other phone and network also support video. Your carrier may charge for it."
-                    whatsapp ->
-                        (if (lines.isEmpty()) "Your SIM doesn’t offer video calls. " else "") + "WhatsApp opens this conversation, and you start the call there."
-                    else ->
-                        "Your SIM doesn’t offer video calls, and WhatsApp isn’t installed on this device."
-                }
-            )
-            TwoChoices(
-                "Cancel",
-                "Continue",
-                Glyph.Video,
-                enabled = way == "sim" || whatsapp,
-                refuse = dismiss,
-            ) {
-                dismiss()
-                if (way == "sim") placeVoiceCall(context, number, video = true)
-                else videoHandoff(context, number)
-            }
         }
     }
 }

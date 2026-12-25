@@ -31,7 +31,16 @@ import org.junit.Rule
 import org.junit.Test
 import android.net.Uri
 import android.telecom.Call
+import android.telecom.InCallService
+import android.telecom.VideoProfile
+import android.view.Surface
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -322,12 +331,39 @@ class GalleryTest {
         val dialing = call(priya.phone, Call.STATE_DIALING, out = true)
         val connecting = call(priya.phone, Call.STATE_CONNECTING, out = true)
         val second = call(mum.phone, Call.STATE_RINGING)
+        // A number from India, so that the card can say where it is from. Nobody has it.
+        fun new(faked: Boolean = false) = call("+919800000142", Call.STATE_RINGING, faked = faked)
+        val fresh = new()
+        val asking = new()
+        val answered = new()
+        val found = new()
+        val faked = new(true)
+        val history = Story(known = true)
+        val today = java.time.LocalDate.now().atTime(9, 12).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val lamp = "Ravi will bring your desk lamp"
+        val written = app.chirl.smart.Written(app.chirl.smart.Arrived("JM-SHOPIX-S", null, lamp, today), true, lamp)
+        val film = VideoLink(call(priya.phone, Call.STATE_ACTIVE, 72).also { set(it.details, "mVideoState", VideoProfile.STATE_BIDIRECTIONAL) }, NoVideo)
         val shows =
             linkedMapOf<String, @Composable () -> Unit>(
                 "Parts" to { app.chirl.look.LookSamples() },
                 "Incoming" to { VoiceScreen(ringing, 0, true, { _, _, _ -> story(listOf(missed, later), null) }) {} },
                 "LongName" to { VoiceScreen(longName, 0, true, { _, _, _ -> story(listOf(missed, later), null) }) {} },
                 "RingUnknown" to { VoiceScreen(unknown, 0, true, { _, _, _ -> Story(known = true) }) {} },
+                "Unknown" to { VoiceScreen(fresh, 0, true, { _, _, _ -> history }) {} },
+                "Asking" to { VoiceScreen(asking, 0, true, { _, _, _ -> history }) {} },
+                "Asked" to { VoiceScreen(answered, 0, true, { _, _, _ -> history }) {} },
+                "AskedLocked" to { VoiceScreen(answered, 0, false, { _, _, _ -> history }) {} },
+                "Found" to { VoiceScreen(found, 0, true, { _, _, _ -> history.copy(found = written) }) {} },
+                "Faked" to { VoiceScreen(faked, 0, true, { _, _, _ -> history.copy(scam = now) }) {} },
+                "CallPill" to {
+                    Column(Modifier.statusBarsPadding().padding(8.dp), Arrangement.spacedBy(8.dp)) {
+                        CallBar(Away(akash, akash.name, akash.phone, "03:24", false, false), {}, {}, {})
+                        CallBar(Away(akash, akash.name, akash.phone, "1:03:24", false, true), {}, {}, {})
+                        CallBar(Away(null, "+91 98000 00142", "", "Ringing", true, false), {}, {}, {})
+                    }
+                },
+                "VideoAsk" to { VideoChoice("Priya", listOf("Personal", "Work"), true, 0, {}) {} },
+                "VideoLive" to { VideoScreen(film.call, film, Call.STATE_ACTIVE, "01:12", "Personal, HD") {} },
                 "RingLocked" to { VoiceScreen(ringing, 0, false, { _, _, _ -> Story() }) {} },
                 "CallingNew" to { VoiceScreen(connecting, 0, true, { _, _, _ -> Story() }) {} },
                 "CallingOut" to { VoiceScreen(dialing, 0, true, { _, _, _ -> story(listOf(talked(28, 4)), null) }) {} },
@@ -363,11 +399,16 @@ class GalleryTest {
                 }
             }
         }
+        val only = asked.getString("only")?.split(',')?.toSet()
         for (each in shows.keys) {
+            if (only != null && each !in only) continue
             ui.runOnUiThread {
                 attached.clear()
                 if (each == "SecondCall") listOf(talking, second).forEach { attached[it] = object : Call.Callback() {} }
-                CallRegistry.people += mapOf(talking to akash, ringing to akash, dialing to priya, connecting to priya, second to mum, longName to venkat)
+                CallRegistry.people += mapOf(talking to akash, ringing to akash, dialing to priya, connecting to priya, second to mum, longName to venkat, film.call to priya)
+                listOf(unknown, fresh, asking, answered, found, faked).forEach { CallRegistry.strangers[it] = Unit }
+                Asks.of[asking] = Ask(Sent.Yes, now)
+                Asks.of[answered] = Ask(Sent.Yes, now, "Ravi from Shopix, I have your desk lamp")
                 CallRegistry.revision++
                 name = each
             }
@@ -427,7 +468,40 @@ class GalleryTest {
         Thread.sleep(1500)
         save("Alerts2$look")
         tools.uiAutomation.executeShellCommand("cmd statusbar collapse").close()
+        app.chirl.sms.hideCode(context, 7)
+        runBlocking { reminders.delete("due") }
+        context.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+        // Missed calls: with their words, with the SIM, and the ones that did not ring.
+        val people = Sample.people.associateBy { it.id }
+        val missed = MissedCalls(context)
+        fun gone(from: String, times: Int) = List(times) { MissedCall(it.toLong(), from, System.currentTimeMillis() - 60_000L * it) }
+        missed.channels()
+        missed.hush(gone("+919800000142", 1) + gone("+919800000143", 1))
+        missed.alert(gone(people.getValue("mum").phone, 1), people["mum"], "On Work")
+        missed.alert(gone(people.getValue("akash").phone, 2), people["akash"], "Texted “Call me later” at 07:46")
+        tools.uiAutomation.executeShellCommand("cmd statusbar expand-notifications").close()
+        Thread.sleep(1500)
+        save("Missed$look")
+        tools.uiAutomation.executeShellCommand("cmd statusbar collapse").close()
+        context.getSystemService(android.app.NotificationManager::class.java).cancelAll()
         runBlocking { listOf("due", "later").forEach { reminders.delete(it) } }
         app.chirl.sms.hideCode(context, 7)
     }
+}
+
+/** The video part of a call that never was. */
+private object NoVideo : InCallService.VideoCall() {
+    override fun registerCallback(callback: Callback) = Unit
+    override fun registerCallback(callback: Callback, handler: android.os.Handler?) = Unit
+    override fun unregisterCallback(callback: Callback) = Unit
+    override fun setCamera(cameraId: String?) = Unit
+    override fun setPreviewSurface(surface: Surface?) = Unit
+    override fun setDisplaySurface(surface: Surface?) = Unit
+    override fun setDeviceOrientation(rotation: Int) = Unit
+    override fun setZoom(value: Float) = Unit
+    override fun sendSessionModifyRequest(requestProfile: VideoProfile) = Unit
+    override fun sendSessionModifyResponse(responseProfile: VideoProfile) = Unit
+    override fun requestCameraCapabilities() = Unit
+    override fun requestCallDataUsage() = Unit
+    override fun setPauseImage(uri: Uri?) = Unit
 }

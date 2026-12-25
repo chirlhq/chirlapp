@@ -27,7 +27,6 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,16 +39,12 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.chirl.*
 import app.chirl.sms.LineChoice
-import app.chirl.sms.SmsGateway
 import app.chirl.sms.canReply
 import app.chirl.sms.isSmsApp
 import app.chirl.sms.smsLine
@@ -109,7 +104,7 @@ internal fun slidOver(part: Float, speed: Float): Boolean = if (speed < -300f) f
 
 /** Slide the button across, or tap anywhere. Screen readers get one plain Answer button. */
 @Composable
-internal fun AnswerBar(video: Boolean, answer: () -> Unit) {
+internal fun AnswerBar(video: Boolean, says: String = "Slide or tap to answer", answer: () -> Unit) {
     val tone = LocalCallTone.current ?: return
     val still = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
@@ -180,7 +175,7 @@ internal fun AnswerBar(video: Boolean, answer: () -> Unit) {
             contentColor = tone.onStrong,
         ) {
             Box(
-                Modifier.heightIn(min = height).clearAndSetSemantics { contentDescription = "Answer" },
+                Modifier.heightIn(min = height).clearAndSetSemantics { contentDescription = if (says.startsWith("Slide or")) "Answer" else "Answer. " + says.substringAfter(", ") },
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Row(
@@ -192,13 +187,19 @@ internal fun AnswerBar(video: Boolean, answer: () -> Unit) {
                 ) {
                     Capped {
                         Text(
-                            "Slide or tap to answer",
+                            says,
                             Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         )
                     }
-                    Icon(Glyph.Right, null, Modifier.size(20.dp))
+                    // Two arrows close together, the first one faint, point the way to slide.
+                    Row(horizontalArrangement = Arrangement.spacedBy((-11).dp)) {
+                        Icon(Glyph.Right, null, Modifier.size(20.dp).graphicsLayer { alpha = .4f })
+                        Icon(Glyph.Right, null, Modifier.size(20.dp))
+                    }
                 }
                 Box(
                     Modifier.offset { androidx.compose.ui.unit.IntOffset(place.coerceIn(0f, far).roundToInt(), 0) }
@@ -277,7 +278,7 @@ internal val WHY = listOf("Outside now", "Quick question", "On my way", "Call wh
 internal enum class Sent { No, Going, Yes, Unsure, Failed }
 
 /** The SIM a call is on, so a text about it leaves from the same number. Else the usual one for texts. */
-private fun simOf(context: Context, call: Call): Int? {
+internal fun simOf(context: Context, call: Call): Int? {
     val own =
         if (Build.VERSION.SDK_INT < 30) null
         else
@@ -329,22 +330,7 @@ internal fun WhileRinging(call: Call, modifier: Modifier = Modifier) {
                                     val app = context.applicationContext
                                     // The text goes on when this page is put away.
                                     AppGraph.of(app).background {
-                                        val end =
-                                            try {
-                                                val gateway = SmsGateway(app)
-                                                val id = gateway.post(number, why, sim)
-                                                if (id == null) Sent.Failed
-                                                else
-                                                    when (gateway.settled(id)) {
-                                                        true -> Sent.Yes
-                                                        false -> Sent.Failed
-                                                        null -> Sent.Unsure
-                                                    }
-                                            } catch (e: CancellationException) {
-                                                throw e
-                                            } catch (_: Exception) {
-                                                Sent.Failed
-                                            }
+                                        val end = sendNow(app, number, why, sim)
                                         withContext(Dispatchers.Main) {
                                             if (call in IfMissed.reasons) IfMissed.reasons[call] = why to end
                                         }

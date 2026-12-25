@@ -10,37 +10,29 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.provider.CallLog.Calls
 import android.provider.Telephony.Sms
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.chirl.*
+import app.chirl.smart.Arrived
+import app.chirl.smart.Written
 import app.chirl.smart.findCode
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
+import app.chirl.smart.findWritten
+import app.chirl.smart.isService
+import app.chirl.smart.numberIn
+import app.chirl.smart.scamSigns
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +63,10 @@ internal data class Story(
     val text: Moment.Text? = null,
     val note: Moment.Memo? = null,
     val known: Boolean = false,
+    /** When this number sent a text that looks like a scam. */
+    val scam: Long? = null,
+    /** A text from someone else with this number in it. */
+    val found: Written? = null,
 )
 
 internal fun story(events: List<Moment>, note: Moment.Memo?, known: Boolean = true): Story {
@@ -84,71 +80,8 @@ internal fun story(events: List<Moment>, note: Moment.Memo?, known: Boolean = tr
     )
 }
 
-internal enum class Mark { Missed, Call, Text, Note, Hidden, Warn }
-
-/** One line about why this call may be happening. */
-internal data class Reason(val mark: Mark, val title: String, val detail: String)
-
-private const val RECENT = 24 * 60 * 60 * 1000L
-
-/** The likely reason first. Fixed rules only, so it never says more than the history does. */
-internal fun reasons(story: Story, incoming: Boolean, saved: Boolean, now: Long, zone: ZoneId): List<Reason> {
-    fun time(at: Long) = Instant.ofEpochMilli(at).atZone(zone)
-    fun clock(at: Long) = time(at).format(DateTimeFormatter.ofPattern("HH:mm"))
-    fun days(at: Long) = ChronoUnit.DAYS.between(time(at).toLocalDate(), time(now).toLocalDate())
-    fun date(at: Long) =
-        when (days(at)) {
-            0L -> "today"
-            1L -> "yesterday"
-            in 2L..6L -> time(at).format(DateTimeFormatter.ofPattern("EEEE"))
-            else -> time(at).format(DateTimeFormatter.ofPattern("d MMM yyyy"))
-        }
-    fun full(at: Long) = date(at) + ", " + clock(at)
-    fun spot(at: Long) = if (days(at) == 0L) "at " + clock(at) else full(at)
-    return buildList {
-        val talk = story.talk
-        val recent = talk != null && now - talk.at in 0..RECENT
-        when {
-            talk == null ->
-                if (incoming && !saved && story.known)
-                    add(Reason(Mark.Call, "New number", "Not in your contacts, no earlier calls"))
-            incoming && recent && talk.end == End.Missed ->
-                add(
-                    Reason(
-                        Mark.Missed,
-                        "Trying again",
-                        if (story.missed > 1) "You missed ${story.missed} calls, the last ${spot(talk.at)}"
-                        else "You missed them ${spot(talk.at)}",
-                    )
-                )
-            incoming && recent && talk.end == End.Tried ->
-                add(Reason(Mark.Call, "Calling you back", "You tried them ${spot(talk.at)}"))
-            else ->
-                add(
-                    Reason(
-                        if (talk.end == End.Missed) Mark.Missed else Mark.Call,
-                        if (story.missed > 1) "${story.missed} missed calls" else talk.words,
-                        // For a talk the day is enough. For a call that failed, the time matters too.
-                        (if (talk.end == End.Other) date(talk.at) else full(talk.at)).replaceFirstChar(Char::uppercase),
-                    )
-                )
-        }
-        // Your own note is what you wanted to remember, so it comes before the last text.
-        story.note?.let { add(Reason(Mark.Note, it.body, "Your note, " + date(it.at))) }
-        story.text?.let {
-            add(
-                Reason(
-                    Mark.Text,
-                    if (it.body == HIDDEN) "A code" else "“${it.body}”",
-                    (if (it.mine) "You texted " else "Texted ") + full(it.at),
-                )
-            )
-        }
-    }
-}
-
 /** Stands for a text with a code in it. Someone may be looking at the screen during a call. */
-private const val HIDDEN = "\u0000code"
+internal const val HIDDEN = "\u0000code"
 
 internal fun talkWords(type: Int, seconds: Long): String =
     when {
@@ -178,6 +111,8 @@ internal suspend fun readStory(context: Context, number: String, person: Person?
             context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
         val events = mutableListOf<Moment>()
         var known = false
+        var scam: Long? = null
+        var found: Written? = null
         // Each part is optional. A call never waits for it or fails with it.
         fun part(read: () -> Unit) =
             try {
@@ -234,6 +169,7 @@ internal suspend fun readStory(context: Context, number: String, person: Person?
                             if (body.isEmpty()) continue
                             val mine = it.getInt(2) == Sms.MESSAGE_TYPE_SENT
                             seen++
+                            if (!mine && person == null && scam == null && scamSigns(number, body).isNotEmpty()) scam = it.getLong(1)
                             events +=
                                 Moment.Text(
                                     if (!mine && findCode(body) != null) HIDDEN else body,
@@ -242,6 +178,14 @@ internal suspend fun readStory(context: Context, number: String, person: Person?
                                 )
                         }
                     }
+            }
+        if (person == null && may(Manifest.permission.READ_SMS))
+            try {
+                found = findWritten(number, textsWith(context, number), System.currentTimeMillis())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The other facts are enough.
             }
         val note =
             if (person == null) null
@@ -257,8 +201,40 @@ internal suspend fun readStory(context: Context, number: String, person: Person?
                 } catch (_: Exception) {
                     null
                 }
-        story(events, note, known)
+        story(events, note, known).copy(scam = scam, found = found)
     }
+
+private const val LOOK_BACK = 90 * 86_400_000L
+
+/** Texts of the last months that may hold this number. The rules then look closely at each. */
+private suspend fun textsWith(context: Context, number: String): List<Arrived> {
+    // People write numbers in groups, but hardly ever split the last four digits.
+    val tail = number.filter(Char::isDigit).takeLast(4)
+    if (tail.length < 4) return emptyList()
+    val texts =
+        context.contentResolver
+            .query(
+                Sms.Inbox.CONTENT_URI,
+                arrayOf(Sms.ADDRESS, Sms.BODY, Sms.DATE),
+                "date>? AND body LIKE ?",
+                arrayOf((System.currentTimeMillis() - LOOK_BACK).toString(), "%$tail%"),
+                "date DESC",
+            )
+            ?.use {
+                buildList {
+                    while (it.moveToNext() && size < 60) {
+                        val sender = it.getString(0).orEmpty()
+                        // Their own text says nothing about who they are.
+                        if (!matchNumber(sender, number)) add(Arrived(sender, null, it.getString(1).orEmpty(), it.getLong(2)))
+                    }
+                }
+            }
+            .orEmpty()
+    // Names are looked up only for the few texts that really have the number.
+    return texts.filter { numberIn(it.body, number) != null }.take(5).map { text ->
+        if (isService(text.sender)) text else text.copy(name = deviceRepositories(context).contacts.find(text.sender)?.name)
+    }
+}
 
 /** Whether the phone is open. Private history stays away until then. */
 @Composable
@@ -284,70 +260,6 @@ internal fun rememberUnlocked(): Boolean {
         onDispose { context.unregisterReceiver(receiver) }
     }
     return open
-}
-
-/** Why they may be calling, large enough to read at arm's length. */
-@Composable
-internal fun Reasons(list: List<Reason>, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val light = colors.background.luminance() > .5f
-    Column(modifier.clip(RoundedCornerShape(26.dp)), Arrangement.spacedBy(3.dp)) {
-        list.forEach { reason ->
-            val missed = reason.mark == Mark.Missed || reason.mark == Mark.Warn
-            val ink =
-                when {
-                    !missed -> colors.onSurface
-                    light -> CoralInk
-                    else -> Color(0xFFFFD0C8)
-                }
-            Row(
-                Modifier.fillMaxWidth()
-                    .background(
-                        when {
-                            !missed -> colors.surfaceContainerLowest
-                            light -> CoralPale
-                            else -> Color(0xFF5C332E)
-                        },
-                        RoundedCornerShape(8.dp),
-                    )
-                    .semantics(mergeDescendants = true) {}
-                    .padding(horizontal = 20.dp, vertical = 15.dp),
-                Arrangement.spacedBy(16.dp),
-                Alignment.CenterVertically,
-            ) {
-                Icon(
-                    when (reason.mark) {
-                        Mark.Missed -> Glyph.Missed
-                        Mark.Call -> Glyph.Phone
-                        Mark.Text -> Glyph.Message
-                        Mark.Note -> Glyph.Note
-                        Mark.Hidden -> Glyph.Lock
-                        Mark.Warn -> Glyph.Warn
-                    },
-                    null,
-                    Modifier.size(26.dp),
-                    ink,
-                )
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        reason.title,
-                        color = ink,
-                        fontSize = 20.sp,
-                        lineHeight = 26.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        reason.detail,
-                        color = if (missed) ink else colors.onSurfaceVariant,
-                        fontSize = 15.sp,
-                        lineHeight = 21.sp,
-                    )
-                }
-            }
-        }
-    }
 }
 
 /** Words not saved yet. One id until they are, so saving again changes the same note. */
@@ -406,7 +318,7 @@ internal fun NoteSheet(person: Person, draft: NoteDraft, close: () -> Unit, save
             { draft.text = it },
             Modifier.fillMaxWidth().heightIn(min = 96.dp).focusRequester(focus).semantics { contentDescription = "Note" },
             enabled = !busy,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 27.sp, color = MaterialTheme.colorScheme.onSurface),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             maxLines = 6,

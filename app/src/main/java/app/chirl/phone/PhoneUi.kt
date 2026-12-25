@@ -29,8 +29,6 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import app.chirl.*
 import app.chirl.art.Art
 import app.chirl.art.EmptyState
@@ -88,63 +86,6 @@ internal fun LinePicker(
                     },
                     trailingIcon = { if (key == current) Icon(Glyph.Check, "Selected") },
                 )
-            }
-        }
-    }
-}
-
-/** The call that was minimized, folded into its clock at the top of every page. */
-@Composable
-fun OngoingCall() {
-    val context = LocalContext.current
-    CallRegistry.revision
-    val call = CallRegistry.current
-    // The last words stay while the pill folds away.
-    var title by remember { mutableStateOf("") }
-    var seconds by remember { mutableLongStateOf(0L) }
-    val state = call?.state
-    if (call != null) title = call.title()
-    LaunchedEffect(call, state) {
-        while (call != null && state == Call.STATE_ACTIVE) {
-            seconds = ((System.currentTimeMillis() - call.details.connectTimeMillis) / 1000).coerceAtLeast(0)
-            kotlinx.coroutines.delay(1000)
-        }
-    }
-    val still = LocalReducedMotion.current
-    AnimatedVisibility(
-        call != null,
-        enter = if (still) EnterTransition.None else expandVertically(Springs.drop()) + scaleIn(Springs.shrink(), .6f) + fadeIn(tween(120)),
-        exit = if (still) ExitTransition.None else shrinkVertically(Springs.shrink()) + fadeOut(tween(140)),
-    ) {
-        val colors = MaterialTheme.colorScheme
-        val touches = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), Alignment.Center) {
-            Surface(
-                { openCall(context) },
-                Modifier.squish(touches, .94f).semantics { contentDescription = "Return to call with $title" },
-                shape = CircleShape,
-                color = colors.primary,
-                contentColor = colors.onPrimary,
-                interactionSource = touches,
-            ) {
-                Row(
-                    Modifier.heightIn(min = 48.dp).padding(horizontal = 20.dp),
-                    Arrangement.spacedBy(10.dp),
-                    Alignment.CenterVertically,
-                ) {
-                    Icon(Glyph.Phone, null, Modifier.size(20.dp))
-                    Text(title, Modifier.weight(1f, false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        when (state) {
-                            Call.STATE_HOLDING -> "On hold"
-                            Call.STATE_RINGING -> "Ringing"
-                            Call.STATE_ACTIVE, null -> callTime(seconds)
-                            else -> "Calling"
-                        },
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp, fontFeatureSettings = "tnum"),
-                    )
-                }
             }
         }
     }

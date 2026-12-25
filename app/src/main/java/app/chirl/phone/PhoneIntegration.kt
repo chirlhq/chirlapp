@@ -18,8 +18,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.toArgb
 import app.chirl.*
 import app.chirl.R
+import app.chirl.smart.writtenTitle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -226,6 +228,10 @@ object CallRegistry {
     val people = mutableStateMapOf<Call, app.chirl.Person>()
     /** Calls that can carry video over the mobile network. */
     internal val videos = mutableStateMapOf<Call, VideoLink>()
+    /** Callers whose number belongs to nobody saved. It is only known once the contacts were read. */
+    internal val strangers = mutableStateMapOf<Call, Unit>()
+    /** Why they may be calling, for the alert. */
+    private val hints = HashMap<Call, String>()
     private val lookups = HashMap<Call, String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var ear: EarSensor? = null
@@ -258,12 +264,19 @@ object CallRegistry {
         if (number.isBlank() || lookups[call] == number) return
         lookups[call] = number
         people.remove(call)
+        strangers.remove(call)
+        hints.remove(call)
         scope.launch {
+            var stranger = false
             val found =
                 try {
                     withContext(Dispatchers.IO) {
                         initRegion(context)
-                        deviceRepositories(context).contacts.find(number)
+                        val contacts = deviceRepositories(context).contacts
+                        contacts.find(number).also {
+                            // Two people can share a number. Then nobody is named, but it is no stranger.
+                            stranger = it == null && context.grants()[Access.Contacts] == Grant.Ready && !contacts.known(number)
+                        }
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -272,11 +285,47 @@ object CallRegistry {
                     lookups.remove(call, number)
                     null
                 }
-            if (found != null && call in attached && lookups[call] == number) {
-                people[call] = found
+            fun current() = call in attached && lookups[call] == number
+            if (!current()) return@launch
+            if (found != null) people[call] = found
+            if (stranger) strangers[call] = Unit
+            if (found != null || stranger) publish()
+            if (call.state != Call.STATE_RINGING) return@launch
+            val hint = alertHint(context, call, number, found, stranger) ?: return@launch
+            if (current() && call.state == Call.STATE_RINGING) {
+                hints[call] = hint
                 publish()
             }
         }
+    }
+
+    /** One line for the alert over another app. A locked phone shows no history there. */
+    private suspend fun alertHint(context: Context, call: Call, number: String, person: app.chirl.Person?, stranger: Boolean): String? {
+        if (Build.VERSION.SDK_INT >= 30 && call.details.callerNumberVerificationStatus == Connection.VERIFICATION_STATUS_FAILED)
+            return "Careful, it may be a fake"
+        if (context.getSystemService(KeyguardManager::class.java).isDeviceLocked) return null
+        val story = readStory(context, number, person)
+        return lately(story, Clock(System.currentTimeMillis(), java.time.ZoneId.systemDefault()))
+            ?: story.found?.takeIf { stranger && story.talk == null }?.let(::writtenTitle)
+    }
+
+    /** The call to answer as soon as this one has ended. */
+    private var instead: Pair<Call, Call>? = null
+
+    /** Ends one call and takes the other. Android would otherwise only put the first one on hold. */
+    fun answerInstead(ending: Call, answering: Call) {
+        if (answering.state != Call.STATE_RINGING) return
+        instead = ending to answering
+        ending.disconnect()
+        // A network that is slow to end it must not cost the new call. It then waits on hold.
+        tones.postDelayed({ takeOver(ending) }, 3_000)
+    }
+
+    private fun takeOver(ending: Call) {
+        val (first, next) = instead ?: return
+        if (first !== ending) return
+        instead = null
+        if (next in attached && next.state == Call.STATE_RINGING) next.answer(VideoProfile.STATE_AUDIO_ONLY)
     }
 
     /** The alert's Mute and Speaker buttons say what a tap does, so they follow the route. */
@@ -347,6 +396,7 @@ object CallRegistry {
             object : Call.Callback() {
                 override fun onStateChanged(call: Call, state: Int) {
                     if (state == Call.STATE_DISCONNECTED) cause = call.details.disconnectCause
+                    if (state == Call.STATE_DISCONNECTED) takeOver(call)
                     publish()
                 }
 
@@ -397,7 +447,11 @@ object CallRegistry {
     fun detach(call: Call) {
         attached.remove(call)?.let { call.unregisterCallback(it) }
         service?.let { IfMissed.over(it, call, people[call]) }
+        takeOver(call)
+        Asks.of.remove(call)
         people.remove(call)
+        strangers.remove(call)
+        hints.remove(call)
         waiting.remove(call)
         if (opened === call) opened = null
         videos.remove(call)?.close()
@@ -416,6 +470,10 @@ object CallRegistry {
         attached.clear()
         service?.let { app.chirl.recording.CallRecorder.follow(it, null) }
         people.clear()
+        strangers.clear()
+        hints.clear()
+        Asks.of.clear()
+        instead = null
         waiting.clear()
         opened = null
         videos.values.forEach { it.close() }
@@ -485,7 +543,7 @@ object CallRegistry {
                 PendingIntent.FLAG_IMMUTABLE,
             )
         }
-        val caption = call.title()
+        val caption = if (people[call] == null) displayNumber(ctx, call.title()) else call.title()
         val line = call.details.accountHandle?.takeIf { accounts(ctx).size > 1 }?.let { "on " + lineLabel(ctx, it) }
         val sound = audio ?: ctx.callAudioState
         val muted = sound?.isMuted == true
@@ -533,8 +591,13 @@ object CallRegistry {
         if (Build.VERSION.SDK_INT >= 31 && fullScreen) {
             val who = alertPerson(ctx, caption, people[call])
             // The style has its own title, so this line says the rest.
-            note.setContentText(listOfNotNull(if (call.video) "Incoming video call" else "Incoming call", line).joinToString(", "))
-            note.setStyle(Notification.CallStyle.forIncomingCall(who, action("decline"), action("answer")))
+            note.setContentText(hints[call] ?: listOfNotNull(if (call.video) "Incoming video call" else "Incoming call", line).joinToString(", "))
+            note.setStyle(
+                Notification.CallStyle.forIncomingCall(who, action("decline"), action("answer"))
+                    .setIsVideo(call.video)
+                    .setAnswerButtonColorHint(ctx.getColor(R.color.ic_launcher_background))
+                    .setDeclineButtonColorHint(CallColors.End.toArgb())
+            )
             reply?.let(note::addAction)
         } else if (ringing) {
             note.addAction(0, "Decline", action("decline"))

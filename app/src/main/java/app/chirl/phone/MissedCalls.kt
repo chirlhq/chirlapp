@@ -5,16 +5,19 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.CallLog.Calls
+import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.widget.Toast
 import app.chirl.Access
 import app.chirl.Grant
 import app.chirl.MainActivity
+import app.chirl.Person
 import app.chirl.R
 import app.chirl.addressKey
 import app.chirl.deviceRepositories
@@ -26,7 +29,9 @@ import app.chirl.localTime
 import app.chirl.reminders.LocalReminders
 import app.chirl.reminders.Reminder
 import app.chirl.reminders.ReminderKind
+import app.chirl.smart.writtenTitle
 import app.chirl.sms.background
+import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -40,11 +45,22 @@ private const val SILENT = "silenced"
 private const val REMIND = "app.chirl.MISSED_REMIND"
 private const val SEEN = "app.chirl.MISSED_SEEN"
 
-internal data class MissedCall(val row: Long, val number: String, val time: Long)
+internal data class MissedCall(val row: Long, val number: String, val time: Long, val line: PhoneAccountHandle? = null)
 
 /** One alert for each caller. Callers that hide their number share one. */
 internal fun missedAlerts(calls: List<MissedCall>, key: (String) -> String) =
     calls.sortedByDescending { it.time }.groupBy { if (it.number.isBlank()) "" else key(it.number) }
+
+/** "Missed call from Mum", "Akash Mehta called twice". */
+internal fun missedTitle(name: String, times: Int): String =
+    when (times) {
+        1 -> "Missed call from $name"
+        2 -> "$name called twice"
+        else -> "$name called $times times"
+    }
+
+/** "2 unknown numbers", with a caller who hides the number as one of them. */
+internal fun hushedTitle(numbers: Int): String = if (numbers == 1) "1 unknown number" else "$numbers unknown numbers"
 
 /**
  * Android hands missed calls to the default phone app. In the call history, "new" means the alert
@@ -57,7 +73,7 @@ class MissedCalls(private val context: Context) {
         context.contentResolver
             .query(
                 Calls.CONTENT_URI,
-                arrayOf(Calls._ID, Calls.NUMBER, Calls.DATE, Calls.NUMBER_PRESENTATION),
+                arrayOf(Calls._ID, Calls.NUMBER, Calls.DATE, Calls.NUMBER_PRESENTATION, Calls.PHONE_ACCOUNT_ID, Calls.PHONE_ACCOUNT_COMPONENT_NAME),
                 "${Calls.TYPE}=${Calls.MISSED_TYPE} AND ${Calls.NEW}=1",
                 null,
                 Calls.DATE + " DESC",
@@ -71,12 +87,18 @@ class MissedCalls(private val context: Context) {
                                 it.getLong(0),
                                 if (shown) it.getString(1).orEmpty() else "",
                                 it.getLong(2),
+                                it.getString(5)?.let(ComponentName::unflattenFromString)?.let { from -> PhoneAccountHandle(from, it.getString(4).orEmpty()) },
                             )
                         )
                     }
                 }
             }
             .orEmpty()
+
+    internal fun channels() {
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Missed calls", NotificationManager.IMPORTANCE_HIGH))
+        manager.createNotificationChannel(NotificationChannel(QUIET, "Silenced calls", NotificationManager.IMPORTANCE_LOW))
+    }
 
     suspend fun show() =
         withContext(Dispatchers.IO) {
@@ -88,12 +110,7 @@ class MissedCalls(private val context: Context) {
                 .filter { it.id == NOTIFICATION && it.tag !in tags && it.tag != SILENT }
                 .forEach { manager.cancel(it.tag, NOTIFICATION) }
             if (!manager.areNotificationsEnabled()) return@withContext
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Missed calls", NotificationManager.IMPORTANCE_HIGH)
-            )
-            manager.createNotificationChannel(
-                NotificationChannel(QUIET, "Silenced calls", NotificationManager.IMPORTANCE_LOW)
-            )
+            channels()
             val silenced =
                 try {
                     SilencedCalls(context).load()
@@ -111,21 +128,21 @@ class MissedCalls(private val context: Context) {
         }
 
     /** One quiet line for every silenced call, because none of them is worth its own. */
-    private fun hush(calls: List<MissedCall>) {
+    internal fun hush(calls: List<MissedCall>) {
         if (calls.isEmpty()) {
             manager.cancel(SILENT, NOTIFICATION)
             return
         }
-        val title = if (calls.size == 1) "1 silenced call" else "${calls.size} silenced calls"
+        val numbers = calls.distinctBy { if (it.number.isBlank()) "" else addressKey(it.number) }.size
         manager.notify(
             SILENT,
             NOTIFICATION,
             Notification.Builder(context, QUIET)
                 .setSmallIcon(R.drawable.ic_stat_missed)
-                .setLargeIcon(emblem(context, R.drawable.ic_stat_shield))
+                .setLargeIcon(emblem(context, R.drawable.ic_stat_bell_off))
                 .setColor(context.getColor(R.color.ic_launcher_background))
-                .setContentTitle(title)
-                .setContentText("Numbers you chose not to hear")
+                .setContentTitle(hushedTitle(numbers))
+                .setContentText(if (calls.size == 1) "It rang silently" else "They rang silently")
                 .setWhen(calls.maxOf { it.time })
                 .setShowWhen(true)
                 .setAutoCancel(true)
@@ -151,8 +168,23 @@ class MissedCalls(private val context: Context) {
                     // An alert with only the number is better than none.
                     null
                 }
-        val name = person?.name ?: last.number.ifBlank { "Private caller" }
-        val title = if (calls.size == 1) "Missed call" else "${calls.size} missed calls"
+        alert(calls, person, detail(last, person))
+    }
+
+    /** What helps to decide whether to call back: their last words today, or which SIM it was. */
+    private suspend fun detail(last: MissedCall, person: Person?): String? {
+        val story = if (last.number.isBlank()) Story() else readStory(context, last.number, person)
+        val clock = Clock(System.currentTimeMillis(), ZoneId.systemDefault())
+        story.text?.takeIf { !it.mine && it.body != HIDDEN && clock.recent(it.at) }?.let { return "Texted “${it.body}” " + clock.spot(it.at) }
+        story.found?.takeIf { person == null }?.let { return writtenTitle(it) }
+        return last.line?.takeIf { accounts(context).size > 1 }?.let { "On " + lineLabel(context, it) }
+    }
+
+    internal fun alert(calls: List<MissedCall>, person: Person?, detail: String?) {
+        val last = calls.first()
+        val name = person?.name ?: if (last.number.isBlank()) "a private number" else displayNumber(context, last.number)
+        val title = missedTitle(name, calls.size).replaceFirstChar(Char::uppercase)
+        val hidden = if (calls.size == 1) "Missed call" else "${calls.size} missed calls"
         fun builder() =
             Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_missed)
@@ -161,8 +193,8 @@ class MissedCalls(private val context: Context) {
         val key = if (last.number.isBlank()) "" else addressKey(last.number)
         val note =
             builder()
-                .setContentTitle(name)
-                .setContentText(if (calls.size == 1) title else "$title, last at " + localTime(last.time))
+                .setContentTitle(title)
+                .setContentText(detail)
                 .setLargeIcon(faceIcon(context, person))
                 .setWhen(last.time)
                 .setShowWhen(true)
@@ -170,7 +202,7 @@ class MissedCalls(private val context: Context) {
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setPublicVersion(builder().setContentTitle(title).build())
+                .setPublicVersion(builder().setContentTitle(hidden).build())
                 .setContentIntent(screen(Intent(Intent.ACTION_VIEW, Uri.parse("chirl://open/calls/missed"))))
                 .setDeleteIntent(broadcast(SEEN, key, last.number))
         if (last.number.isNotBlank()) {

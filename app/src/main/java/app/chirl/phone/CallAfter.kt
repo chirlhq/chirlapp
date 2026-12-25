@@ -187,7 +187,7 @@ internal fun CallEnded(call: Ended, unlocked: Boolean, close: () -> Unit) {
                 }
         }
     }
-    val short = shortName(call.name)
+    val short = if (call.person == null) displayNumber(call.name) else shortName(call.name)
     val about = call.person?.id.orEmpty()
     val notes = callNotes(if (full) about else "", call.started)
     val lines = notesOf(notes, about, call.started, call.started + call.seconds * 1000)

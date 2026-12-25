@@ -29,23 +29,21 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -142,14 +140,16 @@ private fun rememberTurn(): Int {
     return turn
 }
 
-private val Night = Color(0xff101311)
-private val Shade = Color(0xb3101311)
+// A dark room in both themes, so that the picture is the only bright thing.
+private val Night = CallColors.Night
+private val Shade = Night.copy(alpha = .7f)
+private val Picture = CallColors.NightCard
 private val VideoTone =
     CallTone(
         back = Night,
         text = Color.White,
-        soft = Color(0xffc3c9c5),
-        button = Color(0xff2b312e),
+        soft = CallColors.NightSoft,
+        button = CallColors.NightButton,
         strong = Color.White,
         onStrong = Night,
         round = true,
@@ -169,15 +169,18 @@ internal fun corner(x: Float, y: Float, width: Float, height: Float): Int =
     (if (x > width / 2) 1 else 0) + (if (y > height / 2) 2 else 0)
 
 /**
- * A video call. The picture is a card in the middle with the same space around it, so no button
- * covers a face. End call is in the centre, with the same number of buttons on both sides.
+ * A video call. The picture fills the screen, with the name above it and the call tray below. The
+ * whole picture can also stand between them, so nothing of it is cut or covered.
  */
 @Composable
 internal fun VideoScreen(
     call: Call,
     link: VideoLink,
     status: Int,
-    caption: String,
+    /** The clock, or how far the call is. */
+    title: String,
+    /** The SIM, and HD when the network carries it. */
+    words: String?,
     minimize: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -188,8 +191,10 @@ internal fun VideoScreen(
     var swapped by remember(call) { mutableStateOf(false) }
     // Nobody should look at a blank picture while the other side is still ringing.
     val mine = call.sends && (!active || (swapped && call.receives))
-    var whole by remember(call) { mutableStateOf(false) }
-    var peek by remember(call) { mutableStateOf(false) }
+    // Lying down, the buttons stand at the sides, and the picture starts between them.
+    val side = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+    var whole by remember(call, side) { mutableStateOf(!side) }
+    var hidden by remember(call) { mutableStateOf(false) }
     val full = whole && (call.receives || mine)
     // Someone who listens to the screen would have no way to find the buttons again.
     val spoken =
@@ -197,7 +202,9 @@ internal fun VideoScreen(
             context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
                 .isTouchExplorationEnabled
         }
-    val bars = !full || peek || spoken
+    // A question or a problem must be seen, also when the buttons were put away.
+    val bars = !full || !hidden || spoken || !active || link.request != null || link.notice != null
+    var more by remember(call) { mutableStateOf(false) }
     var place by remember(call) { mutableIntStateOf(3) }
     var allowed by remember { mutableStateOf(context.cameraAllowed()) }
     val refused = "Allow the camera for Chirl in Android settings"
@@ -303,13 +310,13 @@ internal fun VideoScreen(
                         .size(with(density) { r.width.toDp() }, with(density) { r.height.toDp() })
                 val large =
                     at(stage)
-                        .clip(RoundedCornerShape(if (full) 0.dp else 28.dp))
-                        .background(Color(0xff1b201d))
+                        .clip(if (full) androidx.compose.ui.graphics.RectangleShape else Corners.Dialog)
+                        .background(Picture)
                         .clickable(
                             onClickLabel =
-                                if (!full) "Fill the screen" else if (peek) "Hide buttons" else "Show buttons"
+                                if (!full) "Fill the screen" else if (hidden) "Show buttons" else "Hide buttons"
                         ) {
-                            if (full) peek = !peek else { whole = true; peek = false }
+                            if (full) hidden = !hidden else { whole = true; hidden = false }
                         }
                 val small =
                     at(spot, drag)
@@ -328,9 +335,8 @@ internal fun VideoScreen(
                                 drag += by
                             }
                         }
-                        .border(2.dp, Night, RoundedCornerShape(20.dp))
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xff2b312e))
+                        .clip(Corners.Note)
+                        .background(VideoTone.button)
                         .clickable(onClickLabel = "Make this picture large") { swapped = !swapped }
 
                 if (call.receives)
@@ -402,11 +408,10 @@ internal fun VideoScreen(
                             call.title(),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
-                            caption,
+                            listOfNotNull(title, words).joinToString(", "),
                             maxLines = 1,
                             style = MaterialTheme.typography.bodyMedium,
                             color = VideoTone.soft,
@@ -417,7 +422,7 @@ internal fun VideoScreen(
                 val fillLabel = if (full) "Show whole picture" else "Fill the screen"
                 val fillTap = {
                     whole = !full
-                    peek = false
+                    hidden = false
                 }
                 val canFill = call.receives || mine
                 if (lying) {
@@ -488,69 +493,94 @@ internal fun VideoScreen(
                         Modifier.align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .onSizeChanged { top = it.height }
-                            .then(back)
-                            .windowInsetsPadding(safe.only(WindowInsetsSides.Top))
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        Arrangement.spacedBy(12.dp),
+                            // White words must stay readable on a bright picture.
+                            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .62f), Color.Transparent)))
+                            .windowInsetsPadding(safe.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp)
+                            .heightIn(min = 56.dp),
+                        Arrangement.spacedBy(10.dp),
                         Alignment.CenterVertically,
                     ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (CallRegistry.people[call] == null) displayNumber(call.title()) else call.title(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                            (if (active) words else title)?.let {
+                                Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        if (active)
+                            Capped { Text(title, maxLines = 1, style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum")) }
+                        TopButton(Glyph.More, "More") { more = true }
                         TopButton(Glyph.Down, "Minimize", tap = minimize)
-                        names(Modifier.weight(1f))
-                        TopButton(fillIcon, fillLabel, canFill, fillTap)
                     }
                     Column(
-                        Modifier.align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .onSizeChanged { bottom = it.height }
-                            .then(back)
-                            .windowInsetsPadding(safe.only(WindowInsetsSides.Bottom))
-                            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottom = it.height },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Notice(link, VideoTone.soft)
-                        Night {
-                            VideoRequest(link)
-                            CallRegistry.other?.let { OtherCall(it) }
-                        }
-                        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-                            WideAction(
-                                Glyph.Phone,
-                                "Voice only",
-                                VideoTone.button,
-                                VideoTone.text,
-                                Modifier.weight(1f),
-                                50.dp,
-                                small = true,
-                                enabled = active,
-                            ) {
-                                link.voiceOnly()
-                            }
-                            WideAction(
-                                Glyph.Message,
-                                "Message",
-                                VideoTone.button,
-                                VideoTone.text,
-                                Modifier.weight(1f),
-                                50.dp,
-                                small = true,
-                                enabled = call.number().isNotBlank(),
-                            ) {
-                                openChat(context, call.number())
+                        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
+                            Night {
+                                VideoRequest(link)
+                                CallRegistry.other?.let { OtherCall(it) }
                             }
                         }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            mute()
-                            lens()
-                            Box(Modifier.weight(1.15f), Alignment.Center) { Hang(call, 76.dp) }
-                            flip()
-                            AudioControl(service)
+                        CallCard(Modifier, dark = true) {
+                            Notice(link, LocalContentColor.current)
+                            val tiles =
+                                listOf<@Composable (Modifier) -> Unit>(
+                                    { Tile("Mute", if (muted) Glyph.MicOff else Glyph.Mic, it, on = muted) { service?.setMuted(!muted) } },
+                                    {
+                                        Tile("Camera off", Glyph.VideoOff, it, on = !call.sends, enabled = active) {
+                                            if (call.sends) link.stopCamera()
+                                            else
+                                                camera { yes ->
+                                                    allowed = yes
+                                                    if (yes) link.start() else link.notice = refused
+                                                }
+                                        }
+                                    },
+                                    { Tile("Flip", Glyph.Flip, it, enabled = call.sends && !link.turning) { link.flip(lenses.orEmpty()) } },
+                                    { modifier ->
+                                        Row(modifier) {
+                                            AudioControl(service) { name, icon, on, tap -> Tile(name, icon, Modifier.weight(1f), on = on, tap = tap) }
+                                        }
+                                    },
+                                )
+                            tiles.chunked(if (cramped()) 2 else 4).forEach { row ->
+                                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { row.forEach { it(Modifier.weight(1f)) } }
+                            }
+                            Pill(Glyph.HangUp, "End call", CallColors.End to CallColors.OnEnd, Modifier.fillMaxWidth()) { call.disconnect() }
                         }
                     }
                 }
             }
         }
     }
+    if (more)
+        ChirlSheet("More", { more = false }, "The call keeps going.") {
+            Column {
+                if (call.number().isNotBlank())
+                    MenuRow(Glyph.Message, "Message", "Write to them while you talk") {
+                        more = false
+                        openChat(context, call.number())
+                    }
+                if (active)
+                    MenuRow(Glyph.Phone, "Voice only", "Turns video off for both of you") {
+                        more = false
+                        link.voiceOnly()
+                    }
+                if (call.receives || mine)
+                    MenuRow(if (full) Glyph.Narrow else Glyph.Wide, if (full) "Show whole picture" else "Fill the screen", if (full) "Nothing is cut off" else "The sides may be cut off") {
+                        more = false
+                        whole = !full
+                        hidden = false
+                    }
+            }
+            BigButton("Back to the call") { more = false }
+        }
 }
 
 /** Cards from the ordinary call page in the colours of this one, which is dark in both themes. */

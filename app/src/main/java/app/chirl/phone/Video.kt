@@ -16,7 +16,6 @@ import android.view.Surface
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -286,26 +285,19 @@ internal fun Notice(link: VideoLink, color: Color = MaterialTheme.colorScheme.on
 internal fun VideoRequest(link: VideoLink) {
     if (link.request == null) return
     val camera = rememberCamera()
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
-        shape = RoundedCornerShape(24.dp),
-        color = colors.raised,
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val already = link.call.video
-            Text(link.call.title() + if (already) " asks you to turn on your camera" else " wants to switch to video")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SpringTonalButton(link::refuse, Modifier.weight(1f).heightIn(min = ACTION)) {
-                    Text(if (already) "Not now" else "Stay on voice")
-                }
-                SpringButton(
-                    { camera { link.accept(it) } },
-                    Modifier.weight(1f).heightIn(min = ACTION),
-                ) {
-                    Text(if (already) "Turn on" else "Turn on video")
-                }
-            }
-        }
+    val already = link.call.video
+    SpeakCard(Modifier.padding(top = 8.dp), gap = 12.dp) {
+        Text(
+            shortName(link.call.title()) + if (already) " asks you to turn on your camera" else " wants to switch to video",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Joined(
+            listOf(
+                Part(if (already) "Not now" else "Stay on voice", tap = link::refuse),
+                Part("Turn on", Glyph.Video, says = "Turn on video") { camera { link.accept(it) } },
+            ),
+            quiet = MaterialTheme.colorScheme.surfaceContainerHigh,
+            main = 1,
+        )
     }
 }
