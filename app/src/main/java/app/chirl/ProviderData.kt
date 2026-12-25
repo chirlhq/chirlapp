@@ -1,6 +1,5 @@
 package app.chirl
 
-import app.chirl.chat.owner
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -234,12 +233,6 @@ fun AppState.withActivity(): AppState {
         names = names,
     )
 }
-
-/** The saved name, or what the sender calls itself. */
-internal fun AppState.nameOf(message: Interaction): String =
-    owner(message.number)?.name
-        ?: names[app.chirl.smart.senderName(message.number)]
-        ?: app.chirl.smart.friendlySender(message.number, listOf(message.label))
 
 /** Joins two lists that are each newest first, without sorting them again. */
 internal fun newestFirst(a: List<Interaction>, b: List<Interaction>): List<Interaction> {

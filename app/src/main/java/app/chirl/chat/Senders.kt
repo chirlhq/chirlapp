@@ -18,6 +18,7 @@ import app.chirl.smart.codeLine
 import app.chirl.smart.friendlySender
 import app.chirl.smart.isService
 import app.chirl.smart.moneyLine
+import app.chirl.smart.senderName
 import androidx.compose.material3.*
 import app.chirl.sms.Conversation
 
@@ -40,6 +41,12 @@ internal fun senderTitle(number: String, texts: List<Interaction>): String =
     if (number.isBlank()) "Unknown sender"
     else if (!isService(number)) displayNumber(number)
     else remember(number, texts.firstOrNull()?.id) { friendlySender(number, texts.filter { it.incoming }.take(6).map { it.label }) }
+
+/** The saved name, or what the sender calls itself. */
+internal fun AppState.nameOf(message: Interaction): String =
+    owner(message.number)?.name
+        ?: names[senderName(message.number)]
+        ?: friendlySender(message.number, listOf(message.label))
 
 /** The picture of a business says what it sends. A person keeps their face. */
 @Composable

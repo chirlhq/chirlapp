@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -14,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -35,7 +37,7 @@ internal fun Ticket(day: String, name: String, from: String, to: String?, time: 
                     Text(name, style = MaterialTheme.typography.bodyMedium)
                 }
                 Column {
-                    if (to == null) Text(from, style = place)
+                    if (to == null) Place(from, place)
                     else
                         BoxWithConstraints {
                             val measure = rememberTextMeasurer()
@@ -47,7 +49,11 @@ internal fun Ticket(day: String, name: String, from: String, to: String?, time: 
                                     Box(Modifier.weight(1f).padding(horizontal = 12.dp).height(2.dp).background(colors.outline))
                                     Text(to, maxLines = 1, style = place)
                                 }
-                            else Text("$from\nto $to", style = place)
+                            else
+                                Column(Modifier.semantics(mergeDescendants = true) {}) {
+                                    Place(from, place)
+                                    Place("to $to", place)
+                                }
                         }
                     time?.let { Text(it, style = MaterialTheme.typography.titleMedium.copy(lineHeight = 22.sp)) }
                 }
@@ -82,3 +88,8 @@ internal fun Ticket(day: String, name: String, from: String, to: String?, time: 
         }
     }
 }
+
+/** The name of a place never breaks inside a word. It gets smaller first. */
+@Composable
+private fun Place(name: String, style: TextStyle) =
+    Text(name, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(12.sp, style.fontSize), style = style)

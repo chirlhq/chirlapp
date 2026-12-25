@@ -444,7 +444,7 @@ private fun PaymentFacts(payment: Payment, message: Interaction, state: AppState
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 14.dp).semantics(mergeDescendants = true) {},
-        Arrangement.spacedBy(18.dp),
+        Arrangement.spacedBy(14.dp),
         Alignment.CenterVertically,
     ) {
         LargeLead(payment.icon())
@@ -543,6 +543,7 @@ private fun BillPage(bill: Payment, state: AppState, model: ConnectModel, go: (S
                 }
             }
         }
+        money.reference?.let { Fact("Reference", inGroups(it)) }
         if (!paid) SomeoneElse(bill, state, model, go)
         if (before.isNotEmpty()) SectionHead("Earlier")
         before.take(3).forEach { old ->

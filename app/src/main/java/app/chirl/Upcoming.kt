@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import app.chirl.chat.nameOf
 import app.chirl.reminders.editReminder
 import app.chirl.reminders.pendingReminders
 import app.chirl.smart.Stage
