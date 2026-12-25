@@ -34,7 +34,12 @@ private val topics =
     )
 private val fillers = "from to with by in on the my show me all about".split(" ").toSet()
 
-fun readQuery(text: String, now: Long, zone: ZoneId): Query {
+fun readQuery(text: String, now: Long, zone: ZoneId): Query = read(text, now, zone).query
+
+/** A query, and which of the typed words named its topic and its days, by their place. */
+private class Reading(val query: Query, val topicAt: Set<Int>, val daysAt: Set<Int>)
+
+private fun read(text: String, now: Long, zone: ZoneId): Reading {
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val tokens = text.lowercase().split(Regex("""\s+""")).filter(String::isNotEmpty)
     val words = mutableListOf<String>()
@@ -53,8 +58,12 @@ fun readQuery(text: String, now: Long, zone: ZoneId): Query {
         end = until
     }
 
+    val topicAt = HashSet<Int>()
+    val daysAt = HashSet<Int>()
     var i = 0
     while (i < tokens.size) {
+        val from = i
+        val before = Triple(topic, upi, start)
         val word = tokens[i++]
         val next = tokens.getOrNull(i).orEmpty()
         val pair = "$word $next"
@@ -105,14 +114,34 @@ fun readQuery(text: String, now: Long, zone: ZoneId): Query {
             }
             else -> words.add(word)
         }
+        if (start != before.third) daysAt += from until i
+        else if (topic != before.first || upi != before.second) topicAt += from until i
     }
     fun millis(date: LocalDate?) = date?.atStartOfDay(zone)?.toInstant()?.toEpochMilli()
     val remaining = if (topic != null || start != null) words.filterNot { it in fillers } else words
-    return Query(topic, upi, millis(start), millis(end), remaining)
+    return Reading(Query(topic, upi, millis(start), millis(end), remaining), topicAt, daysAt)
 }
 
 /** What a question was understood as: the thing, and the days, each as the person would say it. */
 data class Heard(val what: String, val days: String?)
+
+/** One thing a question was understood as. [rest] is the question without it. */
+data class Asked(val label: String, val rest: String)
+
+/** What a question means, piece by piece, so that each can be taken away: "Missed calls", "Since Monday". */
+fun asked(text: String, now: Long, zone: ZoneId): List<Asked> {
+    val reading = read(text, now, zone)
+    val query = reading.query
+    val heard = query.copy(words = emptyList()).heard(now, zone) ?: return emptyList()
+    val tokens = text.trim().split(Regex("""\s+""")).filter(String::isNotEmpty)
+    fun without(places: Set<Int>) = tokens.filterIndexed { i, _ -> i !in places }.dropLastWhile { it.lowercase() in fillers }.joinToString(" ")
+    val said = tokens.indices.filter { it !in reading.topicAt && it !in reading.daysAt && tokens[it].lowercase() in query.words }.toSet()
+    return buildList {
+        if (reading.topicAt.isNotEmpty()) add(Asked(heard.what.replaceFirstChar(Char::uppercase), without(reading.topicAt)))
+        if (said.isNotEmpty()) add(Asked("“" + said.sorted().joinToString(" ") { tokens[it] } + "”", without(said)))
+        heard.days?.let { add(Asked(it.replaceFirstChar(Char::uppercase), without(reading.daysAt))) }
+    }
+}
 
 /** Null when the words are only searched for, so there is nothing to explain. */
 fun Query.heard(now: Long, zone: ZoneId): Heard? {

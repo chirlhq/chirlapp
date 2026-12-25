@@ -175,3 +175,18 @@ class QueryTest {
         assertEquals(expected, read("in january"))
     }
 }
+
+class AskedTest {
+    private val now = java.time.Instant.parse("2026-12-25T11:00:00Z").toEpochMilli()
+
+    private fun asked(text: String) = asked(text, now, java.time.ZoneOffset.UTC).map { it.label to it.rest }
+
+    @org.junit.Test
+    fun eachPieceOfAQuestionCanBeTakenAway() {
+        org.junit.Assert.assertEquals(listOf("Missed calls" to "this week", "Since Monday" to "missed calls"), asked("missed calls this week"))
+        org.junit.Assert.assertEquals(listOf("UPI payments" to "today", "Today" to "UPI payments"), asked("UPI payments today"))
+        org.junit.Assert.assertEquals(listOf("Photos" to "from Priya", "“Priya”" to "texts from with photos"), asked("texts from Priya with photos"))
+        org.junit.Assert.assertEquals(listOf("Today" to ""), asked("today"))
+        org.junit.Assert.assertEquals(emptyList<Any>(), asked("Priya"))
+    }
+}
