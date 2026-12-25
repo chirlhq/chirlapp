@@ -39,6 +39,8 @@ data class AppState(
     val offers: List<app.chirl.smart.Offer> = emptyList(),
     /** Texts with a login or payment code, newest first. Built by [withActivity]. */
     val codes: List<Interaction> = emptyList(),
+    /** When the code of a text was copied, by [app.chirl.chat.starKey]. */
+    val copied: Map<String, Long> = emptyMap(),
     val planned: Content<List<app.chirl.sms.Planned>> = Content.Loading,
     val recordings: Content<List<app.chirl.recording.Recording>> = Content.Loading,
     val trash: Content<List<TrashEntry>> = Content.Loading,

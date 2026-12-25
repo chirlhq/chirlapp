@@ -153,3 +153,34 @@ private fun rupees(written: String): String {
         else digits.dropLast(3).reversed().chunked(2).joinToString(",").reversed() + "," + digits.takeLast(3)
     return if (paise == "00") grouped else "$grouped.$paise"
 }
+
+/** Until when a code may work. [said] is true when the text gives the time, so nothing is guessed. */
+data class CodeLife(val until: Long, val said: Boolean)
+
+/** A delivery code is for the door, so it lasts a day. Other codes that give no time get an hour. */
+fun codeLife(body: String, sentAt: Long, expiry: Long?): CodeLife =
+    if (expiry != null) CodeLife(expiry, true)
+    else CodeLife(sentAt + if (codePurpose(body) == "Delivery") 24 * 3_600_000L else 3_600_000L, false)
+
+/** What can be said about a code that is not the one of this moment. */
+enum class CodeStand {
+    /** It may still work. */
+    Open,
+    /** It may still work, and you copied it. */
+    Copied,
+    /** You copied it while it worked. */
+    Used,
+    /** Its text said when it ends, and that time is over. */
+    Ended,
+    /** Too old to work, though its text never said when it ends. */
+    Old,
+}
+
+/** [copiedAt] is when Chirl copied the code. Null when it never did. */
+fun CodeLife.stand(copiedAt: Long?, now: Long): CodeStand =
+    when {
+        until > now -> if (copiedAt != null) CodeStand.Copied else CodeStand.Open
+        copiedAt != null && copiedAt <= until -> CodeStand.Used
+        said -> CodeStand.Ended
+        else -> CodeStand.Old
+    }

@@ -123,7 +123,7 @@ internal fun NotificationsScreen(
                         when {
                             code != null ->
                                 MenuRow(Glyph.Key, "Login code", code.spaced + ", tap to copy") {
-                                    copyCode(context, code.value)
+                                    copyCode(context, last)
                                 }
                             payment != null ->
                                 MenuRow(Glyph.Bank, payment.sender, payment.title()) {

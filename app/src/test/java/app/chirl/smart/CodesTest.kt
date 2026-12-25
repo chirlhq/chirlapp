@@ -5,6 +5,28 @@ import org.junit.Test
 
 /** Samples are written by hand. None come from real messages. */
 class CodesTest {
+    private val sent = 1_000_000_000_000L
+    private val minute = 60_000L
+
+    @Test
+    fun aCodeIsUsedOnlyWhenItWasCopiedWhileItWorked() {
+        val login = codeLife("482913 is your login OTP", sent, sent + 10 * minute)
+        assertEquals(CodeStand.Open, login.stand(null, sent + minute))
+        assertEquals(CodeStand.Copied, login.stand(sent + minute, sent + 2 * minute))
+        assertEquals(CodeStand.Used, login.stand(sent + minute, sent + 11 * minute))
+        assertEquals(CodeStand.Ended, login.stand(null, sent + 11 * minute))
+        assertEquals(CodeStand.Ended, login.stand(sent + 12 * minute, sent + 13 * minute))
+    }
+
+    @Test
+    fun aCodeWithoutATimeIsNeverSaidToHaveEnded() {
+        val silent = codeLife("771204 is your OTP", sent, null)
+        assertEquals(CodeStand.Open, silent.stand(null, sent + 59 * minute))
+        assertEquals(CodeStand.Old, silent.stand(null, sent + 61 * minute))
+        val door = codeLife("6630 is the delivery code for your Desk lamp", sent, null)
+        assertEquals(CodeStand.Open, door.stand(null, sent + 23 * 60 * minute))
+    }
+
     private val codes =
         listOf(
             "482016 is your OTP for login to HDFC Bank NetBanking. Valid for 10 minutes. Do not share it with anyone." to "482016",

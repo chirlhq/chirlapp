@@ -18,10 +18,14 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import android.widget.Toast
+import app.chirl.Interaction
+import app.chirl.addressKey
 import app.chirl.chat.codeTitle
+import app.chirl.chat.starKey
 import app.chirl.emblem
 import app.chirl.MainActivity
 import app.chirl.initRegion
+import app.chirl.model.AppGraph
 import app.chirl.smart.Code
 import app.chirl.smart.codePurpose
 import app.chirl.smart.senderName
@@ -48,6 +52,13 @@ fun copyCode(context: Context, code: String) {
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(context, "Code copied", Toast.LENGTH_SHORT).show()
         }
+}
+
+/** Copies the code of [message] and remembers that it did, so the list of codes can say so. */
+fun copyCode(context: Context, message: Interaction) {
+    val code = message.code ?: return
+    copyCode(context, code.value)
+    AppGraph.of(context).copied.mark(message.starKey, System.currentTimeMillis())
 }
 
 /** When the text says how long a code lasts, counted from when it was sent if that is plausible. */
@@ -221,6 +232,7 @@ class CodeReceiver : BroadcastReceiver() {
         val number = intent.getStringExtra("number") ?: return
         val row = intent.getLongExtra("row", -1)
         val date = intent.getLongExtra("date", -1)
+        val copiedAt = System.currentTimeMillis()
         if (intent.action == COPY) copyCode(context, code)
         hideCode(context, thread)
         if (row < 0) return
@@ -228,7 +240,11 @@ class CodeReceiver : BroadcastReceiver() {
             initRegion(context)
             val event = codeEvent(context, row, date, number) ?: return@background
             when (intent.action) {
-                COPY -> SmsGateway(context).markRead(listOf(row))
+                COPY -> {
+                    // The region is set by now, so the key matches the one in Messages.
+                    AppGraph.of(context).copied.mark(starKey(addressKey(number), date), copiedAt).join()
+                    SmsGateway(context).markRead(listOf(row))
+                }
                 DELETE -> Trash(context).move(listOf(event))
             }
         }

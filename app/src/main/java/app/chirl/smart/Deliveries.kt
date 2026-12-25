@@ -102,3 +102,11 @@ fun parcels(texts: List<Interaction>, now: Long, zone: ZoneId): List<Parcel> =
         .sortedWith(compareBy<Parcel> { order.indexOf(it.delivery.stage) }.thenByDescending { it.message.timestamp })
 
 private val order = listOf(Stage.Missed, Stage.OutForDelivery, Stage.Shipped, Stage.Delivered)
+
+/** The code to give the driver, when the same shop sent one that names this very parcel. */
+fun Parcel.handover(codes: List<Interaction>): Code? {
+    val item = delivery.item ?: delivery.order ?: return null
+    return codes
+        .firstOrNull { it.number == message.number && codePurpose(it.label) == "Delivery" && it.label.contains(item, ignoreCase = true) }
+        ?.code
+}

@@ -110,6 +110,7 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
             }
         }
         viewModelScope.launch { notesRevision.drop(1).collect { profile.loadNotes() } }
+        viewModelScope.launch { graph.copied.all.collect { copied -> state.update { it.copy(copied = copied) } } }
         viewModelScope.launch { graph.recordings.revision.collect { loadRecordings() } }
         viewModelScope.launch {
             // The composer keeps its own text, so the rest of the app only needs drafts once typing

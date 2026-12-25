@@ -16,6 +16,7 @@ internal class AppGraph private constructor(context: Context) {
     val messages: MessageGateway = DeviceMessages(context)
     val drafts = Drafts(scope, PrivateDrafts(PrivateStore(context)))
     val notes = NotePad(scope, app.chirl.deviceRepositories(context).notes)
+    val copied = CopiedCodes(scope, PrivateCopied(PrivateStore(context)))
     val recordings = app.chirl.recording.Recordings(context)
     val outbox = Outbox(scope, drafts, messages)
 
@@ -44,5 +45,15 @@ private class PrivateDrafts(private val store: PrivateStore) : DraftStore {
 
     private companion object {
         const val KEY = "drafts.v1"
+    }
+}
+
+private class PrivateCopied(private val store: PrivateStore) : CopiedStore {
+    override fun read() = store.read(KEY)?.let { Json.decodeFromString<Map<String, Long>>(it) }.orEmpty()
+
+    override fun write(copied: Map<String, Long>) = store.write(KEY, Json.encodeToString(copied))
+
+    private companion object {
+        const val KEY = "codes.copied.v1"
     }
 }

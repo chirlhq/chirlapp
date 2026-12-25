@@ -93,4 +93,21 @@ class DeliveriesTest {
         // Delivered in the last day stays so the person sees it arrived. A friend is not a shop.
         assertEquals(listOf("1"), list.map { it.message.id })
     }
+
+    @Test
+    fun theThingInAParcelIsNamedWithOrWithoutItsOrder() {
+        assertEquals("Desk lamp", read("Your order SX-20418 of Desk lamp is out for delivery today.").item)
+        assertEquals("Desk lamp", read("Your order for Desk lamp has been shipped.").item)
+        assertNull(read("Your order SX-20418 is out for delivery today.").item)
+    }
+
+    @Test
+    fun aHandoverCodeMustNameTheParcel() {
+        fun text(id: String, body: String, from: String = "JM-SHOPIX-S") = app.chirl.Interaction(id, "", body, "", from, 5, incoming = true, code = findCode(body))
+        val lamp = Parcel(text("p", "Your order SX-20418 of Desk lamp is out for delivery today."), Delivery(Stage.OutForDelivery, item = "Desk lamp"))
+        val code = text("a", "6630 is the delivery code for your Desk lamp. Tell it to the driver.")
+        assertEquals("6630", lamp.handover(listOf(code))?.value)
+        assertEquals(null, lamp.handover(listOf(text("b", "6630 is the delivery code for your Chair."))))
+        assertEquals(null, lamp.handover(listOf(code.copy(number = "JM-OTHER-S"))))
+    }
 }
