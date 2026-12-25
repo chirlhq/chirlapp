@@ -88,6 +88,17 @@ internal fun LookSamples() {
             Paper("Her sister Anu moves in on Saturday.", {}, mark = 27..34)
             QuietButton("Remind me on Saturday, 09:00", icon = Glyph.Bell) {}
             WordsRow("Locker number is 218. The key is with Sunita aunty.", "Mum, 3 December", { Lead(Glyph.Note) }) {}
+            HugeSum("₹18,420")
+            SumBars(listOf(Bar("1 to 7", "₹4,200", .68f), Bar("8 to 14", "₹0", 0f), Bar("15 to 21", "₹6,150", 1f), Bar("This week", "₹2,240", .36f, true)))
+            Fact("Paid with", "Novabank card 4021")
+            PlainRow(Glyph.Copy, AnnotatedString("412 555 8890"), detail = "PNR, tap to copy") {}
+            WordLink("Not right? Correct it", Glyph.Edit) {}
+            TextFold("Your bill of Rs.2,180.00 is due.", "VM-CITYPW, 12:55") {}
+            LargeLead(Glyph.Shop)
+            Ticket("Saturday 26 December", "Train 01234", "Pune", "Mumbai", "07:15", listOf(Stub("Coach", "C2"), Stub("Seat", "41"), Stub("Status", "Booked")))
+            DayGroup("24", "Today", "Today", true) { DayRow("Desk lamp arrives", "Code 6630", Glyph.Box) {} }
+            ChirlRow(AnnotatedString("Novabank card 4021"), detail = AnnotatedString("Spent this week"), lead = { Lead(Glyph.Bank) }, trail = { Sum("₹1,240") })
+            HangingRow("Green Leaf Grocers", "Card, today", { Sum("₹1,240") }) {}
             QuietPage(Glyph.Bell, "Nothing to remember", "Set a reminder here, or from a call, a note or a bill.", Modifier.height(280.dp))
             CallerCard("Akash Mehta", Modifier.heightIn(min = 320.dp), face = { Bird(Modifier.size(it)) }) { Text("Calling") }
             SayCard("+91 98000 00001", "India, mobile.", "Who’s this?", short = true, picture = { Doorway(false, Modifier.size(140.dp)) })

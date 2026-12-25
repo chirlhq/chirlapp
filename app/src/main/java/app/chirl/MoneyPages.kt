@@ -1,37 +1,45 @@
 package app.chirl
 
-import app.chirl.look.*
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.background
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import app.chirl.art.Art
 import app.chirl.art.EmptyState
+import app.chirl.look.*
+import app.chirl.reminders.Reminder
+import app.chirl.reminders.ReminderKind
+import app.chirl.reminders.billMorning
+import app.chirl.smart.Account
+import app.chirl.smart.Amount
 import app.chirl.smart.Channel
 import app.chirl.smart.MoneyKind
 import app.chirl.smart.Payment
-import app.chirl.smart.Week
+import app.chirl.smart.accountName
 import app.chirl.smart.accounts
 import app.chirl.smart.cardDues
 import app.chirl.smart.corrected
+import app.chirl.smart.dueTogether
 import app.chirl.smart.earlierBills
+import app.chirl.smart.hereBefore
+import app.chirl.smart.moreThan
 import app.chirl.smart.show
 import app.chirl.smart.spending
 import app.chirl.smart.toPay
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -77,83 +85,179 @@ internal fun Payment.billName(): String {
     return when {
         money.kind == MoneyKind.Reminder -> money.party ?: "Upcoming payment"
         money.channel == Channel.Card -> digits?.let { "Card ending $it" } ?: "Credit card bill"
-        else -> money.party ?: sender
+        else -> money.party ?: name
     }
 }
 
+/** The same with the bank's own name: "Novabank card 4021", or who the bill is from. */
+internal fun Payment.owed(): String = (if (money.channel == Channel.Card) accountName() else null) ?: billName()
+
+/** In the middle of a line, where the bank says nothing new: "card 4021". */
+private fun Payment.owedInline(): String =
+    money.account?.takeIf { money.channel == Channel.Card }?.let { "card " + it.takeLast(4) } ?: billName()
+
+private val ON_RAILS = Regex("""\b(?:metro|rail\w*|trains?|irctc)\b""", RegexOption.IGNORE_CASE)
+
+/** What a payment was, or how it was made when the text names nobody. */
 private fun Payment.icon(): ImageVector =
     when (money.kind) {
-        MoneyKind.Spent ->
-            when (money.channel) {
-                Channel.Card -> Glyph.Card
-                Channel.Upi -> Glyph.Handset
-                Channel.Wallet -> Glyph.Wallet
-                else -> Glyph.Bank
-            }
         MoneyKind.Received -> Glyph.In
         MoneyKind.Bill -> if (money.channel == Channel.Card) Glyph.Card else Glyph.Receipt
         MoneyKind.Reminder -> Glyph.Repeat
+        MoneyKind.Spent ->
+            money.party?.let { if (ON_RAILS.containsMatchIn(it)) Glyph.Train else Glyph.Shop }
+                ?: when (money.channel) {
+                    Channel.Card -> Glyph.Card
+                    Channel.Upi -> Glyph.Handset
+                    Channel.Wallet -> Glyph.Wallet
+                    else -> Glyph.Bank
+                }
     }
+
+private fun Payment.who(): String =
+    money.party ?: if (money.kind == MoneyKind.Received) "Money received" else if (asks()) billName() else "Payment"
+
+private fun Payment.how(): String = money.channel.label + ", " + lastInline(dayOf(message.timestamp))
+
+/** "today" and "yesterday" in the middle of a line. Names of days keep their capital. */
+private fun lastInline(day: LocalDate) = lastDay(day).let { if (it == "Today" || it == "Yesterday") it.lowercase() else it }
+
+private val MONTH = DateTimeFormatter.ofPattern("MMMM")
+
+private fun monthName(day: LocalDate): String =
+    day.format(if (day.year == LocalDate.now().year) MONTH else DateTimeFormatter.ofPattern("MMMM yyyy"))
+
+/** Hands [words] to another app, or back to Chirl for a text. */
+internal fun shareWords(context: Context, words: String) =
+    launchExternal(context, Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words), null))
+
+@Composable
+private fun PaymentSum(payment: Payment) = Sum(payment.money.amount?.show() ?: "Unknown", payment.money.kind == MoneyKind.Received)
 
 /** One payment: who, how and when, with the amount where the eye runs down. */
 @Composable
 internal fun PaymentRow(payment: Payment, go: (Screen) -> Unit) {
-    val money = payment.money
-    val came = money.kind == MoneyKind.Received
     val colors = MaterialTheme.colorScheme
     ChirlRow(
-        AnnotatedString(money.party ?: if (came) "Money received" else if (payment.asks()) payment.billName() else "Payment"),
-        detail = AnnotatedString(money.channel.label + ", " + inline(dayOf(payment.message.timestamp))),
-        lead = { Lead(payment.icon(), colors.surfaceContainerHigh, colors.onSurface) },
-        trail = { Sum(money.amount?.show() ?: "Unknown", came) },
+        AnnotatedString(payment.who()),
+        detail = AnnotatedString(payment.how()),
+        lead = { Lead(payment.icon(), colors.surfaceContainer, colors.onSurface) },
+        trail = { PaymentSum(payment) },
     ) {
         go(Screen(Page.Transaction, payment.id))
     }
 }
 
-/** A bill that waits, in the reminder colour. */
+/** "Due Monday, or at least ₹320". */
+private fun Payment.dueWords(): String {
+    val due = money.due ?: return "No due date in the text"
+    return listOfNotNull(
+            if (due < LocalDate.now()) "Was due " + lastInline(due) else "Due " + nextInline(due),
+            money.minimumDue?.let { "or at least " + it.show() },
+        )
+        .joinToString(", ")
+}
+
+/** Something to pay: a dot and strong words, or red words when its day has gone by. */
 @Composable
-private fun DueRow(bill: Payment, go: (Screen) -> Unit, title: String, trail: @Composable () -> Unit) {
+private fun DueRow(title: String, words: String, late: Boolean, open: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val due = bill.money.due ?: return
-    val late = due < LocalDate.now()
     ChirlRow(
         AnnotatedString(title),
-        detail =
-            AnnotatedString(
-                listOfNotNull(
-                        if (late) "Was due " + inline(due) else "Due " + nextInline(due),
-                        bill.money.minimumDue?.let { "minimum " + it.show() },
-                    )
-                    .joinToString(", ")
-            ),
+        detail = if (late) AnnotatedString(words) else null,
         alert = late,
-        lead = {
-            if (late) Lead(bill.icon(), colors.errorContainer, colors.onErrorContainer)
-            else Lead(bill.icon(), colors.tertiaryContainer, colors.onTertiaryContainer)
-        },
-        trail = trail,
-    ) {
-        go(Screen(Page.Transaction, bill.id))
-    }
+        lead = { Lead(Glyph.Card, colors.surfaceContainer, colors.onSurfaceVariant) },
+        below = if (late) null else ({ DueLine(words) }),
+        trail = { Onward() },
+        click = open,
+    )
 }
 
 internal fun billReminder(payment: Payment) = Screen(Page.Reminder, null, "bill:" + payment.id)
 
-/** What this month cost, week by week, then what is due and what was paid. */
+/** All that waits, in one row. One bill opens itself, and several open a list. */
+@Composable
+private fun DueTogether(due: List<Payment>, go: (Screen) -> Unit) {
+    val sum = remember(due) { dueTogether(due) } ?: return
+    var listed by rememberSaveable { mutableStateOf(false) }
+    val late = sum.first < LocalDate.now()
+    val names =
+        due.map { it.owedInline() }.let { all ->
+            when (all.size) {
+                1 -> all[0]
+                2 -> all[0] + " and " + all[1]
+                else -> all[0] + " and ${all.size - 1} more"
+            }
+        }
+    val day = (if (late) "was due " + lastInline(sum.first) else (if (sum.sameDay) "" else "first on ") + nextInline(sum.first)).replaceFirstChar(Char::uppercase)
+    DueRow(
+        when {
+            sum.total == null -> if (due.size == 1) "1 bill to pay" else "${due.size} bills to pay"
+            sum.open -> sum.total.show() + " or more due"
+            else -> sum.total.show() + " due"
+        },
+        "$day, $names",
+        late,
+    ) {
+        if (due.size == 1) go(Screen(Page.Transaction, due[0].id)) else listed = true
+    }
+    if (listed)
+        ChirlSheet("To pay", { listed = false }) {
+            Column {
+                due.forEach { bill ->
+                    DueItem(
+                        bill.icon(),
+                        bill.owed(),
+                        bill.dueWords(),
+                        bill.money.amount?.show() ?: "Unknown",
+                        bill.money.due!! < LocalDate.now(),
+                    ) {
+                        listed = false
+                        go(Screen(Page.Transaction, bill.id))
+                    }
+                }
+            }
+        }
+}
+
+/** What one month cost, week by week, then what is due and what was paid. */
 @Composable
 internal fun MoneyScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) {
+    val zone = ZoneId.systemDefault()
     val all = remember(state.payments, state.prefs?.money) { state.money }
     val today = LocalDate.now()
-    val month = remember(all, today) { spending(all, today, ZoneId.systemDefault()) }
     val due = remember(all, state.dues, state.prefs?.dismissed) { state.toPay() }
-    val paid = remember(all) { all.filterNot { it.asks() } }
-    val months = remember(paid) { paid.groupBy { dayOf(it.message.timestamp).withDayOfMonth(1) }.toList() }
+    val paid = remember(all) { all.filterNot { it.asks() }.groupBy { YearMonth.from(dayOf(it.message.timestamp)) } }
+    val now = YearMonth.from(today)
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val month = chosen?.let(YearMonth::parse) ?: now
+    val months = remember(paid, now) { (paid.keys + now).sortedDescending() }
+    val spent = remember(all, month, today) { spending(all, if (month == now) today else month.atEndOfMonth(), zone) }
+    val list = paid[month].orEmpty()
+    val missing = state.messages is Content.Loading || state.messages is Content.Retry || state.messages is Content.Denied
+    val ready = !missing && all.isNotEmpty()
+    PageHead(
+        if (ready) monthName(month.atDay(1)) else null,
+        end = if (ready && months.size > 1) ({ SpringIconButton({ picking = true }) { Icon(Glyph.Calendar, "Pick a month") } }) else null,
+    )
+    if (picking)
+        ChirlSheet("Which month?", { picking = false }) {
+            Column {
+                months.forEach { each ->
+                    val sum = remember(all, each) { spending(all, if (each == now) today else each.atEndOfMonth(), zone).total }
+                    AnswerRow(monthName(each.atDay(1)), sum.show() + " spent", each == month) {
+                        chosen = each.toString()
+                        picking = false
+                    }
+                }
+            }
+        }
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         contentPadding = PaddingValues(bottom = 32.dp),
     ) {
-        if (state.messages is Content.Loading || state.messages is Content.Retry || state.messages is Content.Denied) {
+        if (missing) {
             item { TextsMissing(state, model::retry) }
             return@LazyColumn
         }
@@ -171,118 +275,50 @@ internal fun MoneyScreen(state: AppState, model: ConnectModel, go: (Screen) -> U
             return@LazyColumn
         }
         item(key = "total") {
-            Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 18.dp, bottom = 4.dp), Arrangement.spacedBy(4.dp)) {
-                Faint("Spent in " + today.format(DateTimeFormatter.ofPattern("MMMM")))
-                Huge(month.total.show(), 62)
-                Faint("Read from " + (if (month.texts == 1) "1 bank text" else "${month.texts} bank texts") + ", on this phone", 14)
+            Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp)) {
+                Faint(if (month == now) "Spent so far" else "Spent")
+                HugeSum(spent.total.show())
             }
         }
-        if (month.total.minor > 0) item(key = "weeks") { Weeks(month.weeks) }
-        item(key = "accounts") {
-            Box(Modifier.padding(top = 12.dp)) {
-                Column { MenuRow(Glyph.Wallet, "Accounts", "Payments and bills, by account") { go(Screen(Page.Accounts)) } }
-            }
-        }
-        if (due.isNotEmpty())
-            item(key = "due") {
-                SectionHead("Due soon")
-                Column {
-                    due.take(5).forEach { bill ->
-                        DueRow(bill, go, bill.title()) {
-                            SpringIconButton({ go(billReminder(bill)) }) { Icon(Glyph.Bell, "Remind me about " + bill.billName()) }
-                        }
-                    }
-                }
-            }
-        months.forEachIndexed { i, (first, list) ->
-            item(key = "head-$first") {
-                SectionHead(if (i == 0) "Payments" else first.format(DateTimeFormatter.ofPattern("MMMM yyyy")))
-            }
-            items(list.size, key = { list[it].id }, contentType = { "payment" }) { at ->
-                Box { PaymentRow(list[at], go) }
-            }
-        }
-    }
-}
-
-/** A number that fills the page. It shrinks a little with very large text, so it stays on one line. */
-@Composable
-internal fun Huge(text: String, size: Int, modifier: Modifier = Modifier) {
-    val fit = if (text.length > 9) size * 9 / text.length else size
-    Capped {
-        Text(
-            text,
-            modifier,
-            maxLines = 1,
-            softWrap = false,
-            style = MaterialTheme.typography.displayLarge.copy(fontSize = fit.sp, lineHeight = (size + 4).sp, letterSpacing = (-.045).em),
-        )
-    }
-}
-
-@Composable
-internal fun Faint(text: String, size: Int = 15) =
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium.copy(fontSize = size.sp, lineHeight = (size + 5).sp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-
-/** One bar for each week. The week that is still going is in the main colour. */
-@Composable
-private fun Weeks(weeks: List<Week>) {
-    val colors = MaterialTheme.colorScheme
-    val most = weeks.maxOf { it.spent.minor }.coerceAtLeast(1)
-    Column(Modifier.padding(top = 14.dp, bottom = 4.dp), Arrangement.spacedBy(4.dp)) {
-        weeks.forEachIndexed { i, week ->
-            val now = i == weeks.lastIndex
-            val days = if (week.from == week.to) "${week.from}" else "${week.from} to ${week.to}"
-            Row(
-                Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "$days: ${week.spent.show()}" },
-                Arrangement.spacedBy(8.dp),
-                Alignment.CenterVertically,
-            ) {
-                Text(
-                    days,
-                    Modifier.widthIn(min = 62.dp).padding(start = 6.dp).silent(),
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
-                    color = colors.onSurfaceVariant,
+        if (spent.total.minor > 0)
+            item(key = "weeks") {
+                val most = spent.weeks.maxOf { it.spent.minor }.coerceAtLeast(1)
+                SumBars(
+                    spent.weeks.mapIndexed { i, week ->
+                        val going = month == now && i == spent.weeks.lastIndex
+                        Bar(
+                            if (going) "This week" else if (week.from == week.to) "${week.from}" else "${week.from} to ${week.to}",
+                            week.spent.show(),
+                            week.spent.minor.toFloat() / most,
+                            going,
+                        )
+                    },
+                    Modifier.padding(top = 8.dp, bottom = 8.dp),
                 )
-                val share = week.spent.minor.toFloat() / most
-                // A short bar has its amount beside it, so the words are never cut.
-                val inside = share > .34f * LocalDensity.current.fontScale
-                Row(Modifier.weight(1f).silent(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    if (share > 0)
-                        Box(
-                            Modifier.fillMaxWidth(share.coerceAtLeast(.05f))
-                                .heightIn(min = 40.dp)
-                                .background(if (now) colors.primary else colors.secondaryContainer, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 13.dp),
-                            Alignment.CenterEnd,
-                        ) {
-                            if (inside)
-                                Text(
-                                    week.spent.show(),
-                                    maxLines = 1,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
-                                    color = if (now) colors.onPrimary else colors.onSecondaryContainer,
-                                )
-                        }
-                    if (!inside)
-                        Box(Modifier.heightIn(min = 40.dp), Alignment.CenterStart) {
-                            Text(week.spent.show(), maxLines = 1, style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp))
-                        }
-                }
             }
+        if (due.isNotEmpty() && month == now) item(key = "due") { DueTogether(due, go) }
+        item(key = "head") { SectionHead("Payments", action = "By account") { go(Screen(Page.Accounts)) } }
+        if (list.isEmpty()) item(key = "none") { Footnote("No text about a payment in this month.", Modifier.padding(top = 0.dp)) }
+        items(list.size, key = { list[it].id }, contentType = { "payment" }) { at -> PaymentRow(list[at], go) }
+        item(key = "foot") {
+            Footnote(
+                "Read from " + (if (spent.texts == 1) "1 bank text" else "${spent.texts} bank texts") + ", on this phone." +
+                    if (spent.others > 0) " Payments in other currencies are not added." else ""
+            )
         }
     }
 }
+
+/** Payments shown under an account before the rest folds away. */
+private const val FEW = 4
 
 @Composable
 internal fun AccountsScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) {
     val all = remember(state.payments, state.prefs?.money) { state.money }
     val due = remember(all, state.dues, state.prefs?.dismissed) { state.toPay() }
     val accounts = remember(all) { accounts(all) }
+    var open by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    PageHead("By account")
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 32.dp)) {
         if (state.messages is Content.Loading || state.messages is Content.Retry || state.messages is Content.Denied) {
             item { TextsMissing(state, model::retry) }
@@ -290,28 +326,51 @@ internal fun AccountsScreen(state: AppState, model: ConnectModel, go: (Screen) -
         }
         if (due.isEmpty() && accounts.isEmpty())
             item { EmptyState(Art.Purse, "No accounts yet", "They appear when a bank’s text names an account or a card.") }
-        if (due.isNotEmpty())
-            item(key = "due") {
-                SectionHead("Due soon")
-                Column {
-                    due.forEach { bill ->
-                        val card = bill.money.channel == Channel.Card
-                        DueRow(bill, go, if (card) bill.sender + " " + bill.billName().replaceFirst("Card ending", "card") else bill.billName()) {
-                            Sum(bill.money.amount?.show() ?: "Unknown")
-                        }
-                    }
-                }
-            }
         accounts.forEach { account ->
-            item(key = "head-" + account.name) { SectionHead(account.name) }
-            items(account.payments.size, key = { account.payments[it].id }, contentType = { "payment" }) { at ->
-                Box { PaymentRow(account.payments[at], go) }
+            val name = account.name
+            val shown = if (name in open || account.payments.size <= FEW + 1) account.payments else account.payments.take(FEW)
+            item(key = "head-$name") { AccountHead(account) }
+            items(shown.size, key = { shown[it].id }, contentType = { "payment" }) { at ->
+                val payment = shown[at]
+                HangingRow(payment.who(), payment.how(), { PaymentSum(payment) }) { go(Screen(Page.Transaction, payment.id)) }
+            }
+            if (shown.size < account.payments.size)
+                item(key = "more-$name") {
+                    WordLink("Show ${account.payments.size - shown.size} more", Glyph.Down, Modifier.padding(start = 66.dp)) { open = open + name }
+                }
+            item(key = "gap-$name") { Spacer(Modifier.height(12.dp)) }
+        }
+        items(due.size, key = { "due-" + due[it].id }) { at ->
+            val bill = due[at]
+            val late = bill.money.due!! < LocalDate.now()
+            val to = if (bill.money.channel == Channel.Card) " due on " else " due to "
+            DueRow((bill.money.amount?.show() ?: "Unknown sum") + to + bill.owedInline(), bill.dueWords().removePrefix("Due ").replaceFirstChar(Char::uppercase), late) {
+                go(Screen(Page.Transaction, bill.id))
             }
         }
-        item(key = "foot") {
-            Footnote("Payments your bank texted about. Chirl doesn’t show balances, because a missing text would make them wrong.")
-        }
+        if (due.isNotEmpty() || accounts.isNotEmpty())
+            item(key = "foot") { Footnote("Chirl shows payments, not balances. One missing text would make a balance wrong.") }
     }
+}
+
+/** An account and what left it lately. Money that came in is not taken off. */
+@Composable
+private fun AccountHead(account: Account) {
+    val today = LocalDate.now()
+    val spent = remember(account, today) { spending(account.payments, today, ZoneId.systemDefault()) }
+    val (words, sum) =
+        when {
+            spent.weeks.last().spent.minor > 0 -> "Spent this week" to spent.weeks.last().spent
+            spent.total.minor > 0 -> "Spent this month" to spent.total
+            else -> "Nothing spent this month" to null
+        }
+    ChirlRow(
+        AnnotatedString(account.name),
+        Modifier.semantics { heading() },
+        detail = AnnotatedString(words),
+        lead = { Lead(Glyph.Bank) },
+        trail = sum?.let { { Sum(it.show()) } },
+    )
 }
 
 /** For a page made of texts, while there are none to read. Never says that something is gone. */
@@ -327,6 +386,7 @@ internal fun TextsMissing(state: AppState, retry: () -> Unit) {
 /** One payment or bill, with the text it was read from. */
 @Composable
 internal fun PaymentScreen(route: Screen, state: AppState, model: ConnectModel, go: (Screen) -> Unit) {
+    val context = LocalContext.current
     val message = state.events.find { it.id == route.id }
     if (message == null) {
         if (state.messages is Content.Ready || state.messages is Content.Empty) EmptyState(Art.Trays, "This message was deleted")
@@ -336,122 +396,177 @@ internal fun PaymentScreen(route: Screen, state: AppState, model: ConnectModel, 
     // The original reading stays available after "Not a payment", so a mistake can be undone.
     val payment = state.payments.find { it.id == route.id }
     val fix = state.prefs?.money?.get(message.id)
-    var fixing by remember { mutableStateOf(false) }
-    val now = payment?.let { listOf(it).corrected(state.prefs?.money.orEmpty()).singleOrNull() }
+    var fixing by rememberSaveable { mutableStateOf(false) }
+    val now = remember(payment, fix) { payment?.let { listOf(it).corrected(listOfNotNull(fix?.let { f -> it.id to f }).toMap()).singleOrNull() } }
     val bill = now?.asks() == true
-    PageHead(if (bill) "Bill" else null)
-    PageBody {
-        if (now != null) {
-            val money = now.money
-            Column(Modifier.padding(horizontal = 6.dp, vertical = 12.dp), Arrangement.spacedBy(4.dp)) {
-                Text(if (bill) now.billName() else money.party ?: now.sender, style = MaterialTheme.typography.titleMedium)
-                Huge(money.amount?.show() ?: "Unknown", 68)
-                Faint(
-                    if (bill) money.due?.let { "Due " + fullDay(it) + ", " + daysAway(it) } ?: "No due date in the text"
-                    else kindLabel(money.kind) + ", " + inline(dayOf(message.timestamp)),
-                    16,
-                )
-                if (bill) money.minimumDue?.let { Faint("Minimum " + it.show(), 16) }
-            }
-            if (bill) BillActions(now, state, model, go)
-            val before = remember(now, state.payments) { earlierBills(now, state.money) }
-            if (bill && before.isNotEmpty())
-                Column {
-                    SectionHead("Earlier bills")
-                    Column {
-                        before.take(3).forEach { old ->
-                            val sent = dayOf(old.message.timestamp)
-                            MenuRow(
-                                Glyph.Receipt,
-                                sent.format(DateTimeFormatter.ofPattern(if (sent.year == LocalDate.now().year) "MMMM" else "MMMM yyyy")),
-                                if (old.id in state.prefs?.dismissed.orEmpty()) "You marked it as paid"
-                                else old.money.due?.let { "Was due " + inline(it) }.orEmpty(),
-                                quiet = true,
-                                trail = { Sum(old.money.amount?.show() ?: "Unknown") },
-                            ) {
-                                go(Screen(Page.Transaction, old.id))
-                            }
-                        }
+    PageHead(
+        when {
+            now == null -> "Text"
+            bill -> now.owed()
+            now.money.kind == MoneyKind.Received -> "Money received"
+            else -> "Payment"
+        },
+        end = now?.let { { SpringIconButton({ shareWords(context, it.words()) }) { Icon(Glyph.Share, if (bill) "Send the bill to someone" else "Share") } } },
+    )
+    val from = message.number + ", " + lastDay(dayOf(message.timestamp)).let { if (it == "Today") message.time else it + " " + message.time }
+    fun chat() = go(Screen(Page.Chat, message.number, message.id))
+    if (now != null && bill) BillPage(now, state, model, go, from, ::chat) { fixing = true }
+    else
+        FootPage(
+            foot = {
+                if (payment != null)
+                    BigButton(
+                        "Not right? Correct it",
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        ink = MaterialTheme.colorScheme.onSurface,
+                        icon = Glyph.Edit,
+                    ) {
+                        fixing = true
                     }
-                }
-            if (!bill || money.reference != null || money.account != null)
-                Column {
-                    MenuRow(
-                        now.icon(),
-                        money.channel.label,
-                        money.account?.let { "Account ending " + it.takeLast(4) } ?: "The text names no account",
-                        quiet = true,
-                    )
-                    money.reference?.let { MenuRow(Glyph.Tag, it, "Reference", quiet = true) }
-                }
-        } else if (fix == "None") Panel("You marked this text as not about money.")
-        Original(message.number, lastDay(dayOf(message.timestamp)) + " " + message.time, message.label) {
-            go(Screen(Page.Chat, message.number, message.id))
-        }
-        if (payment != null)
-            Column {
-                MenuRow(Glyph.Edit, "Correct this", if (fix != null) "Corrected by you" else "Chirl can misread a text") { fixing = true }
             }
-        if (bill) Footnote("Chirl never pays for you.", Modifier.padding(top = 0.dp))
-    }
-    if (fixing && payment != null) {
-        fun set(value: String?) {
+        ) {
+            if (now != null) PaymentFacts(now, message, state, go)
+            else if (fix == "None") Footnote("You marked this text as not about money.", Modifier.padding(bottom = 12.dp))
+            if (now != null) SectionHead("The text")
+            TheText(message.label, from, ::chat)
+        }
+    if (fixing && payment != null)
+        FixSheet(payment, fix, { fixing = false }) { value ->
             fixing = false
-            model.change {
-                it.copy(
-                    money =
-                        if (value == null || value == payment.money.kind.name) it.money - message.id
-                        else it.money + (message.id to value)
-                )
-            }
+            model.change { it.copy(money = if (value == null) it.money - message.id else it.money + (message.id to value)) }
         }
-        ChirlSheet("What is this text about?", { fixing = false }) {
-            Column {
-                MoneyKind.entries.forEach { kind ->
-                    ChoiceRow(kindLabel(kind), (fix ?: payment.money.kind.name) == kind.name) { set(kind.name) }
-                }
-                ChoiceRow("Not about money", fix == "None") { set("None") }
+}
+
+@Composable
+private fun PaymentFacts(payment: Payment, message: Interaction, state: AppState, go: (Screen) -> Unit) {
+    val money = payment.money
+    val came = money.kind == MoneyKind.Received
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 14.dp).semantics(mergeDescendants = true) {},
+        Arrangement.spacedBy(18.dp),
+        Alignment.CenterVertically,
+    ) {
+        LargeLead(payment.icon())
+        Column(Modifier.weight(1f)) {
+            HugeSum((if (came) "+" else "") + (money.amount?.show() ?: "Unknown"), size = 44)
+            Text(payment.who().takeIf { money.party != null } ?: payment.name, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+        }
+    }
+    Fact("When", lastDay(dayOf(message.timestamp)) + ", " + message.time)
+    val account = payment.accountName()
+    Fact(
+        if (came) "Paid into" else "Paid with",
+        when {
+            account == null -> if (money.channel == Channel.Unknown) "Not in the text" else money.channel.label
+            money.channel == Channel.Card || money.channel == Channel.Unknown -> account
+            else -> money.channel.label + ", " + account
+        },
+    )
+    money.reference?.let { Fact("Reference", inGroups(it)) }
+    val before = remember(payment, state.payments, state.prefs?.money) { hereBefore(payment, state.money).take(3) }
+    if (before.isNotEmpty()) {
+        SectionHead(if (came) "Sent before" else "Here before")
+        before.forEach { old ->
+            PlainRow(
+                payment.icon(),
+                AnnotatedString(shortDay(dayOf(old.message.timestamp))),
+                detail = old.money.account?.takeIf { old.money.channel == Channel.Card }?.let { "Card " + it.takeLast(4) } ?: old.money.channel.label,
+                lead = 64.dp,
+                trail = { PaymentSum(old) },
+            ) {
+                go(Screen(Page.Transaction, old.id))
             }
         }
     }
 }
 
-/** Remind, send or mark as paid. Paying itself always happens in your bank's app. */
+/** What the text is really about. Nothing changes before Done. */
 @Composable
-private fun BillActions(bill: Payment, state: AppState, model: ConnectModel, go: (Screen) -> Unit) {
-    val paid = bill.id in state.prefs?.dismissed.orEmpty()
-    val reminding = (state.reminders as? Content.Ready)?.value?.any { it.pending && it.sourceId == bill.id } == true
-    val words =
+private fun FixSheet(payment: Payment, fix: String?, close: () -> Unit, set: (String?) -> Unit) {
+    val read = payment.money.kind.name
+    var chosen by rememberSaveable { mutableStateOf(fix ?: read) }
+    val month = monthName(dayOf(payment.message.timestamp))
+    ChirlSheet("What is this text about?", close, if (fix != null) "You corrected this one." else "Chirl can misread a text.") {
+        Column {
+            listOf(
+                    Triple(MoneyKind.Spent.name, "Money spent", "Counts in $month"),
+                    Triple(MoneyKind.Received.name, "Money received", "Shows with a plus"),
+                    Triple(MoneyKind.Bill.name, "Bill to pay", "Chirl watches the due date"),
+                    Triple(MoneyKind.Reminder.name, "Upcoming payment", "Taken from your account by itself"),
+                    Triple("None", "Not about money", "Leaves Money alone"),
+                )
+                .forEach { (key, title, detail) -> AnswerRow(title, detail, chosen == key) { chosen = key } }
+        }
+        // What Chirl read by itself needs no correction.
+        BigButton("Done") { set(chosen.takeIf { it != read }) }
+    }
+}
+
+private fun Payment.words(): String =
+    if (asks())
+        listOfNotNull(billName() + " bill" + (money.amount?.let { ", " + it.show() } ?: ""), money.due?.let { "due " + fullDay(it) }).joinToString(", ")
+    else
         listOfNotNull(
-                bill.billName() + " bill" + (bill.money.amount?.let { ", " + it.show() } ?: ""),
-                bill.money.due?.let { "due " + fullDay(it) },
+                money.amount?.show() ?: "A payment",
+                money.party?.let { (if (money.kind == MoneyKind.Received) "from " else "to ") + it },
+                "on " + fullDay(dayOf(message.timestamp)),
+                money.reference?.let { "reference $it" },
             )
-            .joinToString(", ")
-    Joined(
-        listOf(
-            Part(if (reminding) "Reminder set" else "Remind me", Glyph.Bell, enabled = !reminding && !paid) { go(billReminder(bill)) },
-            Part("Send to", Glyph.Forward) {
-                model.share(words, emptyList())
-                go(Screen(Page.NewMessage))
-            },
-            Part(if (paid) "Not paid" else "Paid", if (paid) Glyph.Restore else Glyph.Check) {
-                model.change { it.copy(dismissed = if (paid) it.dismissed - bill.id else it.dismissed + bill.id) }
-                if (!paid) {
-                    // A paid bill needs no reminder. Undo brings both back.
-                    val set = (state.reminders as? Content.Ready)?.value.orEmpty().filter { it.pending && it.sourceId == bill.id }
-                    if (set.isNotEmpty()) model.changeReminders({ set.forEach { delete(it.id) } }) {}
-                    model.notices.offer("Marked as paid", "Undo") {
-                        model.change { it.copy(dismissed = it.dismissed - bill.id) }
-                        if (set.isNotEmpty()) model.changeReminders({ set.forEach { put(it) } }) {}
-                    }
+            .joinToString(" ")
+
+/** What is due and when, who else could pay it, and the bills before it. Paying itself always happens in your bank's app. */
+@Composable
+private fun BillPage(bill: Payment, state: AppState, model: ConnectModel, go: (Screen) -> Unit, from: String, chat: () -> Unit, fix: () -> Unit) {
+    val money = bill.money
+    val done = state.prefs?.dismissed.orEmpty()
+    val paid = bill.id in done
+    val colors = MaterialTheme.colorScheme
+    val before = remember(bill, state.payments, state.prefs?.money) { earlierBills(bill, state.money) }
+    FootPage(foot = { BillButtons(bill, paid, state, model, go) }) {
+        Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 14.dp)) {
+            val late = money.due != null && money.due < LocalDate.now()
+            when {
+                paid -> Faint("You marked it as paid")
+                money.due == null -> Faint("No due date in the text")
+                late -> Text("Was due " + fullDay(money.due) + ", " + daysAway(money.due), style = MaterialTheme.typography.titleSmall, color = colors.error)
+                else -> DueLine("Due " + fullDay(money.due) + ", " + daysAway(money.due), style = MaterialTheme.typography.titleSmall)
+            }
+            HugeSum(money.amount?.show() ?: "Unknown", Modifier.padding(top = 6.dp), 64)
+            money.minimumDue?.let { Faint("Or at least " + it.show()) }
+            before.firstOrNull()?.let { old ->
+                val sent = monthName(dayOf(old.message.timestamp))
+                when (val more = moreThan(bill, old)) {
+                    null -> Unit
+                    0L -> Faint("The same as $sent")
+                    else -> Faint(Amount(kotlin.math.abs(more), money.amount!!.currency).show() + (if (more > 0) " more than " else " less than ") + sent)
                 }
-            },
-        ),
-        main = -1,
-        tall = true,
-    )
-    if (paid) return
-    // The person you write with most is the likeliest to share a bill. Send only fills in a draft.
+            }
+        }
+        if (!paid) SomeoneElse(bill, state, model, go)
+        if (before.isNotEmpty()) SectionHead("Earlier")
+        before.take(3).forEach { old ->
+            val ticked = old.id in done
+            PlainRow(
+                if (ticked) Glyph.Check else Glyph.Receipt,
+                AnnotatedString(monthName(dayOf(old.message.timestamp))),
+                detail = if (ticked) "You marked it as paid" else old.money.due?.let { "Was due " + inline(it) }.orEmpty(),
+                tint = if (ticked) colors.primary else colors.onSurfaceVariant,
+                lead = 52.dp,
+                trail = { Sum(old.money.amount?.show() ?: "Unknown") },
+            ) {
+                go(Screen(Page.Transaction, old.id))
+            }
+        }
+        TextFold(bill.message.label, from, chat)
+        WordLink("Not right? Correct it", Glyph.Edit, tap = fix)
+        Footnote("Chirl never pays for you.", Modifier.padding(top = 0.dp))
+    }
+}
+
+/** The person you write with most is the likeliest to share a bill. Send only fills in a draft. */
+@Composable
+private fun SomeoneElse(bill: Payment, state: AppState, model: ConnectModel, go: (Screen) -> Unit) {
     val near =
         remember(state.conversations) {
             state.conversations
@@ -460,37 +575,95 @@ private fun BillActions(bill: Payment, state: AppState, model: ConnectModel, go:
                 ?.latest
         } ?: return
     val person = state.directory.person(near.personId) ?: return
-    SpeakCard(shape = Corners.SmallCard, padding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Face(person, 52.dp)
-            Column(Modifier.weight(1f)) {
-                Text("Someone else paying?", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Send " + person.name.substringBefore(' ') + " the bill and its due date.",
-                    Modifier.padding(top = 2.dp),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Normal, lineHeight = 21.sp),
-                )
-            }
-            SpringButton(
-                {
-                    model.suggestDraft(near.number, words)
-                    go(Screen(Page.Chat, near.number))
-                },
-                Modifier.heightIn(min = 52.dp),
-            ) {
-                Text("Send")
-            }
+    val send: @Composable (Modifier) -> Unit = { place ->
+        SpringTonalButton(
+            {
+                model.suggestDraft(near.number, bill.words())
+                go(Screen(Page.Chat, near.number))
+            },
+            place.heightIn(min = 48.dp),
+            shape = Corners.button(48.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp),
+        ) {
+            Icon(Glyph.Send, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Send", style = MaterialTheme.typography.labelLarge)
         }
     }
+    ChirlRow(
+        AnnotatedString("Someone else paying?"),
+        detail = AnnotatedString("Send " + person.name.substringBefore(' ') + " the amount and date"),
+        lead = { Face(person, 52.dp) },
+        trail = if (cramped()) null else ({ send(Modifier) }),
+    )
+    if (cramped()) send(Modifier.fillMaxWidth())
 }
+
+@Composable
+private fun BillButtons(bill: Payment, paid: Boolean, state: AppState, model: ConnectModel, go: (Screen) -> Unit) {
+    val set = (state.reminders as? Content.Ready)?.value.orEmpty().filter { it.pending && it.sourceId == bill.id }
+    if (paid) {
+        BigButton("Not paid yet", color = MaterialTheme.colorScheme.surfaceContainer, ink = MaterialTheme.colorScheme.onSurface, icon = Glyph.Restore) {
+            model.change { it.copy(dismissed = it.dismissed - bill.id) }
+        }
+        return
+    }
+    val morning = remember(bill, set.isEmpty()) { bill.money.due?.let { billMorning(it, LocalDateTime.now()) } }
+    Joined(
+        listOf(
+            Part("Mark as paid", Glyph.Check) {
+                model.change { it.copy(dismissed = it.dismissed + bill.id) }
+                // A paid bill needs no reminder. Undo brings both back.
+                if (set.isNotEmpty()) model.changeReminders({ set.forEach { delete(it.id) } }) {}
+                model.notices.offer("Marked as paid", "Undo") {
+                    model.change { it.copy(dismissed = it.dismissed - bill.id) }
+                    if (set.isNotEmpty()) model.changeReminders({ set.forEach { put(it) } }) {}
+                }
+            },
+            when {
+                set.isNotEmpty() -> Part("Reminder set", Glyph.Bell, "Reminder set. Change it") { go(Screen(Page.Reminder, null, "edit:" + set.first().id)) }
+                // Without a day ahead, you choose it.
+                morning == null -> Part("Remind me", Glyph.Bell) { go(billReminder(bill)) }
+                else -> {
+                    val day = nextDay(morning.toLocalDate())
+                    val at = day + " " + morning.format(DateTimeFormatter.ofPattern("HH:mm"))
+                    Part("Remind me " + buttonDay(morning.toLocalDate()), Glyph.Bell, "Remind me: $at") {
+                        val reminder =
+                            Reminder(
+                                // The bill names it, so two quick taps make one reminder.
+                                "bill:" + bill.id,
+                                "Pay " + bill.billName(),
+                                morning.millis(),
+                                kind = ReminderKind.Bill,
+                                sourceId = bill.id,
+                                wall = morning.toString(),
+                            )
+                        model.changeReminders({ put(reminder) }) { saved ->
+                            if (saved) model.notices.offer("Reminder set for " + nextInline(morning.toLocalDate()) + ", " + at.substringAfterLast(' '), "Undo") { model.changeReminders({ delete(reminder.id) }) {} }
+                            else model.notices.fail("Couldn’t save the reminder. Try again.")
+                        }
+                    }
+                }
+            },
+        ),
+        height = 60.dp,
+    )
+}
+
+/** Short enough for half a row: "Sunday", but "Wed" and "26 Jan". */
+private fun buttonDay(day: LocalDate, today: LocalDate = LocalDate.now()): String =
+    if (day == today) "today"
+    else if (day >= today.plusDays(7)) day.format(DateTimeFormatter.ofPattern("d MMM"))
+    else day.format(DateTimeFormatter.ofPattern("EEEE")).takeIf { it.length <= 6 } ?: day.format(DateTimeFormatter.ofPattern("EEE"))
 
 /** A bill or a payment that will come. */
 internal fun Payment.asks() = money.kind == MoneyKind.Bill || money.kind == MoneyKind.Reminder
 
-private fun kindLabel(kind: MoneyKind) =
-    when (kind) {
-        MoneyKind.Spent -> "Money spent"
-        MoneyKind.Received -> "Money received"
-        MoneyKind.Bill -> "Bill to pay"
-        MoneyKind.Reminder -> "Upcoming payment"
+/** "412 555 8890" and "5122 3344 5566". Easier to read out at a counter. */
+internal fun inGroups(number: String): String =
+    when {
+        !number.all(Char::isDigit) -> number
+        number.length == 10 -> number.take(3) + " " + number.substring(3, 6) + " " + number.drop(6)
+        number.length == 12 -> number.chunked(4).joinToString(" ")
+        else -> number
     }

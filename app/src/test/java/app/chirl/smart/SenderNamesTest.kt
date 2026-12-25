@@ -32,4 +32,18 @@ class SenderNamesTest {
         assertEquals("57575", name("57575", "Hello"))
         assertEquals("", name(""))
     }
+
+    @Test
+    fun oneSenderHasOneNameInAllItsTexts() {
+        fun text(id: Int, from: String, body: String) =
+            app.chirl.Interaction("$id", "", body, "", number = from, timestamp = 100L - id, incoming = true)
+        val texts =
+            listOf(
+                text(1, "AD-NOVABK-T", "Rs.500.00 debited from A/c XX2231 to Corner Books via UPI."),
+                text(2, "VM-NOVABK-S", "Rs.1,240.00 spent on Novabank Card XX4021 at Corner Books."),
+                text(3, "VM-CITYPW-S", "Your bill is ready."),
+            )
+        assertEquals(mapOf("NOVABK" to "Novabank", "CITYPW" to "CITYPW"), senderNames(texts))
+        assertEquals(listOf("Novabank account 2231", "Novabank card 4021"), ledger(texts, java.time.ZoneOffset.UTC).map { it.accountName() })
+    }
 }

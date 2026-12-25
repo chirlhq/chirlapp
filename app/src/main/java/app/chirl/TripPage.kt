@@ -1,35 +1,34 @@
 package app.chirl
 
-import app.chirl.look.*
 import android.content.Intent
 import android.provider.CalendarContract
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import app.chirl.art.Art
 import app.chirl.art.EmptyState
 import app.chirl.chat.copyText
+import app.chirl.look.*
 import app.chirl.reminders.Reminder
 import app.chirl.smart.Trip
 import app.chirl.smart.TripKind
 import app.chirl.sms.LineChoice
 import app.chirl.sms.smsLine
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
 
 /** Indian Railways answers a text with a PNR at this number. */
 private const val RAILWAY = "139"
-
-/** "412 555 8890". Easier to read out at a counter. */
-private fun spacedPnr(pnr: String) =
-    if (pnr.length == 10 && pnr.all(Char::isDigit)) pnr.take(3) + " " + pnr.substring(3, 6) + " " + pnr.drop(6) else pnr
 
 /** Coach "C2" and seat "41". A plain seat has no coach. */
 internal fun Trip.place(): Pair<String?, String?> =
@@ -71,127 +70,96 @@ internal fun TripScreen(pnr: String, state: AppState, model: ConnectModel, go: (
         return
     }
     val trip = journey.trip
-    fun send() {
-        model.share(trip.words(), emptyList())
-        go(Screen(Page.NewMessage))
+    PageHead("Your " + trip.kind.title.lowercase()) {
+        SpringIconButton({ shareWords(context, trip.words()) }) { Icon(Glyph.Share, "Send the trip to someone") }
     }
-    PageHead {
-        SpringIconButton({
-            launchExternal(
-                context,
-                Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, trip.words()), null),
-            )
-        }) {
-            Icon(Glyph.Share, "Share this trip")
-        }
-    }
-    PageBody {
-        Ticket(trip)
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
-            Arrangement.spacedBy(12.dp),
-            Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Faint("PNR", 13)
-                Text(spacedPnr(pnr), style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, fontFeatureSettings = "tnum"))
-            }
-            CopyDot("Copy PNR") { copyText(context, pnr) }
-        }
-        if (trip.kind == TripKind.Train && !trip.cancelled && pnr.length == 10 && pnr.all(Char::isDigit)) SeatStatus(pnr, state, model, go)
-        // Two hours is enough to reach most stations and airports.
+    PageBody(0.dp) {
+        val (coach, seat) = trip.place()
+        Ticket(
+            trip.day?.let(::fullDay) ?: "No day in the text",
+            listOfNotNull(trip.kind.title, trip.number).joinToString(" "),
+            trip.from?.takeIf { trip.to != null } ?: trip.kind.title,
+            trip.to?.takeIf { trip.from != null },
+            trip.time?.format(CLOCK),
+            listOfNotNull(
+                coach?.let { Stub("Coach", it) },
+                seat?.let { Stub("Seat", it) },
+                (if (trip.cancelled) "Cancelled" else trip.status)?.let { Stub("Status", it, trip.cancelled) },
+            ),
+        )
+        Spacer(Modifier.height(6.dp))
+        CopyRow(inGroups(pnr), "PNR, tap to copy") { copyText(context, pnr) }
         val leaves = trip.day?.let { day -> trip.time?.let { day.atTime(it) } }
-        val warn = leaves?.minusHours(2)?.takeIf { it.millis() > System.currentTimeMillis() }
-        val source = "trip:$pnr"
-        val set = (state.reminders as? Content.Ready)?.value?.any { it.pending && it.sourceId == source } == true
-        Joined(
-            buildList {
-                if (warn != null) {
-                    val at = warn.format(CLOCK)
-                    add(
-                        Part(if (set) "Reminder set" else at, Glyph.Bell, if (set) "Reminder set" else "Remind me at $at", enabled = !set) {
-                            val reminder =
-                                Reminder(
-                                    // The trip names it, so two quick taps make one reminder.
-                                    source,
-                                    "Leave for " + (trip.route() ?: ("your " + trip.kind.title.lowercase())),
-                                    warn.millis(),
-                                    sourceId = source,
-                                )
-                            model.changeReminders({ put(reminder) }) { saved ->
-                                if (saved)
-                                    model.notices.offer("Reminder set for $at", "Undo") { model.changeReminders({ delete(reminder.id) }) {} }
-                                else model.notices.fail("Couldn’t save the reminder. Try again.")
-                            }
-                        }
-                    )
-                }
-                if (trip.day != null)
-                    add(
-                        Part("Calendar", Glyph.Calendar, "Add to calendar") {
-                            // Android counts whole days in UTC, wherever the phone is.
-                            val start =
-                                leaves?.millis() ?: trip.day.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
-                            launchExternal(
-                                context,
-                                Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
-                                    .putExtra(CalendarContract.Events.TITLE, trip.route() ?: trip.kind.title)
-                                    .putExtra(CalendarContract.Events.DESCRIPTION, trip.words())
-                                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
-                                    .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, leaves == null),
-                            )
-                        }
-                    )
-                add(Part("Send to", Glyph.Forward) { send() })
-            },
-            main = -1,
-            tall = true,
-        )
-        val message = journey.message
-        Original(message.number, lastDay(dayOf(message.timestamp)), message.label) { go(Screen(Page.Chat, message.number, message.id)) }
-    }
-}
-
-@Composable
-private fun Ticket(trip: Trip) {
-    val colors = MaterialTheme.colorScheme
-    val (coach, seat) = trip.place()
-    val facts =
-        listOfNotNull(
-            trip.time?.let { "Leaves" to it.format(CLOCK) },
-            coach?.let { "Coach" to it },
-            seat?.let { "Seat" to it },
-            (if (trip.cancelled) "Cancelled" else trip.status)?.let { "Status" to it },
-        )
-    SpeakCard(
-        Modifier.padding(top = 4.dp),
-        color = if (trip.cancelled) colors.errorContainer else colors.primary,
-        ink = if (trip.cancelled) colors.onErrorContainer else colors.onPrimary,
-        shape = RoundedTicket,
-        padding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 22.dp),
-        gap = 20.dp,
-    ) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            Text(trip.day?.let(::fullDay) ?: "No day in the text", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Text(listOfNotNull(trip.kind.title, trip.number).joinToString(" "), style = MaterialTheme.typography.titleSmall)
-        }
-        Text(
-            if (trip.from != null && trip.to != null) trip.from + "\nto " + trip.to else trip.kind.title,
-            style = MaterialTheme.typography.displaySmall.copy(fontSize = 42.sp, lineHeight = 43.sp, letterSpacing = (-.03).em),
-        )
-        if (facts.isNotEmpty())
-            FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Arrangement.spacedBy(12.dp)) {
-                facts.forEach { (name, value) ->
-                    Column(Modifier.padding(end = 10.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(2.dp)) {
-                        Text(name, style = MaterialTheme.typography.bodySmall)
-                        Text(value, style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 26.sp))
-                    }
-                }
+        if (!trip.cancelled) LeaveReminder(trip, leaves, state, model)
+        if (trip.day != null && !trip.cancelled)
+            PlainRow(Glyph.Calendar, AnnotatedString("Add to calendar")) {
+                // Android counts whole days in UTC, wherever the phone is.
+                val start = leaves?.millis() ?: trip.day.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+                launchExternal(
+                    context,
+                    Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                        .putExtra(CalendarContract.Events.TITLE, trip.route() ?: trip.kind.title)
+                        .putExtra(CalendarContract.Events.DESCRIPTION, trip.words())
+                        .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+                        .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, leaves == null),
+                )
             }
+        if (trip.kind == TripKind.Train && !trip.cancelled && pnr.length == 10 && pnr.all(Char::isDigit)) SeatStatus(pnr, state, model, go)
+        val message = journey.message
+        TextFold(message.label, message.number + ", " + lastDay(dayOf(message.timestamp))) { go(Screen(Page.Chat, message.number, message.id)) }
     }
 }
 
-private val RoundedTicket = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp, bottomEnd = 34.dp, bottomStart = 8.dp)
+/** Something to copy with one tap. Its own line says that it did. */
+@Composable
+private fun CopyRow(words: String, detail: String, copy: () -> Unit) {
+    var done by remember { mutableIntStateOf(0) }
+    LaunchedEffect(done) {
+        if (done > 0) {
+            delay(2_000)
+            done = 0
+        }
+    }
+    PlainRow(
+        if (done > 0) Glyph.Check else Glyph.Copy,
+        AnnotatedString(words),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        detail = if (done > 0) "Copied" else detail,
+    ) {
+        copy()
+        done++
+    }
+}
+
+/** Two hours is enough to reach most stations and airports. A reminder with another time keeps it. */
+@Composable
+private fun LeaveReminder(trip: Trip, leaves: LocalDateTime?, state: AppState, model: ConnectModel) {
+    val source = "trip:" + trip.pnr
+    val set = (state.reminders as? Content.Ready)?.value.orEmpty().filter { it.pending && it.sourceId == source }
+    val warn = leaves?.minusHours(2)?.takeIf { it.millis() > System.currentTimeMillis() }
+    val at = set.minOfOrNull { it.dueAt } ?: warn?.millis() ?: return
+    val time = localTime(at)
+    PlainRow(
+        Glyph.Bell,
+        AnnotatedString("Reminder at $time"),
+        Modifier.toggleable(set.isNotEmpty(), role = Role.Switch) { on ->
+            if (!on) model.changeReminders({ set.forEach { delete(it.id) } }) { if (!it) model.notices.fail("Couldn’t change the reminder. Try again.") }
+            else {
+                val reminder =
+                    Reminder(
+                        // The trip names it, so two quick taps make one reminder.
+                        source,
+                        "Leave for " + (trip.route() ?: ("your " + trip.kind.title.lowercase())),
+                        at,
+                        sourceId = source,
+                    )
+                model.changeReminders({ put(reminder) }) { if (!it) model.notices.fail("Couldn’t save the reminder. Try again.") }
+            }
+        },
+        detail = if (at == leaves?.minusHours(2)?.millis()) "2 hours before it leaves" else fullDay(dayOf(at)),
+        trail = { Toggle(set.isNotEmpty()) },
+    )
+}
 
 /** Asks the railway by text, and only after a tap. Its answer is read like any other text. */
 @Composable
@@ -202,17 +170,9 @@ private fun SeatStatus(pnr: String, state: AppState, model: ConnectModel, go: (S
             !it.id.startsWith("call-") && !it.incoming && it.address == RAILWAY && it.label.contains(pnr) && System.currentTimeMillis() - it.timestamp < 15 * 60_000
         }
     var sending by remember { mutableStateOf(false) }
-    SpeakCard(shape = Corners.SmallCard, padding = PaddingValues(horizontal = 18.dp, vertical = 16.dp), gap = 12.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Is my seat confirmed?", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp))
-            Text(
-                if (asked != null) "You asked 139 at " + asked.time + ". The answer shows on the ticket when it comes."
-                else "Chirl can text 139 and read the answer. Works with no internet. Your carrier may charge.",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Normal, lineHeight = 21.sp),
-            )
-        }
-        val ask = "PNR $pnr"
-        SpringButton(
+    val ask = "PNR $pnr"
+    val button: @Composable (Modifier) -> Unit = { place ->
+        SpringTonalButton(
             {
                 when (val line = smsLine(context, state.prefs?.lines?.get(RAILWAY))) {
                     is LineChoice.Ready -> {
@@ -229,12 +189,22 @@ private fun SeatStatus(pnr: String, state: AppState, model: ConnectModel, go: (S
                     }
                 }
             },
-            Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            enabled = !sending && asked == null,
+            place.heightIn(min = 48.dp),
+            enabled = !sending,
+            shape = Corners.button(48.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp),
         ) {
-            Icon(Glyph.Message, null, Modifier.size(20.dp))
-            Spacer(Modifier.width(9.dp))
-            Text("Text 139 for the status")
+            Text("Text 139", style = MaterialTheme.typography.labelLarge)
         }
     }
+    SectionHead("Is my seat confirmed?")
+    PlainRow(
+        Glyph.Message,
+        AnnotatedString(if (asked != null) "You asked at " + asked.time else "Ask by text"),
+        detail =
+            if (asked != null) "The answer shows on the ticket when it comes"
+            else "Chirl reads you the answer. Your carrier may charge",
+        trail = if (asked != null || cramped()) null else ({ button(Modifier) }),
+    )
+    if (asked == null && cramped()) button(Modifier.fillMaxWidth())
 }

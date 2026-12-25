@@ -1,11 +1,9 @@
 package app.chirl.chat
 
-import app.chirl.look.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,15 +12,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import app.chirl.*
 import app.chirl.art.Art
 import app.chirl.art.EmptyState
+import app.chirl.look.*
+import app.chirl.smart.CodeStand
+import app.chirl.smart.codeLife
 import app.chirl.smart.codePurpose
-import app.chirl.smart.senderName
+import app.chirl.smart.stand
+import app.chirl.smart.friendlySender
 import app.chirl.sms.CODE_LIFE
 import app.chirl.sms.copyCode
 import kotlinx.coroutines.delay
@@ -64,63 +64,41 @@ private fun leftWords(left: Long): String =
 internal fun timeLeft(expiry: Long?): String? = expiry?.let { leftWords(remaining(it)) }
 
 /** "Quikpy login code", with the name as the text itself writes it. */
-private fun codeTitle(message: Interaction, name: String?): String = codeTitle(message.label, message.number, name)
-
 internal fun codeTitle(body: String, number: String, name: String?): String {
-    val sender = senderName(number)
-    val who = name ?: Regex("\\b" + Regex.escape(sender) + "\\b", RegexOption.IGNORE_CASE).find(body)?.value ?: sender
+    val who = name ?: friendlySender(number, listOf(body))
     val what = codePurpose(body)?.substringBefore(" ₹")?.lowercase()
     return listOfNotNull(who, what, "code").joinToString(" ")
 }
 
-private val WARNS = Regex("""\b(?:share|disclose|reveal)\b""", RegexOption.IGNORE_CASE)
-
-/** The code of this moment, large enough to read while typing it somewhere else. */
+/** The code of this moment, as large as the page. Messages has a thin strip for it. */
 @Composable
-internal fun LiveCode(message: Interaction, state: AppState, large: Boolean) {
+private fun LiveCode(message: Interaction, state: AppState) {
     val code = message.code ?: return
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val left = message.codeExpiry?.let { remaining(it) }
-    val copy = { copyCode(context, code.value) }
-    SpeakCard(
-        shape = if (large) Corners.Card else Corners.Ask,
-        padding = if (large) PaddingValues(20.dp) else PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 18.dp),
-        gap = if (large) 14.dp else 12.dp,
-    ) {
+    Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 6.dp), Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-            Text(codeTitle(message, state.owner(message.number)?.name), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Text(left?.let(::leftWords) ?: message.time, style = MaterialTheme.typography.titleSmall)
+            // The page is called Codes already.
+            Text(codeTitle(message.label, message.number, state.nameOf(message)).removeSuffix(" code"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(
+                if (left == null) message.time else if (left > 0) clockLeft(left) + " left" else "Expired",
+                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+            )
         }
-        val digits: @Composable (Int, Modifier) -> Unit = { size, place ->
-            Capped {
-                Text(
-                    code.spaced,
-                    // Read out one by one, as a person would say it.
-                    place.semantics { contentDescription = code.value.toList().joinToString(" ") },
-                    maxLines = 1,
-                    style = MaterialTheme.typography.displayMedium.copy(fontSize = size.sp, lineHeight = (size + 5).sp, letterSpacing = (if (large) 0f else .02f).em, fontFeatureSettings = "tnum"),
-                )
+        // Read out one by one, as a person would say it.
+        HugeSum(code.spaced, Modifier.semantics { contentDescription = code.value.toList().joinToString(" ") })
+        val whole = message.codeExpiry?.minus(message.timestamp)
+        if (left != null && whole != null && whole > 0)
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(Corners.Tile).background(colors.surfaceContainerHigh).silent()) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth((left.toFloat() / whole).coerceIn(0f, 1f)).background(colors.primary, Corners.Tile))
             }
-        }
-        if (large) {
-            digits(62, Modifier)
-            val whole = message.codeExpiry?.minus(message.timestamp)
-            if (left != null && whole != null && whole > 0)
-                Box(Modifier.fillMaxWidth().height(8.dp).clip(Corners.Tile).background(colors.background).silent()) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth((left.toFloat() / whole).coerceIn(0f, 1f)).background(colors.primary, Corners.Tile))
-                }
-            CopyButton(Modifier.fillMaxWidth(), height = 60.dp, copy = copy)
-            if (WARNS.containsMatchIn(message.label))
-                Text("The sender says: never share this code.", style = MaterialTheme.typography.bodyMedium)
-        } else if (cramped()) {
-            digits(42, Modifier)
-            CopyButton(Modifier.fillMaxWidth(), copy = copy)
-        } else
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                digits(42, Modifier.weight(1f))
-                CopyButton(Modifier.widthIn(min = 112.dp), copy = copy)
-            }
+        CopyButton(Modifier.fillMaxWidth(), "Copy code", 60.dp) { copyCode(context, message) }
+        Faint(
+            if (codePurpose(message.label) == "Delivery") "Give it only once the parcel is in your hands."
+            else "Never read a code out to someone who calls you.",
+            14,
+        )
     }
 }
 
@@ -131,81 +109,99 @@ internal fun CopyCode(message: Interaction) {
     val context = LocalContext.current
     val left = timeLeft(message.codeExpiry)
     Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        CopyButton(label = "Copy ${code.spaced}", height = 48.dp) { copyCode(context, code.value) }
+        CopyButton(label = "Copy ${code.spaced}", height = 48.dp) { copyCode(context, message) }
         left?.let { When(it) }
     }
 }
 
 @Composable
 internal fun ColumnScope.CodesList(state: AppState, go: (Screen) -> Unit, trash: (List<Interaction>, () -> Unit) -> Unit) {
+    PageHead { SpringIconButton({ go(Screen(Page.Rules)) }) { Icon(Glyph.Sliders, "Rules for codes") } }
     // Found with the rest of the history, off the main thread.
     val all = state.codes
-    val now = System.currentTimeMillis()
-    val live = remember(all) { liveCode(all, now) }
-    val earlier = remember(all) { all.filter { it.id != live?.id } }
+    // A code that ends while the page is open moves down by itself.
+    val now by produceState(System.currentTimeMillis(), all) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(5_000)
+        }
+    }
+    val live = liveCode(all, now)
+    val (over, open) =
+        remember(all, live?.id, state.copied, now) {
+            all.filter { it.id != live?.id }
+                .map { it to codeLife(it.label, it.timestamp, it.codeExpiry).stand(state.copied[it.starKey], now) }
+                .partition { (_, stand) -> stand != CodeStand.Open && stand != CodeStand.Copied }
+        }
     // A code from someone you know may be part of a conversation.
-    val old = earlier.filter { it.timestamp < now - CODE_LIFE && it.personId.isEmpty() && state.prefs?.starred(it) != true }
+    val old = over.map { it.first }.filter { it.timestamp < now - CODE_LIFE && it.personId.isEmpty() && state.prefs?.starred(it) != true }
     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp)) {
         if (state.messages == Content.Loading) item { Loading() }
         else if (all.isEmpty()) item { EmptyState(Art.Wheels, "No codes", "Login and payment codes from your texts wait here, ready to copy.") }
-        live?.let { item(key = "live") { LiveCode(it, state, large = true) } }
-        if (earlier.isNotEmpty()) {
-            item(key = "earlier") {
-                app.chirl.look.SectionHead("Earlier", action = if (old.isEmpty()) null else "Delete old codes") { trash(old) {} }
-            }
-            itemsIndexed(earlier, key = { _, it -> it.id }) { i, code -> Box { CodeRow(code, state, go) } }
+        live?.let { item(key = "live") { LiveCode(it, state) } }
+        fun rows(list: List<Pair<Interaction, CodeStand>>) = items(list, key = { it.first.id }) { (code, stand) -> CodeRow(code, stand, state, go) }
+        if (open.isNotEmpty()) {
+            item(key = "open") { SectionHead("Still useful") }
+            rows(open)
+        }
+        if (over.isNotEmpty()) {
+            item(key = "over") { SectionHead("Used or ended", action = if (old.isEmpty()) null else "Delete old codes") { trash(old) {} } }
+            rows(over)
         }
         item(key = "foot") {
             Footnote(
                 when (val days = state.prefs?.codesFor ?: 1) {
                     0 -> "Codes stay until you delete them."
-                    1 -> "New codes move to Trash after 24 hours. Codes from your contacts stay."
-                    else -> "New codes move to Trash after $days days. Codes from your contacts stay."
-                } + " The lock screen never shows a code."
+                    1 -> "New codes move to Trash after a day, but codes from your contacts stay."
+                    else -> "New codes move to Trash after $days days, but codes from your contacts stay."
+                } + " The lock screen never shows one."
             )
         }
     }
 }
 
+/** What is known about a code, and no more than that. */
+internal fun standWords(stand: CodeStand, sent: Long, copied: Long?, until: Long): String =
+    when (stand) {
+        CodeStand.Open -> whenLabel(sent).removePrefix("at ")
+        CodeStand.Copied -> "copied " + whenLabel(copied ?: sent)
+        CodeStand.Used -> "used " + whenLabel(copied ?: sent)
+        CodeStand.Ended -> "ended " + whenLabel(until)
+        // Its text never said how long it lasts, so only its age is certain.
+        CodeStand.Old -> "sent " + whenLabel(sent)
+    }
+
 /** A code from before. One that no longer works is struck out, and its words say so too. */
 @Composable
-private fun CodeRow(message: Interaction, state: AppState, go: (Screen) -> Unit) {
+private fun CodeRow(message: Interaction, stand: CodeStand, state: AppState, go: (Screen) -> Unit) {
     val code = message.code ?: return
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val purpose = codePurpose(message.label)
-    // A delivery code is for the door, so it lasts until the parcel comes.
-    val until = message.codeExpiry ?: (message.timestamp + if (purpose == "Delivery") CODE_LIFE else 3_600_000L)
-    val over = until <= System.currentTimeMillis()
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(Corners.Row)
-            .clickable(onClickLabel = "Open message") { go(Screen(Page.Chat, message.number, message.id)) }
-            .padding(horizontal = 4.dp, vertical = 10.dp),
-        Arrangement.spacedBy(12.dp),
-        Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Faint(state.owner(message.number)?.name ?: message.number, 14)
-            Text(
-                code.spaced,
-                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 27.sp, lineHeight = 34.sp, letterSpacing = .02.em, fontFeatureSettings = "tnum"),
-                color = if (over) colors.onSurfaceVariant else colors.onSurface,
-                textDecoration = if (over) Struck else null,
-            )
-            Text(
-                listOfNotNull(
-                        purpose?.let { if (it.startsWith("Payment ₹")) it.removePrefix("Payment ") + " payment" else it } ?: "Code",
-                        dayWords(dayOf(message.timestamp)).let { if (it == "today") message.time else it + " " + message.time },
-                        if (over) "no longer works" else null,
-                    )
-                    .joinToString(", "),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
+    val open = stand == CodeStand.Open || stand == CodeStand.Copied
+    val purpose =
+        codePurpose(message.label)?.let {
+            when {
+                it.startsWith("Payment ₹") -> it.removePrefix("Payment ") + " payment"
+                it == "Delivery" -> if ("driver" in message.label.lowercase()) "for the driver" else "for the delivery"
+                else -> it.lowercase()
+            }
         }
-        if (!over) CopyDot("Copy " + code.value) { copyCode(context, code.value) }
+    val digits =
+        MaterialTheme.typography.titleLarge
+            .copy(fontFeatureSettings = "tnum", textDecoration = if (open) null else Struck, color = if (open) colors.onSurface else colors.onSurfaceVariant)
+            .toSpanStyle()
+    PlainRow(
+        if (stand == CodeStand.Used) Glyph.Check else Glyph.Key,
+        AnnotatedString(code.spaced, digits),
+        detail =
+            listOfNotNull(
+                    state.nameOf(message),
+                    purpose,
+                    standWords(stand, message.timestamp, state.copied[message.starKey], codeLife(message.label, message.timestamp, message.codeExpiry).until),
+                )
+                .joinToString(", "),
+        trail = if (open) ({ CopyDot("Copy " + code.value) { copyCode(context, message) } }) else null,
+    ) {
+        go(Screen(Page.Chat, message.number, message.id))
     }
 }

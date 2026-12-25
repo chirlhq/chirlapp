@@ -287,22 +287,6 @@ internal fun StateHead(title: String, detail: String, pose: Pose = Pose.Idle) {
     }
 }
 
-/** The text that something was read from, as it came. */
-@Composable
-internal fun Original(sender: String, day: String, body: String, open: (() -> Unit)? = null) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        Modifier.fillMaxWidth().then(if (open != null) Modifier.clickable(onClickLabel = "Open conversation", onClick = open) else Modifier),
-        shape = Corners.Theirs,
-        color = colors.surfaceContainerLow,
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), Arrangement.spacedBy(6.dp)) {
-            Text("$sender, $day", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-            Text(body, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp))
-        }
-    }
-}
-
 /** One choice out of a few. The chosen one fills. */
 @Composable
 internal fun <T> Segments(

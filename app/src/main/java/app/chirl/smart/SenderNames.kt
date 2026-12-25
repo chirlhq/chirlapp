@@ -1,5 +1,7 @@
 package app.chirl.smart
 
+import app.chirl.Interaction
+
 private val NAME = Regex("""\p{Lu}[\p{L}&]*""")
 private const val VOWELS = "aeiouy"
 
@@ -49,3 +51,13 @@ fun friendlySender(number: String, texts: List<String>): String {
     return texts.firstNotNullOfOrNull { nameIn(it, id) }
         ?: if (sayable(id)) id.replaceFirstChar(Char::uppercase) else sender
 }
+
+/** Newer texts of one sender that are searched for its name. More would only cost time. */
+private const val ENOUGH = 20
+
+/** One name for each sender ID, whichever of its texts writes it. So a bank has the same name everywhere. */
+fun senderNames(texts: List<Interaction>): Map<String, String> =
+    texts
+        .filter { it.incoming && fromService(it) }
+        .groupBy { senderName(it.number) }
+        .mapValues { (_, own) -> friendlySender(own.first().number, own.take(ENOUGH).map { it.label }) }

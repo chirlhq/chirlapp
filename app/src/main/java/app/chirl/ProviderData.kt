@@ -1,5 +1,6 @@
 package app.chirl
 
+import app.chirl.chat.owner
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -210,7 +211,8 @@ fun AppState.withActivity(): AppState {
     // Each list is already newest first. Photo messages are sorted in when they are read.
     val texts = (messages as? Content.Ready)?.value.orEmpty()
     val conversations = app.chirl.sms.conversations(texts)
-    val payments = app.chirl.smart.ledger(texts, zone)
+    val names = app.chirl.smart.senderNames(texts)
+    val payments = app.chirl.smart.ledger(texts, zone, names)
     val now = System.currentTimeMillis()
     return copy(
         events = events,
@@ -229,8 +231,15 @@ fun AppState.withActivity(): AppState {
         offers = app.chirl.smart.offers(texts, now, zone),
         dues = app.chirl.smart.cardDues(payments, Instant.ofEpochMilli(now).atZone(zone).toLocalDate()),
         codes = texts.filter { it.code != null },
+        names = names,
     )
 }
+
+/** The saved name, or what the sender calls itself. */
+internal fun AppState.nameOf(message: Interaction): String =
+    owner(message.number)?.name
+        ?: names[app.chirl.smart.senderName(message.number)]
+        ?: app.chirl.smart.friendlySender(message.number, listOf(message.label))
 
 /** Joins two lists that are each newest first, without sorting them again. */
 internal fun newestFirst(a: List<Interaction>, b: List<Interaction>): List<Interaction> {
@@ -256,6 +265,7 @@ fun AppState.withLists(from: AppState) =
         offers = from.offers,
         dues = from.dues,
         codes = from.codes,
+        names = from.names,
     )
 
 fun Person.preferred(prefs: Preferences?) =

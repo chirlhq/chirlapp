@@ -10,12 +10,10 @@ import android.content.Intent
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
 import app.chirl.smart.Channel
-import app.chirl.smart.Code
-import app.chirl.smart.Payment
-import app.chirl.smart.codePurpose
 import app.chirl.smart.ended
 import app.chirl.smart.findLinks
 import app.chirl.smart.friendlySender
+import app.chirl.smart.handover
 import app.chirl.smart.show
 import app.chirl.smart.spending
 import app.chirl.sms.Conversation
@@ -67,13 +65,13 @@ internal fun LiveStrip(state: AppState) {
     if (left <= 0) return
     Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) {
         CodeStrip(
-            codeTitle(message.label, message.number, state.owner(message.number)?.name),
+            codeTitle(message.label, message.number, state.nameOf(message)),
             code.spaced,
             code.value.toList().joinToString(" "),
             // A text that says no time gets no clock.
             if (message.codeExpiry == null) message.time else clockLeft(left),
         ) {
-            copyCode(context, code.value)
+            copyCode(context, message)
         }
     }
 }
@@ -98,7 +96,7 @@ internal fun MoneyTop(state: AppState, go: (Screen) -> Unit) {
                 val late = day < today
                 DueItem(
                     if (bill.money.channel == Channel.Card) Glyph.Card else Glyph.Receipt,
-                    bill.friendlyName(state),
+                    bill.owed(),
                     listOfNotNull(
                             if (late) "Was due " + inline(day) else nextDay(day, today),
                             bill.money.minimumDue?.let { "at least " + it.show() },
@@ -114,8 +112,8 @@ internal fun MoneyTop(state: AppState, go: (Screen) -> Unit) {
             Spacer(Modifier.height(4.dp))
             RowActions(
                 listOf(
-                    Part("Open the bill", Glyph.Receipt, "Open the bill from " + last.friendlyName(state)) { go(Screen(Page.Transaction, last.id)) },
-                    Part("Remind me", Glyph.Bell, "Remind me about " + last.friendlyName(state)) { go(billReminder(last)) },
+                    Part("Open the bill", Glyph.Receipt, "Open the bill from " + last.owed()) { go(Screen(Page.Transaction, last.id)) },
+                    Part("Remind me", Glyph.Bell, "Remind me about " + last.owed()) { go(billReminder(last)) },
                 )
             )
             Spacer(Modifier.height(12.dp))
@@ -123,13 +121,6 @@ internal fun MoneyTop(state: AppState, go: (Screen) -> Unit) {
         if (spent.total.minor > 0) BigSum("Spent in " + today.format(DateTimeFormatter.ofPattern("LLLL")), spent.total.show()) { go(Screen(Page.Finance)) }
         else MenuRow(Glyph.Wallet, "Bills and spending", "What your bank texts say", quiet = true) { go(Screen(Page.Finance)) }
     }
-}
-
-/** "Novabank card 4021": the name the bank uses, with the card when there is one. */
-private fun Payment.friendlyName(state: AppState): String {
-    val name = state.owner(message.number)?.name ?: friendlySender(message.number, listOf(message.label))
-    val card = billName()
-    return if (card.startsWith("Card ending ")) card.replace("Card ending", "$name card") else card.replace(sender, name)
 }
 
 /** What comes to the door today, then what is ahead, then the texts. */
@@ -144,7 +135,7 @@ internal fun UpdatesTop(state: AppState, go: (Screen) -> Unit) {
             val first = parcels.first()
             SectionHead(first.delivery.stage.title)
             parcels.forEach { parcel ->
-                val code = if (parcel === first) driverCode(parcel, state.codes) else null
+                val code = if (parcel === first) parcel.handover(state.codes) else null
                 ParcelRow(parcel, code?.value, first.delivery.stage == parcel.delivery.stage, go)
                 if (parcel === first && parcel.delivery.stage != Stage.Missed) {
                     val done = parcel.delivery.stage.step
@@ -186,13 +177,6 @@ private val Stage.step
             Stage.OutForDelivery, Stage.Missed -> 3
             Stage.Delivered -> 4
         }
-
-/** The code the driver asks for. It comes in a text of its own, on the same day and from the same shop. */
-private fun driverCode(parcel: Parcel, codes: List<Interaction>): Code? =
-    codes.firstOrNull {
-        it.address == parcel.message.address && codePurpose(it.label) == "Delivery" &&
-            kotlin.math.abs(it.timestamp - parcel.message.timestamp) < 24 * 3_600_000L
-    }?.code
 
 /** A journey that was called off. It shows until its day passes. */
 @Composable

@@ -134,17 +134,6 @@ class LedgerTest {
     }
 
     @Test
-    fun aSenderIsNamedOnlyAsItsTextNamesIt() {
-        assertEquals("Novabank", writtenName("NOVABK", "Rs.1,240.00 spent on Novabank Card XX4021"))
-        assertEquals("HDFC Bank", writtenName("HDFCBK", "Paid from HDFC Bank a/c 42"))
-        assertEquals("Quikpy", writtenName("QUIKPY", "482913 is your Quikpy login OTP"))
-        assertEquals("CITYPW", writtenName("CITYPW", "Your bill of Rs.2,180.00 is due. Ignore if paid."))
-        assertEquals("CITYPW", writtenName("CITYPW", "Citizens of Pune, wake up"))
-        assertEquals("59059", writtenName("59059", "Hello from Us"))
-        assertEquals("HDFCBK", writtenName("HDFCBK", ""))
-    }
-
-    @Test
     fun understandsPlainPhrases() {
         val april = Person("a", "April Shah", "+15550100")
         val texts =

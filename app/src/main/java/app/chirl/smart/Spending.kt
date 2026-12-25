@@ -38,7 +38,7 @@ private fun accountKind(list: List<Payment>) = if (list.any { it.money.channel =
 
 /** "Novabank card 4021". Null when the text names no account. */
 fun Payment.accountName(): String? =
-    money.account?.let { writtenName(sender, message.label) + " " + accountKind(listOf(this)) + " " + it.takeLast(4) }
+    money.account?.let { name + " " + accountKind(listOf(this)) + " " + it.takeLast(4) }
 
 /** One account or card as the bank's texts name it. */
 data class Account(val name: String, val payments: List<Payment>)
@@ -49,9 +49,7 @@ fun accounts(payments: List<Payment>): List<Account> =
         .filter { it.money.account != null && (it.money.kind == MoneyKind.Spent || it.money.kind == MoneyKind.Received) }
         .groupBy { it.sender to it.money.account!!.takeLast(4) }
         .map { (key, list) ->
-            val (bank, digits) = key
-            val name = list.firstNotNullOfOrNull { p -> writtenName(bank, p.message.label).takeIf { it != bank } } ?: bank
-            Account("$name ${accountKind(list)} $digits", list.sortedByDescending { it.message.timestamp })
+            Account("${list.first().name} ${accountKind(list)} ${key.second}", list.sortedByDescending { it.message.timestamp })
         }
         .sortedByDescending { it.payments.first().message.timestamp }
 

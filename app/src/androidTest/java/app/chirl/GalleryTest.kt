@@ -428,6 +428,93 @@ class GalleryTest {
         runBlocking { listOf("c1", "c2").forEach { notes.delete(it) } }
     }
 
+    /** Money, trips and codes as on their boards. Run with CLASS=app.chirl.GalleryTest#money. */
+    @Test
+    fun money() {
+        tools.uiAutomation.adoptShellPermissionIdentity()
+        val only = asked.getString("only")?.split(',')?.toSet()
+        val look = asked.getString("look").orEmpty()
+        val prefs = Preferences(onboarded = true, movedIn = true, theme = if ("dark" in look || "black" in look) "Dark" else "Light", black = "black" in look)
+        val at = Sample::at
+        fun ago(minutes: Int) = System.currentTimeMillis() - minutes * 60_000L
+        val base = runBlocking { Sample.state(prefs) }
+        fun AppState.with(texts: List<Interaction>) =
+            copy(messages = bindPeople(texts.sortedByDescending { it.timestamp }.content(), Sample.people)).withActivity()
+        val old = (base.messages as Content.Ready).value.filterNot { it.number.startsWith("JM-RAILTK") }
+        val journey = Sample.text("JM-RAILTK-S", "PNR 4125558890, Train 01234, ${Sample.date(2, "dd-MMM-yyyy")}, PUNE-MUMBAI, Dep 07:15, C2 41. Status: booked.", at(-22, 9, 20))
+        val power = Sample.text("VM-CITYPW-S", "City Power: your bill of Rs.2,310.00 is due on ${Sample.date(-58, "dd-MM-yyyy")}. Ignore if paid.", at(-65, 9, 20))
+        val more =
+            listOf(
+                Sample.text("AD-NOVABK-T", "Rs.980.00 spent on Novabank Card XX4021 at Green Leaf Grocers. Ref 4125580001.", at(-8, 12, 0)),
+                Sample.text("AD-NOVABK-T", "Rs.1,115.00 spent on Novabank Card XX4021 at Green Leaf Grocers. Ref 4125580002.", at(-16, 12, 0)),
+                Sample.text("AD-NOVABK-T", "Rs.4,200.00 spent on Novabank Card XX4021 at Hill Road Clinic. Ref 4125580003.", at(-22, 12, 0)),
+                Sample.text("AD-NOVABK-T", "Rs.9,640.00 debited from A/c XX2231 to Lake View Rent via UPI. Ref 512233440002.", at(-40, 10, 0)),
+                Sample.text("AX-CITYPW-T", "905118 is your City Power login OTP. Valid for 10 minutes.", at(-1, 18, 0)),
+                power,
+                journey,
+            )
+        val full = base.with(old + more)
+        val spent = full.payments.first { it.money.party == "Green Leaf Grocers" }
+        val came = full.payments.first { it.money.kind == app.chirl.smart.MoneyKind.Received }
+        val city = full.payments.first { it.money.due != null && it.message.number.startsWith("VM") }
+        val card = full.payments.first { it.money.due != null && it.money.channel == app.chirl.smart.Channel.Card }
+        val bank = full.codes.first { it.number.startsWith("AD-NOVABK") }
+        val used = full.copy(copied = mapOf(app.chirl.chat.starKey(bank.address, bank.timestamp) to bank.timestamp + 60_000))
+        val far = Sample.text("AX-SKYLNE-S", "Flight SK 417 cancelled. PNR X7YZ9Q, Thiruvananthapuram to Visakhapatnam, ${Sample.date(3, "dd MMM")}, 21:40, seat 14C.", ago(90))
+        val flight = base.with(old + far)
+        val late = Sample.text("VM-CITYPW-S", "Your bill of Rs.2,05,430.50 is due on ${Sample.date(-3, "dd-MM-yyyy")}. Ignore if paid.", at(-9, 9, 0))
+        val paid = full.copy(prefs = full.prefs!!.copy(dismissed = setOf(city.id) + full.payments.filter { it.message.number == city.message.number }.map { it.id }))
+        val bare = base.with(old.filter { it.personId.isNotEmpty() })
+        lateinit var model: ConnectModel
+        ui.runOnUiThread { model = ConnectModel(tools.targetContext.applicationContext as android.app.Application, SavedStateHandle()) }
+        Thread.sleep(1200)
+        put(model, full)
+        ui.runOnUiThread { ui.activity.enableEdgeToEdge() }
+        ui.setContent { ConnectApp(model) }
+        class Board(val name: String, val screen: Screen, val state: AppState = full, val tap: String? = null)
+        fun bill(id: String) = Screen(Page.Transaction, id)
+        val boards =
+            listOf(
+                Board("MoneyMonth", Screen(Page.Finance)),
+                Board("MoneyMonthPick", Screen(Page.Finance), full, "Pick a month"),
+                Board("MoneyDue", Screen(Page.Finance), full, "₹8,490 due"),
+                Board("MoneyAccounts", Screen(Page.Accounts)),
+                Board("MoneyBill", bill(city.id)),
+                Board("MoneyBillCard", bill(card.id)),
+                Board("MoneyBillLate", bill(late.id), base.with(old + late)),
+                Board("MoneyBillPaid", bill(city.id), paid),
+                Board("MoneyPayment", bill(spent.id)),
+                Board("MoneyCame", bill(came.id)),
+                Board("MoneyFix", bill(spent.id), full, "Not right? Correct it"),
+                Board("MoneyNone", bill(spent.id), full.copy(prefs = full.prefs.copy(money = mapOf(spent.id to "None")))),
+                Board("MoneyEmpty", Screen(Page.Finance), bare),
+                Board("PlansAhead", Screen(Page.Upcoming)),
+                Board("PlansEmpty", Screen(Page.Upcoming), bare.copy(reminders = Content.Empty)),
+                Board("PlansTrip", Screen(Page.Trip, "4125558890")),
+                Board("PlansTripText", Screen(Page.Trip, "4125558890"), full, "Show the original text"),
+                Board("PlansTripFar", Screen(Page.Trip, "X7YZ9Q"), flight),
+                Board("PlansCodes", Screen(Page.Codes), used),
+                Board("PlansCodesEmpty", Screen(Page.Codes), bare),
+            )
+        for (board in boards) {
+            if (only != null && board.name !in only) continue
+            put(model, board.state)
+            ui.runOnUiThread { model.places.open(board.screen) }
+            Thread.sleep(400)
+            ui.waitForIdle()
+            board.tap?.let { label ->
+                val found = (hasContentDescription(label, substring = true) or hasText(label)) and hasClickAction()
+                runCatching { ui.onAllNodes(found)[0].performScrollTo() }
+                ui.onAllNodes(found)[0].performClick()
+                Thread.sleep(600)
+            }
+            save(board.name + look)
+            if (board.tap != null && !board.tap.startsWith("Show")) tools.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            ui.runOnUiThread { model.places.open(Screen(Page.Activity)) }
+            Thread.sleep(400)
+        }
+    }
+
     /** Reminders and notes as on their boards. Run with CLASS=app.chirl.GalleryTest#plans. */
     @Test
     fun plans() {

@@ -2,21 +2,13 @@ package app.chirl
 
 import app.chirl.look.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import app.chirl.art.Art
-import app.chirl.art.EmptyState
 import app.chirl.reminders.editReminder
 import app.chirl.reminders.pendingReminders
 import app.chirl.smart.Stage
+import app.chirl.smart.handover
 import app.chirl.smart.show
 import java.time.LocalDate
 import java.time.LocalTime
@@ -34,6 +26,8 @@ internal data class Coming(
     val target: Screen,
     /** The person asked for this one, so it has the reminder colour. */
     val asked: Boolean = false,
+    /** What to tell the driver. Only the page shows it, never the first screen. */
+    val code: String? = null,
 )
 
 private fun Coming.clock() = time?.format(DateTimeFormatter.ofPattern("HH:mm"))
@@ -44,13 +38,13 @@ internal fun Coming.line(): String =
 
 /** The same without the day, for a list that has the day beside it. */
 internal fun Coming.inDay(): String =
-    listOfNotNull(clock(), detail.ifEmpty { null }).joinToString(", ").replaceFirstChar(Char::uppercase)
+    listOfNotNull(clock(), detail.ifEmpty { null }, code?.let { "code $it" }).joinToString(", ").replaceFirstChar(Char::uppercase)
 
 /** What the texts and your own reminders say is ahead, soonest first. */
 @Composable
 internal fun comingUp(state: AppState): List<Coming> {
     val context = LocalContext.current
-    return remember(state.journeys, state.parcels, state.payments, state.reminders, state.prefs) {
+    return remember(state.journeys, state.parcels, state.codes, state.payments, state.reminders, state.prefs) {
         val today = LocalDate.now()
         buildList {
             state.journeys.filter { !it.trip.cancelled }.forEach { journey ->
@@ -80,9 +74,10 @@ internal fun comingUp(state: AppState): List<Coming> {
                         day,
                         null,
                         Glyph.Box,
-                        (d.item ?: "Parcel").replaceFirstChar(Char::uppercase),
-                        "arriving, " + parcel.message.number,
+                        (d.item ?: "Parcel").replaceFirstChar(Char::uppercase) + " arrives",
+                        "from " + state.nameOf(parcel.message),
                         Screen(Page.Chat, parcel.message.number),
+                        code = parcel.handover(state.codes)?.spaced,
                     )
                 )
             }
@@ -93,8 +88,8 @@ internal fun comingUp(state: AppState): List<Coming> {
                         bill.money.due!!,
                         null,
                         if (bill.money.channel == app.chirl.smart.Channel.Card) Glyph.Card else Glyph.Receipt,
-                        bill.title(),
-                        listOfNotNull("bill due", bill.money.minimumDue?.let { "minimum " + it.show() }).joinToString(", "),
+                        bill.owed(),
+                        listOfNotNull((bill.money.amount?.show() ?: "amount unknown") + " due", bill.money.minimumDue?.let { "or at least " + it.show() }).joinToString(", "),
                         Screen(Page.Transaction, bill.id),
                     )
                 )
@@ -126,43 +121,6 @@ internal fun ComingPanel(coming: List<Coming>, go: (Screen) -> Unit) {
         SectionHead("Coming up", action = "See all") { go(Screen(Page.Upcoming)) }
         val next = coming.first()
         Column { MenuRow(next.icon, next.title, next.line(), warm = next.asked) { go(next.target) } }
-    }
-}
-
-/** Everything ahead, day by day, with the date standing beside its rows. */
-@Composable
-internal fun UpcomingScreen(state: AppState, go: (Screen) -> Unit) {
-    val coming = comingUp(state)
-    val days = remember(coming) { coming.groupBy { it.day }.toList() }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 32.dp)) {
-        if (days.isEmpty() && (state.messages == Content.Loading || state.reminders == Content.Loading)) item { Loading() }
-        else if (days.isEmpty())
-            item {
-                EmptyState(
-                    Art.Bell,
-                    "Nothing coming up",
-                    "Trips, parcels and bills from your texts appear here, with your reminders.",
-                )
-            }
-        else
-            item {
-                Text(
-                    "Found in your texts and reminders. Chirl reminds you without being asked.",
-                    Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        days.forEach { (day, list) ->
-            item(key = day.toString()) {
-                Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.padding(top = 10.dp).semantics { heading() }) { DayMark(day) }
-                    Column(Modifier.weight(1f)) {
-                        list.forEach { MenuRow(it.icon, it.title, it.inDay(), warm = it.asked, trail = {}) { go(it.target) } }
-                    }
-                }
-            }
-        }
     }
 }
 

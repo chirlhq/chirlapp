@@ -6,7 +6,12 @@ import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 
 /** A payment or bill that a text describes. Nothing here is more certain than its [message]. */
-data class Payment(val message: Interaction, val money: MoneyText) {
+data class Payment(
+    val message: Interaction,
+    val money: MoneyText,
+    /** What the bank or shop calls itself. */
+    val name: String = friendlySender(message.number, listOf(message.label)),
+) {
     val id
         get() = message.id
 
@@ -40,7 +45,7 @@ private fun read(event: Interaction, zone: ZoneId): MoneyText? {
 }
 
 /** [messages] newest first. A second text about the same payment is left out. */
-fun ledger(messages: List<Interaction>, zone: ZoneId): List<Payment> {
+fun ledger(messages: List<Interaction>, zone: ZoneId, names: Map<String, String> = senderNames(messages)): List<Payment> {
     val references = HashSet<String>()
     val notices = HashSet<List<Any?>>()
     val kept = ArrayList<Payment>()
@@ -62,38 +67,10 @@ fun ledger(messages: List<Interaction>, zone: ZoneId): List<Payment> {
             if (again) continue
         }
         reference?.let(references::add)
-        kept += Payment(event, money)
+        kept += Payment(event, money, names[senderName(event.number)] ?: event.number)
     }
     return kept
 }
-
-/**
- * The name a bank or shop writes for itself in [text]: "Novabank" for NOVABK, "HDFC Bank" for
- * HDFCBK. The sender's letters must all be in it, in order. Without such words the ID stays.
- */
-fun writtenName(sender: String, text: String): String {
-    val id = sender.filter(Char::isLetter).uppercase()
-    if (id.length < 4) return sender
-    fun fits(words: String): Boolean {
-        val name = words.filter(Char::isLetter).uppercase()
-        if (!name.startsWith(id.take(3)) || name.length > id.length * 2) return false
-        var at = 0
-        for (letter in name) if (at < id.length && letter == id[at]) at++
-        return at == id.length
-    }
-    val words = NAME.findAll(text).toList()
-    for (many in 1..3)
-        for (from in 0..words.size - many) {
-            val last = words[from + many - 1]
-            val name = text.substring(words[from].range.first, last.range.last + 1)
-            if (words.subList(from, from + many).all { it.value[0].isUpperCase() } && '\n' !in name && NAME_GAP.matches(name) && fits(name)) return name
-        }
-    return sender
-}
-
-private val NAME = Regex("""\p{L}[\p{L}&'’]*""")
-/** Words of one name have nothing but a space between them. */
-private val NAME_GAP = Regex("""[\p{L}&'’]+(?: [\p{L}&'’]+)*""")
 
 /**
  * What is still to pay, the soonest first: what the texts say, without what the person marked as

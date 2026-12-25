@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -32,7 +33,7 @@ import kotlinx.coroutines.delay
 
 /** Something is due: a yellow dot and strong words. The words say it too, not only the colour. */
 @Composable
-internal fun DueLine(words: String, modifier: Modifier = Modifier) {
+internal fun DueLine(words: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyMedium) {
     val colors = MaterialTheme.colorScheme
     Row(modifier, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
         Box(
@@ -40,7 +41,7 @@ internal fun DueLine(words: String, modifier: Modifier = Modifier) {
                 .background(colors.tertiaryContainer, Pebble)
                 .border(1.dp, colors.onTertiaryContainer, Pebble)
         )
-        Text(words, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+        Text(words, fontWeight = FontWeight.SemiBold, style = style, color = colors.onSurface)
     }
 }
 
