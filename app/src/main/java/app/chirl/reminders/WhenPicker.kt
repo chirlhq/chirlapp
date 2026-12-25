@@ -151,6 +151,11 @@ internal fun WhenSheet(start: LocalDateTime, close: () -> Unit, set: (LocalDateT
     var dialog by rememberSaveable { mutableStateOf("") }
     val today = LocalDate.now()
     val day = chosen.time.toLocalDate()
+    /** Keeps the time, unless it has gone by today. Then the next quarter of an hour takes its place. */
+    fun moveTo(date: LocalDate) {
+        val now = LocalDateTime.now()
+        chosen.choose(date.atTime(chosen.time.toLocalTime()).takeIf { it > now } ?: now.quarter(later = true))
+    }
     if (dialog == "Date") {
         val picker =
             rememberDatePickerState(
@@ -167,8 +172,7 @@ internal fun WhenSheet(start: LocalDateTime, close: () -> Unit, set: (LocalDateT
             confirmButton = {
                 TextButton({
                     picker.selectedDateMillis?.let {
-                        val date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
-                        chosen.choose(date.atTime(chosen.time.toLocalTime()))
+                        moveTo(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate())
                     }
                     dialog = ""
                 }) {
@@ -211,7 +215,7 @@ internal fun WhenSheet(start: LocalDateTime, close: () -> Unit, set: (LocalDateT
                         date == day,
                         Modifier.weight(1f),
                     ) {
-                        chosen.choose(date.atTime(chosen.time.toLocalTime()))
+                        moveTo(date)
                     }
                 }
                 // A day further away takes the place of the calendar, and still opens it.
