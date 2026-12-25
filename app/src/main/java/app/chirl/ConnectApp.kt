@@ -665,7 +665,6 @@ private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit, head: 
             )
             head?.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        head?.end?.invoke()
         // Contacts has its own search field under the title.
         if (page in tabs && page != Page.Contacts)
             SpringIconButton({ go(Screen(Page.Search)) }) { Icon(Glyph.Search, "Search") }

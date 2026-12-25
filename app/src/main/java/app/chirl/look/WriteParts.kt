@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -125,24 +126,34 @@ internal fun WordsRow(words: String, detail: String, lead: @Composable () -> Uni
     }
 }
 
-/** A small grey button, for an offer that can be left alone. */
+/** A small grey button, for something that can be left alone. [ink] is red for what deletes. */
 @Composable
-internal fun QuietButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, says: String? = null, tap: () -> Unit) {
+internal fun QuietButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    says: String? = null,
+    enabled: Boolean = true,
+    ink: Color = MaterialTheme.colorScheme.onSurface,
+    tap: () -> Unit,
+) {
     val touches = remember { MutableInteractionSource() }
     Surface(
         tap,
         modifier.squish(touches, .95f).semantics { says?.let { contentDescription = it } },
-        shape = Corners.button(48.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        enabled,
+        Corners.button(48.dp),
+        MaterialTheme.colorScheme.surfaceContainer,
+        ink.copy(alpha = if (enabled) 1f else .45f),
         interactionSource = touches,
     ) {
         Row(
             Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 6.dp),
-            Arrangement.spacedBy(8.dp),
+            Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             Alignment.CenterVertically,
         ) {
             icon?.let { Icon(it, null, Modifier.size(20.dp)) }
-            Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp))
+            Text(label, style = MaterialTheme.typography.labelLarge)
         }
     }
 }

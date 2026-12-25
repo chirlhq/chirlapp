@@ -62,23 +62,6 @@ internal fun ChipBar(modifier: Modifier = Modifier, gap: Dp = 4.dp, chosen: Int 
     }
 }
 
-/** A grey button with a word, as large as the round buttons beside it. */
-@Composable
-internal fun QuietButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, says: String = label, ink: Color = MaterialTheme.colorScheme.onSurface, tap: () -> Unit) {
-    Surface(
-        tap,
-        modifier.semantics { contentDescription = says },
-        enabled,
-        Corners.button(48.dp),
-        MaterialTheme.colorScheme.surfaceContainer,
-        ink.copy(alpha = if (enabled) 1f else .45f),
-    ) {
-        Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp), Alignment.Center) {
-            Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
 /** A code that works right now, thin enough to stand above a list. [left] counts down. */
 @Composable
 internal fun CodeStrip(title: String, code: String, says: String, left: String, copy: () -> Unit) {
@@ -120,7 +103,7 @@ internal fun Steps(done: Int, of: Int, says: String, modifier: Modifier = Modifi
 
 /** A day in the place of a picture: "26" over "Sat". */
 @Composable
-internal fun DayTile(number: String, word: String, says: String, width: Dp = 52.dp) {
+internal fun DateMark(number: String, word: String, says: String, width: Dp = 52.dp) {
     Capped {
         Column(
             Modifier.width(width).semantics(mergeDescendants = true) { contentDescription = says },

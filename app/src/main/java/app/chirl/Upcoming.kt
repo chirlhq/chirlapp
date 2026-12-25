@@ -170,7 +170,7 @@ internal fun UpcomingScreen(state: AppState, go: (Screen) -> Unit) {
 @Composable
 internal fun DayMark(day: LocalDate) {
     val today = LocalDate.now()
-    DayTile(
+    DateMark(
         "${day.dayOfMonth}",
         if (day == today) "Today" else day.format(DateTimeFormatter.ofPattern(if (day < today.plusDays(7)) "EEE" else "MMM")),
         nextDay(day),

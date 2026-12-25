@@ -57,7 +57,7 @@ internal fun LookSamples() {
             BigSum("Spent in December", "₹18,420") {}
             Steps(3, 4, "Step 3 of 4")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                DayTile("26", "Sat", "Saturday")
+                DateMark("26", "Sat", "Saturday")
                 QuietButton("Select all") {}
             }
             CouponCard("Fresho", "40% off vegetables", "Ends tonight", true, "GREEN40", {}) {}
