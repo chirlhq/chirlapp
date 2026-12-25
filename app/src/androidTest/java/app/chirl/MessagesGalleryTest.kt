@@ -82,6 +82,7 @@ class MessagesGalleryTest {
 
     private val shots =
         listOf(
+            Shot("StateLoading", Screen(Page.Messages), { it.copy(messages = Content.Loading, conversations = emptyList(), codes = emptyList()) }),
             Shot("ThreadPriya", Screen(Page.Chat, priya), ::thread),
             Shot("ThreadBela", Screen(Page.Chat, bela), { with(it, Sample.texts + text("bela", "Bringing the album", ago(4), mine = true).copy(delivered = false, failed = true)) }),
             Shot("ThreadNew", Screen(Page.Chat, "+915555010177")),
@@ -157,7 +158,6 @@ class MessagesGalleryTest {
             ),
             Shot("ScamText", Screen(Page.Chat, "+915555010199")),
             Shot("StarredTexts", Screen(Page.Starred)),
-            Shot("StateLoading", Screen(Page.Messages), { it.copy(messages = Content.Loading, conversations = emptyList(), codes = emptyList()) }),
         )
 
     @Suppress("UNCHECKED_CAST")
@@ -192,9 +192,7 @@ class MessagesGalleryTest {
             runCatching(shot.act).onFailure { android.util.Log.w("Gallery", shot.name, it) }
             ui.waitForIdle()
             Thread.sleep(500)
-            val picture = tools.uiAutomation.takeScreenshot()
-            val folder = File(tools.targetContext.getExternalFilesDir(null), "gallery").apply { mkdirs() }
-            File(folder, "${shot.name}$look.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            save(shot.name + look)
             // Lets go of a sheet, a menu or a selection, so the next page starts clean.
             repeat(if (shot.name == "MoveLane") 3 else 2) {
                 tools.uiAutomation.executeShellCommand("input keyevent 4").close()
@@ -202,5 +200,11 @@ class MessagesGalleryTest {
             }
             ui.runOnUiThread { model.editDraft(priya, "") }
         }
+    }
+
+    private fun save(name: String) {
+        val picture = tools.uiAutomation.takeScreenshot()
+        val folder = File(tools.targetContext.getExternalFilesDir(null), "gallery").apply { mkdirs() }
+        File(folder, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

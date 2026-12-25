@@ -32,8 +32,13 @@ import androidx.compose.ui.unit.em
 
 /** Chips that fill the width and share what is left over. With large text the row scrolls instead. */
 @Composable
-internal fun ChipBar(modifier: Modifier = Modifier, gap: Dp = 4.dp, chips: @Composable () -> Unit) {
+internal fun ChipBar(modifier: Modifier = Modifier, gap: Dp = 4.dp, chosen: Int = 0, chips: @Composable () -> Unit) {
     val scroll = rememberScrollState()
+    // The chosen chip is never half outside the edge. Only this row moves, not the pages around it.
+    var middle by remember { mutableIntStateOf(0) }
+    LaunchedEffect(middle, scroll.maxValue, scroll.viewportSize) {
+        if (scroll.maxValue in 1..<Int.MAX_VALUE) scroll.scrollTo(middle - scroll.viewportSize / 2)
+    }
     val keep = if (scroll.maxValue in 1..<Int.MAX_VALUE) Modifier.nestedScroll(KeepFlick) else Modifier
     BoxWithConstraints(modifier.fillMaxWidth().then(keep)) {
         val room = constraints.maxWidth
@@ -45,6 +50,7 @@ internal fun ChipBar(modifier: Modifier = Modifier, gap: Dp = 4.dp, chips: @Comp
                 val width = own[i] + left / parts.size + if (i < left % parts.size) 1 else 0
                 part.measure(limits.copy(minWidth = width, maxWidth = width))
             }
+            middle = placed.take(chosen).sumOf { it.width + between } + (placed.getOrNull(chosen)?.width ?: 0) / 2
             layout(placed.sumOf { it.width } + between * (parts.size - 1), placed.maxOf { it.height }) {
                 var x = 0
                 placed.forEach {

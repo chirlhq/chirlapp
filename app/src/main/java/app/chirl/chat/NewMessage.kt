@@ -1,5 +1,7 @@
 package app.chirl.chat
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import app.chirl.look.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -51,11 +53,12 @@ internal fun ColumnScope.NewMessage(
             }
         query = ""
     }
+    @Composable fun called(number: String) = state.owner(number)?.first ?: app.chirl.phone.displayNumber(number)
     shared?.let { SharedBanner(it, model::dropShared) }
     FindField(query, "Name or number") { query = it }
     if (chosen.isNotEmpty())
         FlowRow(Modifier.padding(top = 12.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
-            chosen.forEach { number -> ChosenChip(state.owner(number)?.first ?: number) { chosen = chosen - number } }
+            chosen.forEach { number -> ChosenChip(called(number)) { chosen = chosen - number } }
         }
     val address = query.trim()
     val typed =
@@ -64,10 +67,14 @@ internal fun ColumnScope.NewMessage(
         remember(address, state.people) {
             state.contacts.filter { it.matches(address) }.flatMap { p -> p.numbers.map { p to it } }
         }
-    val most =
-        remember(state.conversations, state.people) {
-            writtenMost(state.conversations.flatMap { it.messages }, System.currentTimeMillis())
-                .mapNotNull { key -> state.owner(key)?.let { who -> who to (who.numbers.firstOrNull { addressKey(it) == key } ?: who.phone) } }
+    // Counting years of texts takes a moment, so it happens off the main thread, and the names wait for it.
+    val most by
+        produceState<List<Pair<Person, String>>?>(null, state.conversations, state.people) {
+            value =
+                withContext(Dispatchers.Default) {
+                    writtenMost(state.conversations.flatMap { it.messages }, System.currentTimeMillis())
+                        .mapNotNull { key -> state.owner(key)?.let { who -> who to (who.numbers.firstOrNull { addressKey(it) == key } ?: who.phone) } }
+                }
         }
     fun LazyListScope.people(list: List<Pair<Person, String>>, key: String) =
         items(list, key = { key + it.first.id + "/" + it.second }) { (person, number) ->
@@ -90,12 +97,13 @@ internal fun ColumnScope.NewMessage(
                     if (chosen.isEmpty()) open(address) else pick(address)
                 }
             }
-        if (address.isEmpty() && most.isNotEmpty()) {
+        val often = most ?: if (address.isEmpty()) return@LazyColumn else emptyList()
+        if (address.isEmpty() && often.isNotEmpty()) {
             item(key = "most") { SectionHead("You write to them most") }
-            people(most, "most-")
+            people(often, "most-")
             item(key = "everyone") { SectionHead("Everyone") }
         }
-        people(if (address.isEmpty()) found.filter { it !in most } else found, "")
+        people(if (address.isEmpty()) found.filter { it !in often } else found, "")
         if (found.isEmpty() && !typed)
             item {
                 if (address.isEmpty()) EmptyState(Art.CardFile, "No contacts yet", "You can still type a number.")
@@ -104,7 +112,7 @@ internal fun ColumnScope.NewMessage(
     }
     if (chosen.isNotEmpty())
         BigButton(
-            if (chosen.size > 1) "Write to ${chosen.size} people" else "Write to " + (state.owner(chosen.single())?.first ?: chosen.single()),
+            if (chosen.size > 1) "Write to ${chosen.size} people" else "Write to " + called(chosen.single()),
             Modifier.padding(top = 8.dp, bottom = 16.dp),
             icon = Glyph.Message,
         ) {

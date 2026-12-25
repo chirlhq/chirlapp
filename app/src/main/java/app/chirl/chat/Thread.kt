@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -279,7 +281,7 @@ internal fun ColumnScope.Thread(
                 val sender = event.sender
                 if (sender != null && (older == null || older.sender != sender || dayOf(older.timestamp) != day))
                     Text(
-                        state.owner(sender)?.first ?: sender,
+                        state.owner(sender)?.first ?: app.chirl.phone.displayNumber(sender),
                         Modifier.padding(start = 6.dp, top = 6.dp),
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.onSurfaceVariant,
@@ -343,11 +345,12 @@ internal fun ColumnScope.Thread(
                 contentType = { _, it -> it.id.substringBefore('-') },
             ) { index, event ->
                 val mine = remember(event.id) { index == 0 && !event.incoming && !event.id.startsWith("call-") && !event.id.startsWith("note-") && event.timestamp >= opened && flown.add(event.id) }
+                // Bubbles that make room do not bounce, so they never cover each other.
                 Column(
                     when {
                         LocalReducedMotion.current -> Modifier
-                        mine -> Modifier.animateItem(null, Springs.sent(), tween(90)).fromTheBox()
-                        else -> Modifier.animateItem(tween(120), Springs.sent(), tween(90))
+                        mine -> Modifier.animateItem(null, spring(stiffness = Spring.StiffnessMediumLow), tween(90)).fromTheBox()
+                        else -> Modifier.animateItem(tween(120), spring(stiffness = Spring.StiffnessMediumLow), tween(90))
                     }
                 ) {
                     entry(index, event)

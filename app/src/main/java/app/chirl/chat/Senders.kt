@@ -31,7 +31,8 @@ internal val Person.first
     get() = name.substringBefore(' ')
 
 /** First names are enough where everyone stands together. */
-internal fun AppState.groupName(members: List<String>) = joinNames(members.map { owner(it)?.first ?: it })
+@Composable
+internal fun AppState.groupName(members: List<String>) = joinNames(members.map { owner(it)?.first ?: displayNumber(it) })
 
 /** What the sender calls itself in its own texts. */
 @Composable

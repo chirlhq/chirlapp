@@ -240,8 +240,9 @@ internal fun ScheduledList(state: AppState, go: (Screen) -> Unit, model: Connect
     }
 }
 
+@Composable
 private fun AppState.plannedTo(plan: Planned) =
-    app.chirl.sms.groupMembers(plan.number)?.let(::groupName) ?: owner(plan.number)?.first ?: plan.number
+    app.chirl.sms.groupMembers(plan.number)?.let { groupName(it) } ?: owner(plan.number)?.first ?: app.chirl.phone.displayNumber(plan.number)
 
 /** The words as you wrote them, then to whom and when. */
 @Composable

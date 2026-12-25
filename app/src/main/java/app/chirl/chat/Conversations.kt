@@ -177,9 +177,9 @@ internal fun ColumnScope.Inbox(
             items(draftOnly, key = { "draft-" + it.number }) { draft ->
                 MenuRow(
                     Glyph.Edit,
-                    groupMembers(draft.number)?.let(state::groupName)
+                    groupMembers(draft.number)?.let { state.groupName(it) }
                         ?: state.owner(draft.number)?.name
-                        ?: draft.number,
+                        ?: app.chirl.phone.displayNumber(draft.number),
                     draft.body.take(70),
                 ) {
                     go(Screen(Page.Chat, draft.number))
@@ -250,7 +250,7 @@ internal fun ColumnScope.Inbox(
                                 }
                                 SwipeRow(
                                     if (callable(conversation)) Swipe("Call", Glyph.Phone) { placeVoiceCall(context, number) } else null,
-                                    Swipe(if (archive) "Restore" else "Archive", if (archive) Glyph.Unarchive else Glyph.Archive, leaves = true) {
+                                    Swipe(if (archive) "Unarchive" else "Archive", if (archive) Glyph.Unarchive else Glyph.Archive, leaves = true) {
                                         shelve(!archive)
                                         model.notices.offer(moved(1, if (archive) "back" else "to Archived"), "Undo") { shelve(archive) }
                                     },

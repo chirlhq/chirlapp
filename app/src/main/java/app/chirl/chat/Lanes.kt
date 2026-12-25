@@ -44,7 +44,7 @@ import java.time.format.DateTimeFormatter
 /** Personal, Money, Updates and Offers, each with how many conversations wait unread. */
 @Composable
 internal fun Lanes(lane: Lane, unread: Map<Lane, Int>, choose: (Lane) -> Unit) {
-    ChipBar(Modifier.padding(vertical = 8.dp)) {
+    ChipBar(Modifier.padding(vertical = 8.dp), chosen = lane.ordinal) {
         Lane.entries.forEach { PickChip(it.title, it == lane, unread[it] ?: 0, inset = 12.dp) { choose(it) } }
     }
 }
