@@ -16,8 +16,14 @@ import app.chirl.MainActivity
 import app.chirl.content
 import app.chirl.data.PrivateStore
 import java.time.ZoneId
+import app.chirl.Person
+import app.chirl.addressKey
+import app.chirl.deviceRepositories
 import app.chirl.emblem
-import app.chirl.localTime
+import app.chirl.ownersOf
+import app.chirl.phone.shortName
+import app.chirl.portrait
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
 private const val CHANNEL = "reminders"
@@ -181,9 +188,27 @@ private fun Context.armReminders(next: Long?) {
     }
 }
 
-private fun Context.showReminder(reminder: Reminder, quiet: Boolean = false) {
+/** Who the reminder is about. The alert must never wait long for a slow contacts app. */
+private suspend fun Context.about(reminder: Reminder): Person? {
+    if (reminder.personId.isEmpty() && reminder.number.isBlank()) return null
+    return withTimeoutOrNull(2_000) {
+        try {
+            val people = (deviceRepositories(this@about).contacts.load() as? Content.Ready)?.value.orEmpty()
+            people.find { it.id == reminder.personId } ?: ownersOf(people)[addressKey(reminder.number)]
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
+private suspend fun Context.showReminder(reminder: Reminder, quiet: Boolean = false) {
     val manager = getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
+    val person = about(reminder)
+    val number = reminder.number.ifBlank { person?.phone.orEmpty() }
+    val who = person?.let { shortName(it.name) } ?: number
     manager.createNotificationChannel(
         NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH)
     )
@@ -209,8 +234,9 @@ private fun Context.showReminder(reminder: Reminder, quiet: Boolean = false) {
         NOTIFICATION,
         builder()
             .setContentTitle(reminder.text)
-            .setContentText("Reminder, " + localTime(reminder.dueAt))
-            .setLargeIcon(emblem(this, app.chirl.R.drawable.ic_stat_bell, warm = true))
+            // Android shows the time beside the name of the app.
+            .setContentText(if (who.isBlank()) "Reminder" else "Reminder about $who")
+            .setLargeIcon(person?.let { portrait(this, it) } ?: emblem(this, app.chirl.R.drawable.ic_stat_bell, warm = true))
             // Android can drop alerts with an old timestamp, such as after weeks switched off.
             .setWhen(maxOf(reminder.dueAt, System.currentTimeMillis() - 24 * HOUR))
             .setShowWhen(true)
@@ -225,9 +251,9 @@ private fun Context.showReminder(reminder: Reminder, quiet: Boolean = false) {
             )
             .apply {
                 // The reminder is about a call, so the call is the first thing it offers.
-                if (reminder.number.isNotBlank())
+                if (number.isNotBlank())
                     addAction(
-                        Notification.Action.Builder(null, "Call", app.chirl.phone.DialActivity.pending(this@showReminder, reminder.number)).build()
+                        Notification.Action.Builder(null, "Call", app.chirl.phone.DialActivity.pending(this@showReminder, number)).build()
                     )
             }
             .addAction(action("In 1 hour", SNOOZE))

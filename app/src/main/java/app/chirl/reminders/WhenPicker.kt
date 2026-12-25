@@ -1,13 +1,9 @@
 package app.chirl.reminders
 
-import app.chirl.look.Glyph
 import android.content.Context
 import android.text.format.DateFormat
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,22 +11,23 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.chirl.look.squish
+import app.chirl.fullDay
+import app.chirl.localTime
+import app.chirl.look.*
+import app.chirl.millis
+import app.chirl.nextDay
+import app.chirl.nextInline
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
 import java.util.Date
 
 internal fun clock(context: Context, epoch: Long): String =
@@ -98,17 +95,66 @@ internal fun rememberWhen(start: () -> When): When =
 
 internal fun tomorrow(): LocalDateTime = LocalDate.now().plusDays(1).atTime(MORNING)
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Four answers to "when?". The last one opens [WhenSheet], and then shows what was chosen there. */
 @Composable
 internal fun WhenPicker(chosen: When, title: String) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val quick = quickTimes(LocalDateTime.now())
+    fun fits(it: Quick) = if (it.exact) chosen.exact > 0 && chosen.preset == it.label else chosen.exact == 0L && chosen.time == it.time
+    val own = quick.none(::fits)
+    if (picking)
+        WhenSheet(chosen.time, { picking = false }) {
+            chosen.choose(it)
+            picking = false
+        }
+    Column {
+        SectionHead(title)
+        // The last place is null: it stands for any other time.
+        val answers: List<Quick?> = quick + null
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            answers.chunked(if (cramped()) 1 else 2).forEach { row ->
+                Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(4.dp)) {
+                    row.forEach { answer ->
+                        val place = Modifier.weight(1f).fillMaxHeight()
+                        if (answer == null)
+                            ChoiceTile(
+                                if (own) nextDay(chosen.time.toLocalDate()) else "Another time",
+                                if (own) localTime(chosen.epoch) else "Pick a day",
+                                own,
+                                place,
+                            ) {
+                                picking = true
+                            }
+                        else
+                            ChoiceTile(answer.label, localTime(answer.time.millis()), fits(answer), place) {
+                                // Counted from the tap, not from when the page opened.
+                                if (answer.exact) (System.currentTimeMillis() + HOUR).let { chosen.choose(wallTime(it), answer.label, it) }
+                                else chosen.choose(answer.time, answer.label)
+                            }
+                    }
+                }
+            }
+        }
+        if (chosen.past) Text("Choose a time in the future", Modifier.padding(start = 4.dp, top = 8.dp), color = MaterialTheme.colorScheme.error)
+    }
+}
+
+private fun wallTime(epoch: Long): LocalDateTime = Instant.ofEpochMilli(epoch).atZone(ZoneId.systemDefault()).toLocalDateTime()
+
+/** Any day and any time. Nothing changes until the button at the bottom says so. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun WhenSheet(start: LocalDateTime, close: () -> Unit, set: (LocalDateTime) -> Unit) {
     val context = LocalContext.current
-    val zone = ZoneId.systemDefault()
-    val date = chosen.time.toLocalDate()
+    // A time that has gone by would open the sheet with nothing to press.
+    val chosen = rememberWhen { When(if (start > LocalDateTime.now()) start.truncatedTo(ChronoUnit.MINUTES) else LocalDateTime.now().quarter(later = true)) }
     var dialog by rememberSaveable { mutableStateOf("") }
+    val today = LocalDate.now()
+    val day = chosen.time.toLocalDate()
     if (dialog == "Date") {
         val picker =
             rememberDatePickerState(
-                initialSelectedDateMillis = date.atStartOfDay().epoch(ZoneOffset.UTC),
+                initialSelectedDateMillis = day.atStartOfDay().epoch(ZoneOffset.UTC),
                 selectableDates =
                     object : SelectableDates {
                         override fun isSelectableDate(utcTimeMillis: Long) =
@@ -117,11 +163,12 @@ internal fun WhenPicker(chosen: When, title: String) {
             )
         DatePickerDialog(
             onDismissRequest = { dialog = "" },
+            shape = Corners.Dialog,
             confirmButton = {
                 TextButton({
                     picker.selectedDateMillis?.let {
-                        val day = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
-                        chosen.choose(day.atTime(chosen.time.toLocalTime()))
+                        val date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                        chosen.choose(date.atTime(chosen.time.toLocalTime()))
                     }
                     dialog = ""
                 }) {
@@ -134,14 +181,11 @@ internal fun WhenPicker(chosen: When, title: String) {
         }
     }
     if (dialog == "Time") {
-        val picker =
-            rememberTimePickerState(
-                chosen.time.hour,
-                chosen.time.minute,
-                DateFormat.is24HourFormat(context),
-            )
-        AlertDialog(
-            onDismissRequest = { dialog = "" },
+        val picker = rememberTimePickerState(chosen.time.hour, chosen.time.minute, DateFormat.is24HourFormat(context))
+        ChirlDialog(
+            "Exact time",
+            "Set time",
+            cancel = { dialog = "" },
             text = {
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -150,123 +194,56 @@ internal fun WhenPicker(chosen: When, title: String) {
                     TimePicker(picker)
                 }
             },
-            confirmButton = {
-                TextButton({
-                    chosen.choose(date.atTime(picker.hour, picker.minute))
-                    dialog = ""
-                }) {
-                    Text("Set time")
+        ) {
+            chosen.choose(day.atTime(picker.hour, picker.minute))
+            dialog = ""
+        }
+    }
+    ChirlSheet("When?", close) {
+        val near = (0L..3L).map(today::plusDays)
+        Capped {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                near.forEach { date ->
+                    DayTile(
+                        if (date == today) "Today" else date.format(DateTimeFormatter.ofPattern("EEE")),
+                        "${date.dayOfMonth}",
+                        if (date == today) "Today" else fullDay(date),
+                        date == day,
+                        Modifier.weight(1f),
+                    ) {
+                        chosen.choose(date.atTime(chosen.time.toLocalTime()))
+                    }
                 }
+                // A day further away takes the place of the calendar, and still opens it.
+                val far = day !in near
+                DayTile(
+                    if (far) day.format(DateTimeFormatter.ofPattern("MMM")) else "",
+                    "${day.dayOfMonth}",
+                    if (far) fullDay(day) + ", choose another day" else "Another day",
+                    far,
+                    Modifier.weight(1f),
+                    icon = if (far) null else Glyph.Calendar,
+                ) {
+                    dialog = "Date"
+                }
+            }
+        }
+        TimeStepper(
+            localTime(chosen.epoch),
+            { chosen.choose(chosen.time.quarter(later = false)) },
+            { chosen.choose(chosen.time.quarter(later = true)) },
+        ) {
+            dialog = "Time"
+        }
+        Joined(
+            listOf(MORNING to Glyph.Sun, LocalTime.of(13, 0) to Glyph.Clock, EVENING to Glyph.Dusk).map { (time, icon) ->
+                Part(localTime(day.atTime(time).millis()), icon) { chosen.choose(day.atTime(time)) }
             },
-            dismissButton = { TextButton({ dialog = "" }) { Text("Cancel") } },
+            main = -1,
         )
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Row(
-            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            val evening = LocalDate.now().atTime(EVENING)
-            Preset("In 1 hour", Glyph.Clock, chosen.preset, Modifier.weight(1f)) {
-                val at = System.currentTimeMillis() + HOUR
-                chosen.choose(Instant.ofEpochMilli(at).atZone(zone).toLocalDateTime(), it, at)
-            }
-            Preset(
-                "Evening",
-                Glyph.Dusk,
-                chosen.preset,
-                Modifier.weight(1f),
-                clock(context, evening.epoch(zone)),
-                LocalDateTime.now() < evening,
-            ) {
-                chosen.choose(evening, it)
-            }
-            Preset("Tomorrow", Glyph.Sun, chosen.preset, Modifier.weight(1f)) {
-                chosen.choose(tomorrow(), it)
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PickerField("Date", dayLabel(date), chosen.past, Modifier.weight(1f)) { dialog = "Date" }
-            PickerField(
-                "Time",
-                clock(context, chosen.time.epoch(zone)),
-                chosen.past,
-                Modifier.weight(1f),
-            ) {
-                dialog = "Time"
-            }
-        }
-        if (chosen.past)
-            Text("Choose a time in the future", color = MaterialTheme.colorScheme.error)
-    }
-}
-
-@Composable
-private fun Preset(
-    label: String,
-    icon: ImageVector,
-    current: String,
-    modifier: Modifier,
-    text: String = label,
-    enabled: Boolean = true,
-    choose: (String) -> Unit,
-) {
-    val active = current == label
-    val touches = remember { MutableInteractionSource() }
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = { choose(label) },
-        interactionSource = touches,
-        modifier =
-            modifier.fillMaxHeight().squish(touches).semantics {
-                role = Role.RadioButton
-                selected = active
-            },
-        enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
-        color = if (active) colors.primary else colors.surfaceContainer,
-        contentColor =
-            when {
-                active -> colors.onPrimary
-                enabled -> colors.onSurface
-                else -> colors.onSurface.copy(alpha = .38f)
-            },
-    ) {
-        Column(
-            Modifier.padding(horizontal = 6.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-        ) {
-            Icon(icon, null)
-            Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
-        }
-    }
-}
-
-@Composable
-private fun PickerField(
-    label: String,
-    value: String,
-    error: Boolean,
-    modifier: Modifier,
-    open: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    OutlinedCard(
-        onClick = open,
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        border =
-            BorderStroke(1.dp, if (error) colors.error else colors.outline),
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Text(
-                label,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (error) colors.error else colors.onSurfaceVariant,
-            )
-            Text(value, style = MaterialTheme.typography.bodyLarge)
+        val ahead = chosen.epoch > System.currentTimeMillis()
+        BigButton(if (ahead) "Set " + nextInline(day) + ", " + localTime(chosen.epoch) else "That time has gone by", enabled = ahead) {
+            if (chosen.ready()) set(chosen.time)
         }
     }
 }

@@ -120,12 +120,14 @@ internal fun DoneRing(says: String, color: Color = MaterialTheme.colorScheme.pri
         Alignment.Center,
     ) {
         val shape = remember(says) { Pebble.of(says) }
+        val full = MaterialTheme.colorScheme.primary
         Box(
-            Modifier.size(32.dp).border(2.2.dp, color, shape).background(if (filled) color else Color.Transparent, shape),
+            // Grey while it waits, and always the main colour once it is done.
+            Modifier.size(32.dp).border(2.2.dp, if (filled) full else color, shape).background(if (filled) full else Color.Transparent, shape),
             Alignment.Center,
         ) {
             // The tick is there from the start, so the ring reads as "done" and not as a choice.
-            Icon(Glyph.Check, null, Modifier.size(18.dp), if (filled) MaterialTheme.colorScheme.surface else color)
+            Icon(Glyph.Check, null, Modifier.size(18.dp), if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
         }
     }
 }
