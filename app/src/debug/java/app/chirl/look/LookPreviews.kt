@@ -53,6 +53,26 @@ internal fun LookSamples() {
             }
             BigButton("Save reminder", icon = Glyph.Bell) {}
             QuickRow("On my way", Glyph.Send) {}
+            WeekStrip(
+                listOf("Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed").mapIndexed { i, name -> StripDay(name, "${24 + i}", name) },
+                0,
+                choose = {},
+            ) { if (it < 2) repeat(it + 1) { Bird(Modifier.size(24.dp)) } }
+            WordsBox("Remind me to", "Ask Mum about the locker", {})
+            Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(4.dp)) {
+                ChoiceTile("In 1 hour", "14:04", false, Modifier.weight(1f).fillMaxHeight()) {}
+                ChoiceTile("Tomorrow", "18:30", true, Modifier.weight(1f).fillMaxHeight()) {}
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                DayTile("Today", "24", "Today", false, Modifier.weight(1f)) {}
+                DayTile("Fri", "25", "Friday", true, Modifier.weight(1f)) {}
+                DayTile("", "", "Another day", false, Modifier.weight(1f), Glyph.Calendar) {}
+            }
+            TimeStepper("18:30", {}, {}) {}
+            Paper("Her sister Anu moves in on Saturday.", {}, mark = 27..34)
+            QuietButton("Remind me on Saturday, 09:00", icon = Glyph.Bell) {}
+            WordsRow("Locker number is 218. The key is with Sunita aunty.", "Mum, 3 December", { Lead(Glyph.Note) }) {}
+            QuietPage(Glyph.Bell, "Nothing to remember", "Set a reminder here, or from a call, a note or a bill.", Modifier.height(280.dp))
             CallerCard("Akash Mehta", Modifier.heightIn(min = 320.dp), face = { Bird(Modifier.size(it)) }) { Text("Calling") }
             SayCard("+91 98000 00001", "India, mobile.", "Who’s this?", short = true, picture = { Doorway(false, Modifier.size(140.dp)) })
             SayCard("+91 98000 00001", null, "Careful, it may be a fake", warn = true, picture = {})

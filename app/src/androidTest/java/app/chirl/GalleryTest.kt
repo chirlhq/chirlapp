@@ -428,6 +428,107 @@ class GalleryTest {
         runBlocking { listOf("c1", "c2").forEach { notes.delete(it) } }
     }
 
+    /** Reminders and notes as on their boards. Run with CLASS=app.chirl.GalleryTest#plans. */
+    @Test
+    fun plans() {
+        tools.uiAutomation.adoptShellPermissionIdentity()
+        val only = asked.getString("only")?.split(',')?.toSet()
+        val look = asked.getString("look").orEmpty()
+        val prefs = Preferences(onboarded = true, movedIn = true, theme = if ("dark" in look || "black" in look) "Dark" else "Light", black = "black" in look)
+        val base = runBlocking { Sample.state(prefs) }
+        val at = Sample::at
+        val friday = Sample.date(3, "EEEE")
+        fun remind(id: String, text: String, time: Long, who: String = "") = Reminder(id, text, time, personId = who)
+        val call = (base.calls as Content.Ready).value.first { it.personId == "bela" }
+        val notes =
+            listOf(
+                Note("n1", "bela", "Meet near Indiranagar Metro at 6. Pick up filter coffee on the way.", call.timestamp + 90_000),
+                Note("n2", "priya", "Vegetarian. Loves filter coffee.\nHer sister Anu moves in on $friday. Offer to help.", at(-12, 9, 0), said = at(0, 0, 5)),
+                Note("n3", "mum", "Locker number is 218. The key is with Sunita aunty.", at(-21, 9, 0)),
+                Note("n4", "", "Buy stamps and two large envelopes", at(-33, 9, 0)),
+                Note("n5", "kabir", "New job starts in January. Ask how it went.", at(-35, 9, 0)),
+            )
+        val full =
+            base.copy(
+                notes = notes.content(),
+                reminders =
+                    listOf(
+                            remind("r1", "Call Akash back", System.currentTimeMillis() - 47 * 60_000, "akash"),
+                            remind("r2", "Return the sketches", at(1, 9, 0), "priya"),
+                            remind("r3", "Ask Mum about the locker", at(1, 18, 30), "mum"),
+                            remind("r5", "Pay the plumber", at(5, 18, 30)),
+                            remind("r4", "Wish Kabir a happy birthday", at(11, 9, 0), "kabir").copy(yearly = app.chirl.reminders.YearlyRule(1, 4, 540)),
+                        )
+                        .content(),
+            )
+        val many = (0..4).map { remind("m$it", "Something for person $it", at(2, 9 + it, 0), Sample.people[it].id) } + remind("due2", "Send the papers that were asked for last week, all of them, signed", at(-1, 9, 0))
+        lateinit var model: ConnectModel
+        ui.runOnUiThread { model = ConnectModel(tools.targetContext.applicationContext as android.app.Application, SavedStateHandle()) }
+        Thread.sleep(1200)
+        put(model, full)
+        ui.runOnUiThread { ui.activity.enableEdgeToEdge() }
+        ui.setContent { ConnectApp(model) }
+        fun tap(label: String) {
+            val found = (hasContentDescription(label, substring = true) or hasText(label)) and hasClickAction()
+            if (ui.onAllNodes(found).fetchSemanticsNodes().isEmpty()) return
+            runCatching { ui.onAllNodes(found)[0].performScrollTo() }
+            ui.onAllNodes(found)[0].performClick()
+            Thread.sleep(500)
+        }
+        class Board(val name: String, val screen: Screen, val state: AppState = full, vararg val taps: String)
+        val list = Screen(Page.Reminders)
+        val boards =
+            listOf(
+                Board("PlansReminders", list),
+                Board("RemindMany", list, full.copy(reminders = ((full.reminders as Content.Ready).value + many).content())),
+                Board("RemindDay", list, full, Sample.date(4, "d MMMM")),
+                Board("RemindEmpty", list, base.copy(reminders = Content.Empty, notes = Content.Empty, planned = Content.Empty)),
+                Board("RemindNew", Screen(Page.Reminder, "mum")),
+                Board("RemindNobody", Screen(Page.Reminder)),
+                Board("RemindNumber", Screen(Page.Reminder, "+915555010142", "call:1")),
+                Board("RemindEdit", Screen(Page.Reminder, "mum", "edit:r3")),
+                Board("RemindNote", Screen(Page.Reminder, "priya", "note:n2")),
+                Board("RemindWhen", Screen(Page.Reminder, "mum", "edit:r3"), full, "Tomorrow"),
+                Board("NotesAll", Screen(Page.Notes)),
+                Board("NotesEmpty", Screen(Page.Notes), base.copy(notes = Content.Empty)),
+                Board("NoteWho", Screen(Page.Notes), full, "New note"),
+                Board("NoteWrite", Screen(Page.Note, "priya", "n2")),
+                Board("NoteNew", Screen(Page.Note)),
+                Board("NotesSearch", Screen(Page.Notes), full, "Search notes"),
+            )
+        for (board in boards) {
+            if (only != null && board.name !in only) continue
+            put(model, board.state)
+            ui.runOnUiThread { model.places.open(board.screen) }
+            Thread.sleep(400)
+            ui.waitForIdle()
+            board.taps.forEach(::tap)
+            save(board.name + look)
+            // A sheet is over the page, so the next board starts from the first tab.
+            if (board.taps.isNotEmpty()) tools.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            ui.runOnUiThread { model.places.open(Screen(Page.Activity)) }
+            Thread.sleep(400)
+        }
+        if (only != null && "RemindDue" !in only) return
+        val context = tools.targetContext.applicationContext
+        val mum = Sample.people.first { it.id == "mum" }
+        val repos = deviceRepositories(context)
+        val reminders = app.chirl.reminders.LocalReminders(context)
+        runBlocking {
+            repos.contacts.add(mum)
+            reminders.put(remind("due", "Ask Mum about the locker", System.currentTimeMillis() - 1000, "mum"))
+        }
+        Thread.sleep(800)
+        tools.uiAutomation.executeShellCommand("cmd statusbar expand-notifications").close()
+        Thread.sleep(1500)
+        save("RemindDue$look")
+        tools.uiAutomation.executeShellCommand("cmd statusbar collapse").close()
+        runBlocking {
+            reminders.delete("due")
+            repos.contacts.delete(mum)
+        }
+    }
+
     /** The widgets, then real alerts in the shade. Run with CLASS=app.chirl.GalleryTest#outside. */
     @Test
     fun outside() {
