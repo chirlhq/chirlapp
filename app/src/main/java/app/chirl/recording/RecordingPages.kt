@@ -39,6 +39,11 @@ import kotlinx.coroutines.launch
 internal val AppState.recorded
     get() = (recordings as? Content.Ready)?.value.orEmpty()
 
+internal fun spoken(ms: Long): String {
+    val seconds = ms / 1000
+    return if (seconds < 60) "$seconds sec" else "${(seconds + 30) / 60} min"
+}
+
 internal fun AppState.ownerOf(recording: Recording): Person =
     owner(recording.number) ?: Person("", recording.number.ifBlank { "Private caller" }, recording.number, hue = 3)
 
@@ -397,11 +402,12 @@ internal fun Consent(close: () -> Unit, start: () -> Unit) {
         )
     }
     Box(Modifier.padding(vertical = 12.dp)) {
-        TwoChoices("Cancel", "Everyone agreed", refuse = close) {
+        val agreed = {
             ask { allowed ->
                 close()
                 if (allowed) start() else CallRecorder.notice = "Allow the microphone to record"
             }
         }
+        Joined(listOf(Part("Cancel", tap = close), Part("Everyone agreed", Glyph.Check, tap = agreed)), main = 1, height = 56.dp)
     }
 }

@@ -1,7 +1,7 @@
 package app.chirl.smart
 
 import app.chirl.Interaction
-import app.chirl.dayWords
+import app.chirl.onDay
 import app.chirl.talkLength
 import app.chirl.talkSeconds
 import java.time.Instant
@@ -15,9 +15,6 @@ import java.time.format.DateTimeFormatter
 data class Known(val title: String, val detail: String)
 
 private fun day(time: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
-
-/** "Monday" needs a word before it that "today" and "on 3 December" do not. */
-private fun on(day: LocalDate, today: LocalDate) = dayWords(day, today).let { if (it.first().isUpperCase()) "on $it" else it }
 
 private val Interaction.out
     get() = label.startsWith("Outgoing")
@@ -49,14 +46,14 @@ fun knownCalls(calls: List<Interaction>, now: Long, zone: ZoneId): Known? {
             some.size == 2 -> "You didn’t answer either time"
             else -> "You didn’t answer any of them"
         }
-    return Known(title, if (about != null) answer else answer + ", last " + on(day(last.timestamp, zone), today))
+    return Known(title, if (about != null) answer else answer + ", last " + onDay(day(last.timestamp, zone), today))
 }
 
 /** Their newest text. A code never shows outside its chat. */
 fun knownText(texts: List<Interaction>, now: Long, zone: ZoneId): Known? {
     val last = texts.filter { it.incoming && it.members.isEmpty() }.maxByOrNull { it.timestamp } ?: return null
     val words = last.written.takeIf { last.code == null && it.isNotBlank() }?.let { "“" + brief(it, 60) + "”" }
-    return Known("Texted you " + on(day(last.timestamp, zone), day(now, zone)), words ?: if (last.code != null) "A code" else "A photo or a file")
+    return Known("Texted you " + onDay(day(last.timestamp, zone), day(now, zone)), words ?: if (last.code != null) "A code" else "A photo or a file")
 }
 
 /** How far back a text can still say something about a number. */
@@ -77,7 +74,7 @@ fun textsNaming(number: String, address: String, texts: List<Interaction>, now: 
 
 /** Where the number was written, for the page about it. */
 fun knownWritten(found: Written, now: Long, zone: ZoneId): Known =
-    Known(writtenIn(found), found.quote?.let { "“$it”" } ?: ("It came " + on(day(found.text.at, zone), day(now, zone))))
+    Known(writtenIn(found), found.quote?.let { "“$it”" } ?: ("It came " + onDay(day(found.text.at, zone), day(now, zone))))
 
 /** One line about how close you are: "Talked 3 times this month". Null when nothing ever happened. */
 fun talkedOften(events: List<Interaction>, now: Long, zone: ZoneId): String? {
@@ -97,7 +94,7 @@ fun longestTalk(calls: List<Interaction>, now: Long, zone: ZoneId): String? {
         when {
             then.year != today.year -> "in " + then.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
             then.month != today.month -> "in " + then.format(DateTimeFormatter.ofPattern("MMMM"))
-            else -> on(then, today)
+            else -> onDay(then, today)
         }
     return talkLength(seconds) + " " + time
 }

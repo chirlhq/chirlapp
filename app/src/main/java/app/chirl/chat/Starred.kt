@@ -73,7 +73,7 @@ internal fun ColumnScope.StarredList(state: AppState, go: (Screen) -> Unit, mode
 }
 
 @Composable
-private fun StarredRow(message: Interaction, state: AppState, open: () -> Unit, remove: () -> Unit) {
+internal fun StarredRow(message: Interaction, state: AppState, open: () -> Unit, remove: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val group = message.members.isNotEmpty()
     val person = state.directory.person(message.personId)

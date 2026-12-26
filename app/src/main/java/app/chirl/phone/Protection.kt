@@ -86,7 +86,7 @@ fun ProtectionScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit)
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
     blocking?.let { number ->
-        BlockDialog(displayNumber(number), { blocking = null }) {
+        BlockSheet(null, number, { blocking = null }) {
             blocking = null
             model.block(number, true)
         }

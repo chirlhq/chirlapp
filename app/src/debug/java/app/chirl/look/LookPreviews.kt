@@ -83,6 +83,9 @@ internal fun LookSamples() {
                 0,
                 choose = {},
             ) { if (it < 2) repeat(it + 1) { Bird(Modifier.size(24.dp)) } }
+            FieldBox(Glyph.Phone, "Number", "415 555 0123", {})
+            FieldBox(Glyph.Mail, "Email", "", {})
+            Overlap(first = { Bird(Modifier.size(it)) }, second = { Bird(Modifier.size(it)) })
             WordsBox("Remind me to", "Ask Mum about the locker", {})
             WordsBox("Message", "Running late, start without me", {}, foot = "180 characters, sends as 2 parts")
             Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(4.dp)) {

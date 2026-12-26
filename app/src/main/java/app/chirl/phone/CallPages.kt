@@ -62,12 +62,3 @@ internal fun LineChoices(
         }
     }
 }
-
-/** Asks before blocking, because texts from the number are lost and not only hidden. */
-@Composable
-internal fun BlockDialog(name: String, dismiss: () -> Unit, block: () -> Unit) =
-    ChirlDialog(
-        "Block $name?", "Block", danger = true, cancel = dismiss,
-        text = { Text("Calls and texts from this number won’t reach you. You can unblock it later.") },
-        act = block,
-    )

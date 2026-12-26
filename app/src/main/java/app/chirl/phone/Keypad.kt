@@ -148,7 +148,7 @@ internal fun Matches(state: AppState, typed: Dialled, profile: (Person) -> Unit,
         if (shown == number && number.count(Char::isDigit) >= 3 && found.none { it.person != null && matchNumber(it.number, number) })
             item(key = "save") {
                 Wide {
-                    ChirlRow(AnnotatedString("Save " + displayNumber(number)), it, AnnotatedString("New contact"), lead = { Lead(Glyph.AddPerson) }) {
+                    ChirlRow(AnnotatedString("Save " + displayNumber(number)), it, AnnotatedString("New contact, or add to one"), lead = { Lead(Glyph.AddPerson) }) {
                         save(number)
                     }
                 }

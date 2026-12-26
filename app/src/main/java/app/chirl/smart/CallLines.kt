@@ -1,7 +1,7 @@
 package app.chirl.smart
 
 import app.chirl.Interaction
-import app.chirl.dayWords
+import app.chirl.onDay
 import app.chirl.talkSeconds
 import java.time.Instant
 import java.time.LocalDate
@@ -26,10 +26,6 @@ fun times(count: Int): String? = if (count < 2) null else if (count == 2) "twice
 /** "for 6 min", or seconds for a short one. */
 private fun length(seconds: Long) = if (seconds >= 60) "for ${(seconds + 30) / 60} min" else "for $seconds sec"
 
-/** "on Wednesday", "yesterday", "on 3 December". */
-private fun spot(day: LocalDate, today: LocalDate) =
-    dayWords(day, today).let { if (it.first().isUpperCase()) "on $it" else it }
-
 /**
  * Calls of one kind with one person, the newest first. [today] is null under a heading that names the day
  * already. With it, an older call says its own day, and with [always] a call of today does too.
@@ -41,11 +37,11 @@ fun callSaid(calls: List<Interaction>, zone: ZoneId, today: LocalDate? = null, a
     val day = last.day(zone)
     val often = times(calls.size)
     // "at 12:32", "yesterday, 20:40", "on Wednesday, 20:40".
-    val at = if (today == null || day == today) (if (always) "today at $clock" else "at $clock") else spot(day, today) + ", " + clock
+    val at = if (today == null || day == today) (if (always) "today at $clock" else "at $clock") else onDay(day, today) + ", " + clock
     if (last.missed) return CallSaid(listOfNotNull("Missed", often).joinToString(" "), if (often != null) ", " + (if (always) at else "last $at") else " $at")
     val talked = talkSeconds(label)
     val video = label.contains("video", true)
-    val time = if (today == null || day == today) clock else spot(day, today).removePrefix("on ").replaceFirstChar(Char::uppercase) + ", " + clock
+    val time = if (today == null || day == today) clock else onDay(day, today).removePrefix("on ").replaceFirstChar(Char::uppercase) + ", " + clock
     val what =
         when {
             talked != null -> (if (video) "video " else "") + length(talked)
@@ -120,11 +116,11 @@ fun lastBetween(call: Interaction, events: List<Interaction>, now: Long, zone: Z
     val day = event.day(zone)
     if (event.call) {
         val clock = Instant.ofEpochMilli(event.timestamp).atZone(zone).hour
-        val part = if (day == today && clock < 12) "this morning" else spot(day, today)
+        val part = if (day == today && clock < 12) "this morning" else onDay(day, today)
         val seconds = talkSeconds(event.label) ?: return null
         return "You talked $part for " + app.chirl.talkLength(seconds) + "."
     }
-    val at = if (day == today) "at " + event.clock(zone) else spot(day, today)
+    val at = if (day == today) "at " + event.clock(zone) else onDay(day, today)
     return (if (event.incoming) "Texted" else "You texted") + " “" + brief(event.summary) + "” $at."
 }
 

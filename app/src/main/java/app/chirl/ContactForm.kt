@@ -1,10 +1,8 @@
 package app.chirl
 
-import app.chirl.look.*
-import androidx.compose.foundation.layout.FlowRow
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
-import androidx.activity.compose.BackHandler
+import android.util.Patterns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,64 +10,83 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.chirl.look.*
+import app.chirl.phone.ASK
+import app.chirl.phone.LineChoices
+import app.chirl.phone.accounts
+import app.chirl.phone.key
+import app.chirl.phone.lineLabel
 import java.util.UUID
 import kotlinx.coroutines.launch
 
+/** What Chirl keeps beside a new contact. No other app sees it. */
+data class Beside(
+    /** SIM for calls, or empty for the same as other calls. */
+    val line: String = "",
+    val note: String = "",
+)
+
+private const val NUMBERS = 8
+
 @Composable
 fun ContactForm(
-    onSave: (Person, ByteArray?) -> Unit,
+    onSave: (Person, ByteArray?, Beside) -> Unit,
     saving: Boolean,
     saveError: String?,
     onBack: () -> Unit,
-    showBird: Boolean = true,
     initial: Person? = null,
+    /** A number that came from somewhere else: the first of a new contact, or one more of [initial]. */
     prefill: String = "",
 ) {
+    val before = initial?.otherNumbers.orEmpty()
     var name by rememberSaveable { mutableStateOf(initial?.name ?: "") }
     var phone by rememberSaveable { mutableStateOf(initial?.phone ?: prefill) }
     var email by rememberSaveable { mutableStateOf(initial?.email ?: "") }
     var company by rememberSaveable { mutableStateOf(initial?.company ?: "") }
     var birthday by rememberSaveable { mutableStateOf(initial?.birthday ?: "") }
     var hue by rememberSaveable { mutableIntStateOf(initial?.hue ?: 0) }
-    var others by rememberSaveable { mutableStateOf(initial?.otherNumbers.orEmpty()) }
+    var others by rememberSaveable {
+        mutableStateOf(if (initial == null || prefill.isBlank() || initial.numbers.any { matchNumber(it, prefill) }) before else before + prefill)
+    }
     var photo by rememberSaveable { mutableStateOf(initial?.photo) }
     var bytes by rememberSaveable { mutableStateOf<ByteArray?>(null) }
+    var line by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
     var photoError by remember { mutableStateOf(false) }
+    var sheet by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null)
                 scope.launch {
-                    val small =
-                        shrinkPhoto(ImageDecoder.createSource(context.contentResolver, uri))
+                    val small = shrinkPhoto(ImageDecoder.createSource(context.contentResolver, uri))
                     photoError = small == null
                     if (small != null) {
                         photo = newPhotoKey()
@@ -77,13 +94,14 @@ fun ContactForm(
                     }
                 }
         }
+    val pick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     var attempted by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable {
         mutableStateOf(
             listOfNotNull(
                 "email".takeIf { email.isNotBlank() },
-                "company".takeIf { company.isNotBlank() },
                 "birthday".takeIf { birthday.isNotBlank() },
+                "company".takeIf { company.isNotBlank() },
             )
         )
     }
@@ -94,291 +112,211 @@ fun ContactForm(
             phone != (initial?.phone ?: prefill) ||
             email != initial?.email.orEmpty() ||
             company != initial?.company.orEmpty() ||
-            others != initial?.otherNumbers.orEmpty() ||
+            others != before ||
             photo != initial?.photo ||
-            birthday != initial?.birthday.orEmpty()
-    val phoneValid = validMobile(phone)
-    val othersValid = others.all { it.isBlank() || validMobile(it) }
-    val nameValid = name.isNotBlank()
-    val emailValid =
-        email.isBlank() || android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
+            birthday != initial?.birthday.orEmpty() ||
+            line.isNotEmpty() ||
+            note.isNotBlank()
+    val emailValid = email.isBlank() || Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
     val nameFocus = remember { FocusRequester() }
+    val phoneFocus = remember { FocusRequester() }
     val emailFocus = remember { FocusRequester() }
-    val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val guard = LocalLeaveGuard.current
     UnsavedEdits(dirty || saving) { if (!saving) confirmDiscard = true }
-
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(Modifier.height(16.dp))
-            Box {
-                val picked = bytes
-                val image =
-                    remember(picked) {
-                        picked?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
-                    }
-                Box(
-                    Modifier.clip(CircleShape)
-                        .clickable(onClickLabel = "Choose a photo", role = Role.Button) {
-                            picker.launch(
-                                PickVisualMediaRequest(
-                                    ActivityResultContracts.PickVisualMedia.ImageOnly
-                                )
-                            )
-                        }
-                        .semantics { contentDescription = "Contact photo" }
-                ) {
-                    if (image != null)
-                        Image(
-                            image,
-                            null,
-                            Modifier.size(84.dp),
-                            contentScale = ContentScale.Crop,
-                        )
-                    else Face(Person("", name, "", hue = hue, photo = photo), 84.dp)
-                }
-                if (showBird)
-                    Bird(Modifier.align(Alignment.BottomEnd).offset(x = 18.dp).size(38.dp))
+    // A field that was just added is the one to write in.
+    var added by remember { mutableStateOf("") }
+    @Composable
+    fun Modifier.asked(key: String, focus: FocusRequester = remember { FocusRequester() }): Modifier {
+        LaunchedEffect(Unit) {
+            if (added == key) {
+                added = ""
+                focus.requestFocus()
             }
-            Row {
-                TextButton({
-                    picker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                }) {
-                    Text(if (photo == null) "Add photo" else "Change photo")
+        }
+        return focusRequester(focus)
+    }
+
+    fun save() {
+        attempted = true
+        val wrong =
+            when {
+                name.isBlank() -> nameFocus
+                !validMobile(phone) -> phoneFocus
+                others.any { it.isNotBlank() && !validMobile(it) } -> return
+                !emailValid -> emailFocus
+                else -> null
+            }
+        if (wrong != null) {
+            wrong.requestFocus()
+            keyboard?.show()
+            return
+        }
+        focusManager.clearFocus()
+        keyboard?.hide()
+        onSave(
+            Person(
+                initial?.id ?: UUID.randomUUID().toString(),
+                name.trim(),
+                phone.trim(),
+                email.trim(),
+                company.trim(),
+                birthday.trim(),
+                hue,
+                others.map(String::trim).filter(String::isNotEmpty),
+                photo = photo,
+            ),
+            bytes,
+            Beside(line, note.trim()),
+        )
+    }
+
+    when (sheet) {
+        "colour" ->
+            ChirlSheet("Pick a colour", { sheet = "" }) {
+                Colours(name, hue) {
+                    hue = it
+                    sheet = ""
                 }
-                if (photo != null)
-                    TextButton({
+            }
+        "line" ->
+            ChirlSheet("Call from", { sheet = "" }) {
+                LineChoices(line, "" to "Same as other calls") {
+                    line = it
+                    sheet = ""
+                }
+            }
+        "note" ->
+            ChirlSheet("Note", { sheet = "" }, "Only you see this.") {
+                WordsBox("What to remember", note, { note = it })
+                BigButton("Done", icon = Glyph.Check) { sheet = "" }
+            }
+    }
+
+    FootPage({
+        saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        BigButton(if (saving) "Saving" else if (initial == null) "Save contact" else "Save changes", enabled = !saving, icon = Glyph.Check, tap = ::save)
+    }) {
+        Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 18.dp), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
+            val picked = bytes
+            val image = remember(picked) { picked?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+            val size = if (cramped()) 72.dp else 96.dp
+            Box(
+                Modifier.clip(Corners.Bar)
+                    .clickable(onClickLabel = "Choose a photo", role = Role.Button, onClick = pick)
+                    .semantics { contentDescription = "Contact photo" }
+            ) {
+                if (image != null) Image(image, null, Modifier.size(size).clip(Corners.Bar), contentScale = ContentScale.Crop)
+                else Face(Person("", name, "", hue = hue, photo = photo), size)
+            }
+            Column {
+                QuietButton(if (photo == null) "Add photo" else "Change photo", icon = Glyph.Image, tap = pick)
+                // A photo covers the colour, so there is nothing to choose.
+                if (photo == null) WordLink("Or pick a colour", Glyph.Palette) { sheet = "colour" }
+                else
+                    WordLink("Remove photo", Glyph.Close) {
                         photo = null
                         bytes = null
-                    }) {
-                        Text("Remove photo")
                     }
             }
-            if (photoError)
-                Text("Couldn’t read this photo.", color = MaterialTheme.colorScheme.error)
-            // A photo covers the colour, so there is nothing to choose.
-            if (photo == null) Row(
-                Modifier.padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                hues().forEachIndexed { i, (color) ->
-                    Box(
-                        Modifier.size(48.dp)
-                            .selectable(hue == i, role = Role.RadioButton) { hue = i }
-                            .semantics { contentDescription = "Avatar color ${i + 1}" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier.size(32.dp)
-                                .then(
-                                    if (hue == i)
-                                        Modifier.border(
-                                            2.dp,
-                                            MaterialTheme.colorScheme.primary,
-                                            CircleShape,
-                                        )
-                                    else Modifier
-                                )
-                                .padding(4.dp)
-                                .background(color, CircleShape)
-                        )
-                    }
-                }
-            }
-            ConnectField(
-                name,
-                { name = it },
-                "Full name",
-                Modifier.fillMaxWidth(),
-                error = attempted && !nameValid,
-                errorText = if (attempted && !nameValid) "Enter a name" else null,
-                imeAction = ImeAction.Next,
-                focusRequester = nameFocus,
+        }
+        if (photoError) Text("Couldn’t read this photo.", Modifier.padding(start = 4.dp, bottom = 12.dp), color = MaterialTheme.colorScheme.error)
+        val next = KeyboardOptions(imeAction = ImeAction.Next)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FieldBox(
+                Glyph.Person, "Name", name, { name = it }, Modifier.focusRequester(nameFocus),
+                "Enter a name".takeIf { attempted && name.isBlank() },
+                next.copy(capitalization = KeyboardCapitalization.Words),
             )
-            Spacer(Modifier.height(16.dp))
-            ConnectField(
-                phone,
-                { phone = it },
-                "Mobile number",
-                Modifier.fillMaxWidth(),
-                keyboardType = KeyboardType.Phone,
-                imeAction = ImeAction.Next,
-                error = attempted && !phoneValid,
-                errorText = if (attempted && !phoneValid) "Check the mobile number" else null,
-                focusRequester = focus,
+            FieldBox(
+                Glyph.Phone, "Number", phone, { phone = it }, Modifier.focusRequester(phoneFocus),
+                "Check this number".takeIf { attempted && !validMobile(phone) },
+                next.copy(keyboardType = KeyboardType.Phone),
             )
             others.forEachIndexed { i, value ->
-                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ConnectField(
-                        value,
-                        { v -> others = others.toMutableList().also { it[i] = v } },
-                        "Another number",
-                        Modifier.weight(1f),
-                        keyboardType = KeyboardType.Phone,
-                        error = attempted && value.isNotBlank() && !validMobile(value),
-                        errorText =
-                            if (attempted && value.isNotBlank() && !validMobile(value))
-                                "Check this number"
-                            else null,
-                    )
-                    SpringIconButton({ others = others.filterIndexed { n, _ -> n != i } }) {
-                        Icon(Glyph.Close, "Remove this number")
-                    }
-                }
-            }
-            if (others.size < 8)
-                QuickAction("Add number", Glyph.Phone, Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    others = others + ""
-                }
-            listOf(
-                    Triple("email", "Add email", Glyph.Mail),
-                    Triple("company", "Add company", Glyph.Shop),
-                    Triple("birthday", "Add birthday", Glyph.Cake),
-                )
-                .forEach { (key, title, icon) ->
-                    if (key in expanded) {
-                        val value =
-                            when (key) {
-                                "email" -> email
-                                "company" -> company
-                                else -> birthday
-                            }
-                        ConnectField(
-                            value,
-                            { v ->
-                                when (key) {
-                                    "email" -> email = v
-                                    "company" -> company = v
-                                    else -> birthday = v
-                                }
-                            },
-                            when (key) {
-                                "email" -> "Email"
-                                "company" -> "Company"
-                                else -> "Birthday"
-                            },
-                            Modifier.fillMaxWidth().padding(top = 8.dp),
-                            keyboardType =
-                                if (key == "email") KeyboardType.Email else KeyboardType.Text,
-                            focusRequester = if (key == "email") emailFocus else null,
-                            error = key == "email" && attempted && !emailValid,
-                            errorText =
-                                if (key == "email" && attempted && !emailValid)
-                                    "Check the email address"
-                                else null,
-                        )
-                    } else
-                        QuickAction(title, icon, Modifier.fillMaxWidth()) {
-                            expanded = expanded + key
-                        }
-                }
-            Text(
-                "Saved privately in Chirl on this device",
-                Modifier.padding(top = 14.dp, bottom = 18.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            saveError?.let {
-                Text(
-                    it,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(bottom = 8.dp),
+                FieldBox(
+                    Glyph.Phone, "Another number", value, { v -> others = others.toMutableList().also { it[i] = v } }, Modifier.asked("number"),
+                    "Check this number".takeIf { attempted && value.isNotBlank() && !validMobile(value) },
+                    next.copy(keyboardType = KeyboardType.Phone),
+                    trail = {
+                        SpringIconButton({ others = others.filterIndexed { n, _ -> n != i } }, Modifier.padding(end = 8.dp)) { Icon(Glyph.Close, "Remove this number") }
+                    },
                 )
             }
-        }
-        ActionTray {
-            SpringButton(
-                onClick = {
-                    attempted = true
-                    when {
-                        !nameValid -> {
-                            nameFocus.requestFocus()
-                            keyboard?.show()
-                        }
-                        !phoneValid -> {
-                            focus.requestFocus()
-                            keyboard?.show()
-                        }
-                        !othersValid -> Unit
-                        !emailValid -> {
-                            emailFocus.requestFocus()
-                            keyboard?.show()
-                        }
-                        else -> {
-                            focusManager.clearFocus()
-                            keyboard?.hide()
-                            onSave(
-                                Person(
-                                    initial?.id ?: UUID.randomUUID().toString(),
-                                    name.trim(),
-                                    phone.trim(),
-                                    email.trim(),
-                                    company.trim(),
-                                    birthday.trim(),
-                                    hue,
-                                    others.map(String::trim).filter(String::isNotEmpty),
-                                    photo = photo,
-                                ),
-                                bytes,
-                            )
-                        }
+            if ("email" in expanded)
+                FieldBox(
+                    Glyph.Mail, "Email", email, { email = it }, Modifier.asked("email", emailFocus),
+                    "Check the email address".takeIf { attempted && !emailValid },
+                    next.copy(keyboardType = KeyboardType.Email),
+                )
+            if ("birthday" in expanded) FieldBox(Glyph.Cake, "Birthday, such as 12 March", birthday, { birthday = it }, Modifier.asked("birthday"), options = next)
+            if ("company" in expanded)
+                FieldBox(Glyph.Shop, "Company", company, { company = it }, Modifier.asked("company"), options = next.copy(capitalization = KeyboardCapitalization.Words))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                @Composable
+                fun Add(label: String, key: String, act: () -> Unit) =
+                    QuietButton(label, icon = Glyph.Plus, says = "Add ${label.lowercase()}") {
+                        added = key
+                        act()
                     }
-                },
-                enabled = !saving,
-                modifier = Modifier.heightIn(min = ACTION),
-            ) {
-                if (saving)
-                    CircularProgressIndicator(
-                        Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp,
-                    )
-                else {
-                    Icon(Glyph.Check, null)
-                    Spacer(Modifier.width(10.dp))
-                    Text(if (initial == null) "Save contact" else "Save changes")
+                if (others.size < NUMBERS) Add("Number", "number") { others = others + "" }
+                listOf("Email", "Birthday", "Company").forEach { label ->
+                    val key = label.lowercase()
+                    if (key !in expanded) Add(label, key) { expanded = expanded + key }
                 }
             }
         }
+        if (initial == null) {
+            val sims = remember { accounts(context).map { it.key to lineLabel(context, it) } }
+            SectionHead("Only in Chirl", Modifier.padding(top = 4.dp))
+            if (sims.size > 1)
+                KnownRow(
+                    Glyph.Sim,
+                    "Call from",
+                    if (line.isEmpty()) "Same as other calls" else if (line == ASK) "Ask each time" else sims.find { it.first == line }?.second ?: "Missing SIM",
+                    trail = { Onward() },
+                ) {
+                    sheet = "line"
+                }
+            KnownRow(Glyph.Note, "Note", note.trim().ifEmpty { "Nothing yet" }, trail = { Onward() }) { sheet = "note" }
+        }
+        Footnote("Saved privately on this phone.")
     }
     if (confirmDiscard)
-        AlertDialog(
-            onDismissRequest = {
+        ChirlDialog(
+            if (initial == null) "Discard contact?" else "Discard changes?",
+            "Discard",
+            "Keep editing",
+            cancel = {
                 confirmDiscard = false
                 guard.stay()
             },
-            title = { Text("Discard contact?") },
-            text = { Text("Your unsaved changes will be lost.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmDiscard = false
-                        onBack()
-                    }
-                ) {
-                    Text("Discard")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        confirmDiscard = false
-                        guard.stay()
-                    }
-                ) {
-                    Text("Keep editing")
-                }
-            },
-        )
+            text = { Text("What you changed is not saved.") },
+        ) {
+            confirmDiscard = false
+            onBack()
+        }
 }
+
+/** The colours a person can have, each on the face it would give them. */
+@Composable
+private fun Colours(name: String, hue: Int, choose: (Int) -> Unit) =
+    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        hues().forEachIndexed { i, colour ->
+            Box(
+                Modifier.clip(Corners.Note)
+                    .then(if (hue == i) Modifier.background(MaterialTheme.colorScheme.surfaceContainer).border(2.dp, MaterialTheme.colorScheme.primary, Corners.Note) else Modifier)
+                    .selectable(hue == i, role = Role.RadioButton) { choose(i) }
+                    .semantics { contentDescription = "Colour ${i + 1}" }
+                    .padding(12.dp)
+            ) {
+                // A face without a name has no colour yet, so the colour itself stands there.
+                if (name.isBlank()) Box(Modifier.size(64.dp).background(colour.shape, Corners.Row))
+                else Face(Person("", name, "", hue = i), 64.dp)
+            }
+        }
+    }
 
 internal fun validMobile(raw: String): Boolean {
     val number = raw.trim()
@@ -393,95 +331,3 @@ internal fun initials(name: String): String =
         .take(2)
         .mapNotNull { it.firstOrNull()?.uppercase() }
         .joinToString("")
-
-@Composable
-fun ConnectField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    modifier: Modifier = Modifier,
-    keyboardType: KeyboardType = KeyboardType.Text,
-    imeAction: ImeAction = ImeAction.Done,
-    error: Boolean = false,
-    errorText: String? = null,
-    focusRequester: FocusRequester? = null,
-) {
-    Column(modifier) {
-        OutlinedTextField(
-            value,
-            onValueChange,
-            label = { Text(label) },
-            modifier =
-                Modifier.fillMaxWidth()
-                    .then(
-                        if (focusRequester != null) Modifier.focusRequester(focusRequester)
-                        else Modifier
-                    ),
-            singleLine = true,
-            isError = error,
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
-            shape = RoundedCornerShape(16.dp),
-            colors =
-                OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    focusedLabelColor = MaterialTheme.colorScheme.primary,
-                ),
-        )
-        if (errorText != null)
-            Text(
-                errorText,
-                Modifier.padding(start = 8.dp, top = 6.dp),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-    }
-}
-
-@Composable
-fun QuickAction(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier.heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-        Text(
-            label,
-            Modifier.weight(1f).padding(start = 18.dp),
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Icon(Glyph.Plus, null, tint = MaterialTheme.colorScheme.primary)
-    }
-}
-
-@Composable
-fun SimSelector(
-    availableLabels: List<String>,
-    selected: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (availableLabels.size > 1)
-        Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            availableLabels.forEachIndexed { i, label ->
-                PickChip(label, selected == i) { onSelect(i) }
-            }
-        }
-}
-
-@Composable
-fun ActionTray(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    // One row when everything fits, more rows with very large text.
-    FlowRow(
-        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
-}

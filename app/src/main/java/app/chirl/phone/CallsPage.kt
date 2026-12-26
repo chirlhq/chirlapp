@@ -105,6 +105,8 @@ fun CallsScreen(
     PageHead(end = if (denied) null else ({ CallsMenu(lines, filter, model.places::callFilter, go) }))
     var asking by remember { mutableStateOf<List<Interaction>?>(null) }
     asking?.let { CallMenu(it, state, model, go) { asking = null } }
+    var saving by rememberSaveable { mutableStateOf<String?>(null) }
+    saving?.let { SaveSheet(it, state, go) { saving = null } }
     val hold = { calls: List<Interaction> -> asking = calls }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Roomy keys, but the list they filter keeps about a third.
@@ -117,7 +119,7 @@ fun CallsScreen(
                 val book = remember(state.calls, state.events, state.silenced, filter) { callBook(state, filter) }
                 if (open) KeypadHead(::close)
                 if (open && typed.number.isNotEmpty())
-                    Matches(state, typed, { go(Screen(Page.Timeline, it.id)) }) { go(Screen(Page.NewNumber, it)) }
+                    Matches(state, typed, { go(Screen(Page.Timeline, it.id)) }) { saving = it }
                 else if (denied && !open) NoAccess(go)
                 // On its side there is only room for a heading, and that says nothing.
                 else if (open && lying()) Spacer(Modifier)
@@ -422,10 +424,15 @@ internal fun CallMenu(calls: List<Interaction>, state: AppState, model: ConnectM
     val name = person?.name ?: if (call.number.isBlank()) "Private caller" else displayNumber(call.number)
     var blocking by remember { mutableStateOf(false) }
     if (blocking) {
-        BlockDialog(name, close) {
+        BlockSheet(person?.name, call.number, close) {
             close()
             model.block(call.number, true)
         }
+        return
+    }
+    var saving by remember { mutableStateOf(false) }
+    if (saving) {
+        SaveSheet(call.number, state, go, close)
         return
     }
     @Composable
@@ -438,7 +445,7 @@ internal fun CallMenu(calls: List<Interaction>, state: AppState, model: ConnectM
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (call.number.isNotBlank()) {
                 Item(Glyph.Message, "Message") { go(Screen(Page.Chat, call.number)) }
-                if (person == null) Item(Glyph.AddPerson, "Save as contact") { go(Screen(Page.NewNumber, call.number)) }
+                if (person == null) SheetRow(Glyph.AddPerson, "Save this number") { saving = true }
                 Item(Glyph.Bell, "Remind me to call") { go(Screen(Page.Reminder, call.personId.ifEmpty { call.number }, "call:" + call.id)) }
                 Item(Glyph.Copy, "Copy number") {
                     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Phone number", call.number))

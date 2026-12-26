@@ -78,6 +78,16 @@ internal fun MediaTile(
         }
         return
     }
+    // The size is fixed, so a photo that loads late does not move the conversation.
+    PhotoTile(media, Modifier.padding(bottom = 4.dp).size(240.dp), shape, report)
+}
+
+/** A photo from a text, cut to the room it gets. A tap opens all of it. */
+@Composable
+internal fun PhotoTile(media: Media, modifier: Modifier, shape: Shape, report: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
     var missing by remember(media.id) { mutableStateOf(false) }
     val bitmap by
         produceState(thumbnails.get(media.id), media.id) {
@@ -86,13 +96,13 @@ internal fun MediaTile(
                     loadPhoto(context, media.id, 720)?.also { thumbnails.put(media.id, it) }
             missing = value == null
         }
-    // The size is fixed, so a photo that loads late does not move the conversation.
     Box(
-        Modifier.padding(bottom = 4.dp)
-            .size(240.dp)
+        modifier
             .clip(shape)
             .background(colors.surfaceContainer)
-            .clickable(enabled = bitmap != null, onClickLabel = "Open photo", onClick = ::open),
+            .clickable(enabled = bitmap != null, onClickLabel = "Open photo") {
+                scope.launch { if (!openMedia(context, media)) report("No app on this phone can open this photo.") }
+            },
         contentAlignment = Alignment.Center,
     ) {
         bitmap?.let {

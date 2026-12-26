@@ -38,5 +38,5 @@ internal object PreviewData {
 @Preview(showBackground = true, widthDp = 390, heightDp = 720)
 @Composable
 private fun ContactPreview() {
-    ConnectTheme { ContactForm({ _, _ -> }, false, null, {}) }
+    ConnectTheme { ContactForm({ _, _, _ -> }, false, null, {}) }
 }

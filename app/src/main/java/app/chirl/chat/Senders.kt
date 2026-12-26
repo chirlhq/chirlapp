@@ -2,8 +2,6 @@ package app.chirl.chat
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -80,11 +78,7 @@ private fun senderIcon(conversation: Conversation, lane: Lane, payment: Payment?
 @Composable
 internal fun GroupFace(members: List<String>, state: AppState, size: Dp = 52.dp) {
     if (members.size < 2) return Face(null, size, group = true)
-    Box(Modifier.size(size)) {
-        val each = size * .7f
-        Face(state.owner(members[0]), each, number = members[0])
-        Box(Modifier.align(Alignment.BottomEnd)) { Face(state.owner(members[1]), each, number = members[1]) }
-    }
+    Overlap(size, { Face(state.owner(members[0]), it, number = members[0]) }) { Face(state.owner(members[1]), it, number = members[1]) }
 }
 
 /** The newest text in one line. A bank and a code say it shorter than the text does. */

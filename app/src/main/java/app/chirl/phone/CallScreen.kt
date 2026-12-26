@@ -196,7 +196,7 @@ internal fun VoiceScreen(
     if (ringing && person == null) WatchReply(call, number, unlocked)
     var blocking by remember(call) { mutableStateOf(false) }
     if (blocking && ringing)
-        BlockDialog(shown, { blocking = false }) {
+        BlockSheet(person?.name, number, { blocking = false }) {
             blocking = false
             save(context, "Blocked") { BlockList(it).block(number) }
             if (call.state == Call.STATE_RINGING) call.reject(false, null)

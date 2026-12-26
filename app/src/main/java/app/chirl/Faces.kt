@@ -125,16 +125,15 @@ internal fun Face(
     shape: Shape? = null,
     modifier: Modifier = Modifier,
     number: String = "",
-    /** Dark on light turned round, for a face on its own colour. */
-    flip: Boolean = false,
+    /** The one on the person's own page. Faces travel to it, so none ever starts from there. */
+    end: Boolean = false,
 ) {
     val unsaved = person == null || person.unsaved
     val service = unsaved && app.chirl.smart.isService(number.ifBlank { person?.phone.orEmpty() })
     val colors = MaterialTheme.colorScheme
     val hue =
         if (service) nobody() else hueOf(person)
-    val back = if (flip) hue.ink else hue.shape
-    val ink = if (flip) hue.shape else hue.ink
+    val ink = hue.ink
     val outline =
         shape
             // A business is not a person, so it gets the square tile that other things get.
@@ -145,10 +144,10 @@ internal fun Face(
     val id = person?.id.orEmpty()
     Box(
         modifier
-            .then(if (trail != null && !flip && id.isNotEmpty()) Modifier.onPlaced { trail.mark(id, it) } else Modifier)
+            .then(if (trail != null && !end && id.isNotEmpty()) Modifier.onPlaced { trail.mark(id, it) } else Modifier)
             .size(size)
             .clip(outline)
-            .background(back),
+            .background(hue.shape),
         contentAlignment = Alignment.Center,
     ) {
         when {

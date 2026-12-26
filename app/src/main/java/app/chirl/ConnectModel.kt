@@ -691,8 +691,18 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
         viewModelScope.launch { if (profile.saveNote(note, delete)) done() }
     }
 
-    fun add(person: Person, photo: ByteArray? = null, done: () -> Unit) {
-        viewModelScope.launch { if (profile.add(person, photo)) done() }
+    fun add(person: Person, photo: ByteArray? = null, beside: Beside = Beside(), done: () -> Unit) {
+        viewModelScope.launch {
+            if (!profile.add(person, photo)) return@launch
+            if (beside.line.isNotEmpty())
+                profile.change { it.copy(callLines = it.callLines + person.numbers.map { n -> addressKey(n) to beside.line }) }
+            if (beside.note.isNotEmpty()) {
+                val note = Note(java.util.UUID.randomUUID().toString(), person.id, beside.note, System.currentTimeMillis())
+                // The contact is saved. Its note must not be lost in silence.
+                if (!profile.saveNote(note, false)) notices.fail("The contact is saved, but its note is not.")
+            }
+            done()
+        }
     }
 
     fun addAll(people: List<Person>, photos: Map<String, ByteArray>, done: () -> Unit) {

@@ -177,9 +177,8 @@ fun ConnectApp(model: ConnectModel) {
                     val band by
                         androidx.compose.animation.animateColorAsState(
                             when (shown?.page.takeUnless { wide }) {
-                                Page.Timeline -> state.directory.person(shown?.id)?.let { hueOf(it).shape } ?: colors.background
-                                Page.Unknown -> hueOf(null).shape
-                                // The top of a chat has a quiet ground of its own.
+                                // The top of a person and of a chat has a quiet ground of its own.
+                                Page.Timeline -> if (state.directory.person(shown?.id) != null) colors.surfaceContainerLow else colors.background
                                 Page.Chat -> colors.surfaceContainerLow
                                 else -> colors.background
                             },
@@ -334,12 +333,9 @@ fun ConnectApp(model: ConnectModel) {
                                 else
                                     ContactForm(
                                         initial = original,
-                                        prefill =
-                                            if (route.page == Page.NewNumber)
-                                                route.id.orEmpty()
-                                            else "",
-                                        onSave = { person, photo ->
-                                            model.add(person, photo) {
+                                        prefill = (if (route.page == Page.EditContact) route.item else route.id).orEmpty(),
+                                        onSave = { person, photo, beside ->
+                                            model.add(person, photo, beside) {
                                                 if (
                                                     nav.currentBackStackEntry == entry
                                                 ) {
@@ -356,7 +352,6 @@ fun ConnectApp(model: ConnectModel) {
                                                 }
                                             }
                                         },
-                                        showBird = prefs.suggestions,
                                         saving = state.saving,
                                         saveError = state.error,
                                         onBack = { nav.popBackStack() },
@@ -400,7 +395,7 @@ fun ConnectApp(model: ConnectModel) {
                             }
                         }
                     }
-                    // A person's page carries its colour up behind the clock.
+                    // The ground of a page's top runs up behind the clock.
                     Column(
                         Modifier.background(if (wide) colors.surfaceContainerLow else band).statusBarsPadding()
                             // On its side, a phone has its camera or its buttons at one end.
