@@ -35,7 +35,15 @@ private val Sentences = KeyboardOptions(capitalization = KeyboardCapitalization.
 
 /** A grey box with its question on top and large words. For the one thing a page asks for. */
 @Composable
-internal fun WordsBox(label: String, text: String, change: (String) -> Unit, modifier: Modifier = Modifier, problem: String? = null) {
+internal fun WordsBox(
+    label: String,
+    text: String,
+    change: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    problem: String? = null,
+    /** A quiet line under the words, such as how long they are. */
+    foot: String? = null,
+) {
     val colors = MaterialTheme.colorScheme
     val large = MaterialTheme.typography.titleLarge
     Surface(Modifier.fillMaxWidth(), shape = Corners.Note, color = colors.surfaceContainer) {
@@ -53,6 +61,8 @@ internal fun WordsBox(label: String, text: String, change: (String) -> Unit, mod
             Column(Modifier.heightIn(min = 112.dp).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 20.dp), Arrangement.spacedBy(8.dp)) {
                 Text(problem ?: label, Modifier.silent(), style = MaterialTheme.typography.bodyMedium, color = if (problem != null) colors.error else colors.onSurfaceVariant)
                 field()
+                if (foot != null)
+                    Text(foot, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
     }

@@ -130,27 +130,16 @@ internal fun ScheduleScreen(
                     if (text.isEmpty()) 0
                     else android.telephony.SmsMessage.calculateLength(text, false)[0]
                 }
-            OutlinedTextField(
+            WordsBox(
+                "Message",
                 text,
                 {
                     text = it
                     empty = false
                 },
-                Modifier.fillMaxWidth(),
-                label = { Text("Message") },
-                minLines = 3,
-                maxLines = 8,
-                isError = empty,
-                supportingText = {
-                    Text(
-                        when {
-                            empty -> "Write a message"
-                            parts > 1 -> "${text.length} characters, sends as $parts texts"
-                            else -> "${text.length} characters"
-                        }
-                    )
-                },
-                shape = Corners.button(56.dp),
+                problem = if (empty) "Write a message" else null,
+                // One text is the usual case, and says nothing about its length.
+                foot = if (parts > 1) "${text.length} characters, sends as $parts texts" else null,
             )
             WhenPicker(chosen, "Send at")
             ReliabilityNotice(
