@@ -84,6 +84,7 @@ internal fun LookSamples() {
                 choose = {},
             ) { if (it < 2) repeat(it + 1) { Bird(Modifier.size(24.dp)) } }
             WordsBox("Remind me to", "Ask Mum about the locker", {})
+            WordsBox("Message", "Running late, start without me", {}, foot = "180 characters, sends as 2 parts")
             Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(4.dp)) {
                 ChoiceTile("In 1 hour", "14:04", false, Modifier.weight(1f).fillMaxHeight()) {}
                 ChoiceTile("Tomorrow", "18:30", true, Modifier.weight(1f).fillMaxHeight()) {}

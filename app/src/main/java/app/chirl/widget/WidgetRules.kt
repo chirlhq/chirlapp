@@ -22,5 +22,12 @@ internal fun namesFit(height: Int, fontScale: Float): Boolean = height - 28 - 6 
 /** On a narrow widget the words need the room of the face. */
 internal fun faceFits(width: Int): Boolean = width >= 250
 
+/** How many lines of words stand whole in a reminder of this height, from one to three. */
+internal fun wholeLines(height: Int, fontScale: Float): Int =
+    ((height - 2 * edge(height, 16)) / (22 * fontScale)).toInt().coerceIn(1, 3)
+
+/** A low widget gives up its edge first, to keep the tap targets whole. */
+internal fun edge(height: Int, most: Int): Int = ((height - 56) / 2).coerceIn(4, most)
+
 internal fun nextReminder(items: List<Reminder>) =
     items.filter { it.pending }.minByOrNull { it.dueAt }

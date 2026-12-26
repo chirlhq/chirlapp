@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -109,7 +110,9 @@ internal fun Rail(page: Page, badges: Map<Page, Int>, pop: () -> Float, go: (Scr
                                 )
                             }
                         }
-                        Text(tabName(tab), maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                        // Large text must not cut "Messages" in a narrow rail.
+                        val style = MaterialTheme.typography.labelMedium
+                        Text(tabName(tab), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(style.fontSize * .7f, style.fontSize), style = style)
                     }
                 }
             }

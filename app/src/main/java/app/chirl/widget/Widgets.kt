@@ -98,17 +98,19 @@ object Widgets {
         val ids = manager.getAppWidgetIds(provider(context, dial))
         if (ids.isEmpty()) return
         // Two widgets of one kind may differ in size, but most are alike and are made once.
-        val made = HashMap<Boolean, RemoteViews>()
+        val made = HashMap<Pair<Boolean, Int>, RemoteViews>()
+        val fontScale = context.resources.configuration.fontScale
         for (id in ids) {
             val options = manager.getAppWidgetOptions(id)
             val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 80)
             val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 320)
-            val roomy = if (dial) namesFit(height, context.resources.configuration.fontScale) else faceFits(width)
-            val views = made.getOrPut(roomy) { if (dial) quickDial(context, known, roomy) else reminder(context, roomy) }
+            val roomy = if (dial) namesFit(height, fontScale) else faceFits(width)
+            val lines = if (dial) 0 else wholeLines(height, fontScale)
+            val views = made.getOrPut(roomy to lines) { if (dial) quickDial(context, known, roomy) else reminder(context, roomy, lines) }
             // Give up padding first on compact launchers to keep the tap targets intact.
             val density = context.resources.displayMetrics.density
             val most = if (dial) 14 else 16
-            val y = (((height - 56) / 2).coerceIn(4, most) * density).toInt()
+            val y = (edge(height, most) * density).toInt()
             val content = if (dial) 252 else 180
             val x = (((width - content) / 2).coerceIn(8, most) * density).toInt()
             val sized = RemoteViews(views)
@@ -209,7 +211,7 @@ class WidgetCallActivity : ComponentActivity() {
     }
 }
 
-internal suspend fun reminder(context: Context, roomy: Boolean = true): RemoteViews {
+internal suspend fun reminder(context: Context, roomy: Boolean = true, lines: Int = 2): RemoteViews {
     val items = runCatching {
         if (context.getSystemService(UserManager::class.java)?.isUserUnlocked == true) {
             when (val data = deviceRepositories(context).reminders.load()) {
@@ -241,9 +243,12 @@ internal suspend fun reminder(context: Context, roomy: Boolean = true): RemoteVi
         )
         setTextViewText(R.id.widget_title, title)
         setTextViewText(R.id.widget_due, due.orEmpty())
-        setViewVisibility(R.id.widget_due, if (due == null) View.GONE else View.VISIBLE)
+        setViewVisibility(R.id.widget_due, if (due == null || lines < 2) View.GONE else View.VISIBLE)
+        setInt(R.id.widget_title, "setMaxLines", if (due == null) lines.coerceAtMost(2) else (lines - 1).coerceAtLeast(1))
         setViewVisibility(R.id.widget_face, if (face == null) View.GONE else View.VISIBLE)
         face?.let { setImageViewBitmap(R.id.widget_face, portrait(context, it)) }
+        // Without a face the words begin at the round corner, so they step in a little.
+        if (face == null) setViewPadding(R.id.widget_body, (6 * context.resources.displayMetrics.density).toInt(), 0, 0, 0)
         setContentDescription(R.id.widget_body, listOfNotNull(title, who?.name, due).joinToString(", "))
         setOnClickPendingIntent(R.id.widget_body, action)
         // One tap finishes the next one. With nothing to finish, the button adds one instead.

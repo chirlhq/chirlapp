@@ -41,6 +41,15 @@ class WidgetRulesTest {
     }
 
     @Test
+    fun aReminderShowsOnlyWholeLines() {
+        assertEquals("what and when", 2, wholeLines(88, 1f))
+        assertEquals("what and when on one low row", 2, wholeLines(72, 1f))
+        assertEquals("a long one may take two lines", 3, wholeLines(110, 1f))
+        assertEquals("large text keeps what it is about", 1, wholeLines(88, 2f))
+        assertEquals("never nothing", 1, wholeLines(40, 2f))
+    }
+
+    @Test
     fun earliestPendingIncludesOverdueItems() {
         val done = Reminder("1", "Done", 1, completedAt = 2)
         val early = Reminder("2", "Early", 3, notified = true)
