@@ -145,7 +145,7 @@ internal fun ColumnScope.CodesList(state: AppState, go: (Screen) -> Unit, trash:
             rows(open)
         }
         if (over.isNotEmpty()) {
-            item(key = "over") { SectionHead("Used or ended", action = if (old.isEmpty()) null else "Delete old codes") { trash(old) {} } }
+            item(key = "over") { SectionHead("Copied or ended", action = if (old.isEmpty()) null else "Delete old codes") { trash(old) {} } }
             rows(over)
         }
         item(key = "foot") {
@@ -165,7 +165,7 @@ internal fun standWords(stand: CodeStand, sent: Long, copied: Long?, until: Long
     when (stand) {
         CodeStand.Open -> whenLabel(sent).removePrefix("at ")
         CodeStand.Copied -> "copied " + whenLabel(copied ?: sent)
-        CodeStand.Used -> "used " + whenLabel(copied ?: sent)
+        CodeStand.Used -> "copied " + whenLabel(copied ?: sent)
         CodeStand.Ended -> "ended " + whenLabel(until)
         // Its text never said how long it lasts, so only its age is certain.
         CodeStand.Old -> "sent " + whenLabel(sent)
