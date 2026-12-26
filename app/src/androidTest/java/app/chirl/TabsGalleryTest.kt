@@ -137,7 +137,7 @@ class TabsGalleryTest {
                 quiet.add(SilencedCall("+915555010171", ago(200), Silenced.Unknown))
                 quiet.add(SilencedCall("+915555010172", ago(82), Silenced.Unknown))
             }
-            Sample.state(prefs)
+            Sample.state(prefs).copy(silenced = quiet.load())
         }
         lateinit var model: ConnectModel
         ui.runOnUiThread { model = ConnectModel(tools.targetContext.applicationContext as android.app.Application, SavedStateHandle()) }

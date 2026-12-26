@@ -10,10 +10,12 @@ import app.chirl.Person
 import app.chirl.RowFeed
 import app.chirl.bindPeople
 import app.chirl.contacts
+import app.chirl.phone.SilencedCall
 import app.chirl.content
 import app.chirl.safeLoad
 import app.chirl.withActivity
 import app.chirl.withLists
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -38,6 +40,7 @@ internal class History(
     private val people: Feed<Person>,
     private val calls: Feed<Interaction>,
     private val messages: Feed<Interaction>,
+    private val silenced: suspend () -> List<SilencedCall> = { emptyList() },
     private val bind:
         (Content<List<Interaction>>, List<Person>) -> Content<List<Interaction>> = ::bindPeople,
 ) {
@@ -90,6 +93,16 @@ internal class History(
         return if (count == merged.count { it.id.startsWith("sms-") }) merged.content() else safeLoad(messages)
     }
 
+    /** Null when the list could not be read. The calls themselves are in the history either way. */
+    private suspend fun quiet(): List<SilencedCall>? =
+        try {
+            silenced()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+
     private suspend fun load(changes: Set<Change>) {
         val parts = changes.filterIsInstance<Change.Whole>().mapTo(HashSet()) { it.part }
         val ids = changes.filterIsInstance<Change.Row>().mapTo(HashSet()) { it.id }
@@ -105,7 +118,9 @@ internal class History(
                     val messages =
                         if (Part.Messages !in parts && ids.isNotEmpty()) async { rows(ids, before.messages) }
                         else read(Part.Messages, messages, before.messages)
-                    val known = AppState(people = people.await())
+                    // Read with the calls, so a silenced one never shows up as missed first.
+                    val quiet = if (Part.Calls in parts) quiet() ?: before.silenced else before.silenced
+                    val known = AppState(people = people.await(), silenced = quiet)
                     known
                         .copy(
                             // A new contact also names history that has not changed.
@@ -127,7 +142,7 @@ internal class History(
             if (calls != all.calls || messages != all.messages)
                 all = withContext(Dispatchers.Default) { all.copy(calls = calls, messages = messages).withActivity() }
             // Contacts set back to loading since this began, after access changed, wait for the next load.
-            else if (state.compareAndSet(now, now.copy(people = if (now.people !== before.people) now.people else all.people, calls = calls, messages = messages).withLists(all)))
+            else if (state.compareAndSet(now, now.copy(people = if (now.people !== before.people) now.people else all.people, calls = calls, silenced = all.silenced, messages = messages).withLists(all)))
                 return
         }
     }

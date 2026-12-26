@@ -83,7 +83,7 @@ internal fun ActivityFeed(state: AppState, model: ConnectModel, go: (Screen) -> 
     val failed = state.calls == Content.Retry || state.messages == Content.Retry
     val wanted = state.prefs?.suggestions == true
     val needs =
-        remember(state.events, state.reminders, state.prefs, state.payments, state.dues, state.conversations, now) { if (wanted) needs(state, now) else emptyList() }
+        remember(state.events, state.silenced, state.reminders, state.prefs, state.payments, state.dues, state.conversations, now) { if (wanted) needs(state, now) else emptyList() }
     val shown = needs.take(MOST)
     val coming = comingUp(state)
     // Nothing stands on the page twice.
@@ -252,7 +252,7 @@ private fun nudgeWords(nudge: Nudge, state: AppState, person: Person?): Pair<Str
         is Nudge.CallBack ->
             "Call ${name(displayNumber(nudge.call.number))} back?" to
                 remember(nudge, state.events, today) {
-                    val calls = unanswered(state.events, System.currentTimeMillis()).find { it.first().id == nudge.call.id } ?: listOf(nudge.call)
+                    val calls = unanswered(app.chirl.phone.heard(state.events, state.silenced), System.currentTimeMillis()).find { it.first().id == nudge.call.id } ?: listOf(nudge.call)
                     callSaid(calls, ZoneId.systemDefault(), today).words + afterWords(nudge.call, state.events)
                 }
         is Nudge.Reply -> "Reply to ${name(displayNumber(nudge.message.number))}?" to "They wrote " + whenLabel(nudge.message.timestamp)

@@ -72,6 +72,32 @@ class NeedsTest {
         assertEquals("a call that was put off", emptyList<Nudge>(), needs(chats(asked).copy(reminders = Content.Ready(listOf(later))), now))
     }
 
+    @Test
+    fun aCallThatWasKeptQuietAsksForNothing() {
+        fun quiet(number: String, time: Long) = app.chirl.phone.SilencedCall(number, time, app.chirl.phone.Silenced.Unknown)
+        val key = { number: String -> number.filterNot(Char::isWhitespace) }
+        // Android writes the call a moment before or after Chirl does.
+        val one = listOf(quiet("+1 555 0199", stranger.timestamp + 2_000))
+        assertEquals(listOf(akash, asked), app.chirl.phone.heard(listOf(akash, stranger, asked), one, key))
+        // The same number rang aloud a little later, once it was saved.
+        val again = stranger.copy(id = "call-4", timestamp = stranger.timestamp + 40_000)
+        assertEquals("one record is one call", listOf(again), app.chirl.phone.heard(listOf(again, stranger), one, key))
+        assertEquals("an hour later is another call", listOf(stranger), app.chirl.phone.heard(listOf(stranger), listOf(quiet("+15550199", stranger.timestamp + 3_600_000)), key))
+        val talked = stranger.copy(missed = false, label = "Incoming call, 2 min")
+        assertEquals("answered in spite of it", listOf(talked), app.chirl.phone.heard(listOf(talked), one, key))
+        val hidden = stranger.copy(id = "call-5", number = "", address = "")
+        assertEquals(emptyList<Interaction>(), app.chirl.phone.heard(listOf(hidden), listOf(quiet("", hidden.timestamp)), key))
+    }
+
+    @Test
+    fun needsAndNewsLeaveOutWhatWasKeptQuiet() {
+        // An address with letters stays as it is, so this needs nothing from Android.
+        val hushed = stranger.copy(number = "Caller", address = "Caller")
+        val state = state(listOf(akash, hushed)).copy(silenced = listOf(app.chirl.phone.SilencedCall("Caller", hushed.timestamp + 1_000, app.chirl.phone.Silenced.Unknown)))
+        assertEquals(listOf(Nudge.CallBack(akash)), needs(state, now))
+        assertEquals(listOf(listOf(akash)), news(state, now, today).missed)
+    }
+
     private val held = Planned("p", "+15550122", "On my way", at(0, 8), 1, hold = Hold.Late)
 
     @Test

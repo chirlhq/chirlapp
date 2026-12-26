@@ -1,5 +1,6 @@
 package app.chirl
 
+import app.chirl.phone.heard
 import app.chirl.reminders.Reminder
 import app.chirl.reminders.ReminderKind
 import app.chirl.reminders.pendingReminders
@@ -54,7 +55,7 @@ private const val TWO_DAYS = 2 * 24 * 3_600_000L
 private const val BILL_DAYS = 4L
 
 /**
- * What needs the person, the most important first: missed calls, reminders that are due, bills, and what comes
+ * What needs the person, the most important first: missed calls that rang, reminders that are due, bills, and what comes
  * today or tomorrow. A missed call ends when the two of you are in touch again.
  */
 internal fun needs(state: AppState, now: Long, zone: ZoneId = ZoneId.systemDefault()): List<Nudge> {
@@ -63,7 +64,7 @@ internal fun needs(state: AppState, now: Long, zone: ZoneId = ZoneId.systemDefau
     val dismissed = state.prefs?.dismissed.orEmpty()
     fun open(event: Interaction) = event.id !in covered && event.id !in dismissed && event.number.isNotBlank()
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val missed = unanswered(state.events, now).map { it.first() }
+    val missed = unanswered(heard(state.events, state.silenced), now).map { it.first() }
     val calls = missed.filter(::open).map { Nudge.CallBack(it) }
     val due = pending.filter { it.dueAt <= now }.map { Nudge.Remind(it, true) }
     val bills = state.toPay(today).filter { it.money.due!! <= today.plusDays(BILL_DAYS) && it.id !in covered }.map { Nudge.Bill(it) }
@@ -143,7 +144,8 @@ internal class News(
 /** Calls, texts, bills, reminders and texts that did not go out. Only the last week counts as new. */
 internal fun news(state: AppState, now: Long, today: LocalDate = LocalDate.now()): News {
     val dismissed = state.prefs?.dismissed.orEmpty()
-    val open = state.events.takeWhile { now - it.timestamp < WEEK }.filter { (it.missed || it.unread) && it.id !in dismissed }
+    // What Chirl kept quiet is listed in Calls. It is not news.
+    val open = heard(state.events.takeWhile { now - it.timestamp < WEEK }, state.silenced).filter { (it.missed || it.unread) && it.id !in dismissed }
     return News(
         open.filter { it.missed }.groupBy { it.personId.ifEmpty { it.address.ifEmpty { it.number } } }.values.toList(),
         (state.planned as? Content.Ready)?.value.orEmpty().filter { it.hold != Hold.None }.sortedByDescending { it.at },

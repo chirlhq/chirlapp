@@ -8,6 +8,8 @@ import app.chirl.Grant
 import app.chirl.Interaction
 import app.chirl.Person
 import app.chirl.content
+import app.chirl.phone.Silenced
+import app.chirl.phone.SilencedCall
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +33,8 @@ class HistoryTest {
         listOf(Interaction("call-1", "", "Missed call", "", "1", 5, address = "1"))
     }
 
+    private var quiet: suspend () -> List<SilencedCall> = { emptyList() }
+
     private fun TestScope.history() =
         History(
             backgroundScope,
@@ -41,6 +45,7 @@ class HistoryTest {
                 reads += "messages"
                 listOf(Interaction("sms-1", "", "Hi", "", "2", 9, address = "2")).content()
             },
+            { quiet() },
         ) { events, people ->
             if (events !is Content.Ready) events
             else
@@ -62,6 +67,20 @@ class HistoryTest {
         state.first { it.events.first().id == "call-2" }
         assertEquals(listOf("calls"), reads)
         assertEquals("p", shownCalls().single().personId)
+    }
+
+    @Test
+    fun silencedCallsArriveWithTheCallsAndOutliveAFailedRead() = runTest {
+        val one = SilencedCall("1", 5, Silenced.Unknown)
+        quiet = { listOf(one) }
+        val history = history()
+        history.reload(Part.Calls)
+        assertEquals(listOf(one), state.value.silenced)
+        quiet = { throw java.io.IOException() }
+        history.reload(Part.Calls)
+        assertEquals(listOf(one), state.value.silenced)
+        history.reload(Part.People)
+        assertEquals(listOf(one), state.value.silenced)
     }
 
     @Test

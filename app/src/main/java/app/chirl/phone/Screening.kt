@@ -10,6 +10,7 @@ import android.telecom.Connection
 import android.telecom.TelecomManager
 import app.chirl.Interaction
 import app.chirl.Preferences
+import app.chirl.addressKey
 import app.chirl.data.PrivateStore
 import app.chirl.deviceRepositories
 import app.chirl.initRegion
@@ -46,6 +47,27 @@ internal fun screen(
         prefs.silenceUnknown -> Silenced.Unknown
         else -> null
     }
+
+/** The two records of one call are made a moment apart. */
+private const val APART = 60_000L
+
+/** Whether this is the call that was kept quiet. The same caller may ring aloud a little later. */
+internal fun SilencedCall.near(time: Long) = kotlin.math.abs(this.time - time) <= APART
+
+/**
+ * [events] without the calls that Chirl kept quiet. They are listed under "Silenced for you", so they never
+ * also ask to be called back. Every list of missed calls starts from here, so that all of them agree.
+ */
+internal fun heard(events: List<Interaction>, silenced: List<SilencedCall>, key: (String) -> String = ::addressKey): List<Interaction> {
+    if (silenced.isEmpty()) return events
+    val missed = events.filter { it.missed }.groupBy { it.address }
+    // Each record stands for one call, the nearest one.
+    val quiet =
+        silenced.mapNotNullTo(HashSet()) { one ->
+            missed[key(one.number)]?.filter { one.near(it.timestamp) }?.minByOrNull { kotlin.math.abs(it.timestamp - one.time) }?.id
+        }
+    return if (quiet.isEmpty()) events else events.filterNot { it.id in quiet }
+}
 
 /**
  * Unsaved numbers that keep calling without ever being answered or called back. This is a hint for

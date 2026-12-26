@@ -120,7 +120,7 @@ class MissedCalls(private val context: Context) {
             // A call that was kept quiet must not make a sound afterwards either.
             val (quiet, loud) =
                 groups.entries.partition { (key, calls) ->
-                    silenced.any { addressKey(it.number) == key && it.time - calls.first().time in -5_000..60_000 }
+                    silenced.any { addressKey(it.number) == key && it.near(calls.first().time) }
                 }
             loud.forEach { post(it.value) }
             quiet.forEach { manager.cancel(tag(it.key), NOTIFICATION) }

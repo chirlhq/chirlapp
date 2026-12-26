@@ -26,7 +26,7 @@ internal fun NotificationsScreen(state: AppState, model: ConnectModel, go: (Scre
     val prefs = state.prefs ?: return
     val context = LocalContext.current
     val now = rememberNow()
-    val news = remember(state.events, state.planned, state.payments, state.dues, state.reminders, state.lanes, prefs, now / 60_000) { news(state, now) }
+    val news = remember(state.events, state.silenced, state.planned, state.payments, state.dues, state.reminders, state.lanes, prefs, now / 60_000) { news(state, now) }
     // Looking at the page is what makes it old news. The dot on the bell goes.
     LaunchedEffect(news.count) { model.change { it.copy(newsSeen = System.currentTimeMillis()) } }
     val events = news.missed.flatten() + news.texts.flatten()

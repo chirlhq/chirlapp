@@ -6,6 +6,7 @@ import app.chirl.phone.BlockList
 import app.chirl.widget.Widgets
 import android.app.Application
 import app.chirl.phone.MissedCalls
+import app.chirl.phone.SilencedCalls
 import app.chirl.model.Vault
 import app.chirl.data.BackupPlan
 import app.chirl.phone.CallSettings
@@ -72,7 +73,7 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
     private val graph = AppGraph.of(app)
     private val trash = Trash(app)
     private val history =
-        History(viewModelScope, state, repos.contacts, repos.calls, repos.messages)
+        History(viewModelScope, state, repos.contacts, repos.calls, repos.messages, silenced = SilencedCalls(app)::load)
     private val profile =
         Profile(state, repos.settings, repos.notes, repos.contacts, { history.reload(Part.People) }, fail = notices::fail)
     private val bin =

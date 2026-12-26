@@ -103,7 +103,6 @@ fun CallsScreen(
     val denied = state.calls is Content.Denied
     // Without the history there is nothing to filter, and search still finds people.
     PageHead(end = if (denied) null else ({ CallsMenu(lines, filter, model.places::callFilter, go) }))
-    val silenced = rememberSilenced(state)
     var asking by remember { mutableStateOf<List<Interaction>?>(null) }
     asking?.let { CallMenu(it, state, model, go) { asking = null } }
     val hold = { calls: List<Interaction> -> asking = calls }
@@ -115,7 +114,7 @@ fun CallsScreen(
                 // Held above the keypad's matches, so clearing the digits finds the list where it was. The
                 // keypad has a place of its own: its list has no chips and no faces to come back to.
                 val list = rememberKeptList(model.places, if (open) "calls.keypad" else "calls.$filter", state.calls is Content.Ready)
-                val book = remember(state.calls, state.events, silenced, filter) { callBook(state, silenced, filter) }
+                val book = remember(state.calls, state.events, state.silenced, filter) { callBook(state, filter) }
                 if (open) KeypadHead(::close)
                 if (open && typed.number.isNotEmpty())
                     Matches(state, typed, { go(Screen(Page.Timeline, it.id)) }) { go(Screen(Page.NewNumber, it)) }
@@ -169,14 +168,11 @@ private class CallBook(
     val days: List<Pair<String, List<List<Interaction>>>>,
 )
 
-private fun callBook(state: AppState, quiet: List<SilencedCall>, filter: String): CallBook {
+private fun callBook(state: AppState, filter: String): CallBook {
     val all = (state.calls as? Content.Ready)?.value.orEmpty()
     val now = System.currentTimeMillis()
-    val recent = quiet.filter { now - it.time < WEEK }
-    val times = recent.groupBy({ addressKey(it.number) }, { it.time })
-    // The two records of one call are made a moment apart.
-    fun silent(call: Interaction) = call.missed && times[call.address].orEmpty().any { kotlin.math.abs(it - call.timestamp) < 120_000 }
-    val heard = if (times.isEmpty()) all else all.filterNot(::silent)
+    val recent = state.silenced.filter { now - it.time < WEEK }
+    val heard = heard(all, recent)
     val waiting = notCalledBack(heard, now)
     val shown =
         when (filter) {
@@ -193,22 +189,6 @@ private fun callBook(state: AppState, quiet: List<SilencedCall>, filter: String)
         recent.distinctBy { it.number },
         callGroups(shown).groupBy { callDay(it.first().timestamp) }.toList(),
     )
-}
-
-@Composable
-private fun rememberSilenced(state: AppState): List<SilencedCall> {
-    val context = LocalContext.current
-    return produceState(emptyList<SilencedCall>(), state.calls) {
-            value =
-                try {
-                    SilencedCalls(context).load()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    emptyList()
-                }
-        }
-        .value
 }
 
 @Composable

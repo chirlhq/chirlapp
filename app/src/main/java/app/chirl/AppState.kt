@@ -18,6 +18,8 @@ data class AppState(
     val grants: Map<Access, Grant> = emptyMap(),
     val people: Content<List<Person>> = Content.Loading,
     val calls: Content<List<Interaction>> = Content.Loading,
+    /** Calls that did not ring, read together with [calls]. */
+    val silenced: List<app.chirl.phone.SilencedCall> = emptyList(),
     val messages: Content<List<Interaction>> = Content.Loading,
     val notes: Content<List<Note>> = Content.Loading,
     val reminders: Content<List<Reminder>> = Content.Loading,
