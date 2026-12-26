@@ -61,7 +61,7 @@ private fun addTile(context: Context, keypad: Boolean) =
     context.getSystemService(StatusBarManager::class.java).requestAddTileService(
         ComponentName(context, if (keypad) KeypadTile::class.java else SilenceTile::class.java),
         context.getString(if (keypad) R.string.widget_keypad else R.string.tile_silence),
-        Icon.createWithResource(context, if (keypad) R.drawable.ic_stat_keypad else R.drawable.ic_stat_shield),
+        Icon.createWithResource(context, if (keypad) R.drawable.ic_stat_keypad else R.drawable.ic_stat_bell_off),
         context.mainExecutor,
     ) {}
 

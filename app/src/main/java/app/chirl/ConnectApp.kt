@@ -670,9 +670,9 @@ private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit, head: 
 
 @Composable
 private fun badges(state: AppState): Map<Page, Int> =
-    remember(state.calls, state.conversations) {
+    remember(state.calls, state.silenced, state.conversations) {
         mapOf(
-            Page.Calls to (state.calls as? Content.Ready)?.value.orEmpty().count { it.unread },
+            Page.Calls to app.chirl.phone.heard((state.calls as? Content.Ready)?.value.orEmpty(), state.silenced).count { it.unread },
             Page.Messages to state.conversations.count { it.unread > 0 },
         )
     }
