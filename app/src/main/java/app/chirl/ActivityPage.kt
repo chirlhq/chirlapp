@@ -175,6 +175,7 @@ private fun TouchRow(event: Interaction, state: AppState, unread: Int, today: Lo
             lines = 1,
             fresh = fresh > 0,
             alert = event.missed,
+            color = lit(LocalBeside.current == event.destination()),
             click = if (known) ({ go(event.destination()) }) else null,
         )
     }

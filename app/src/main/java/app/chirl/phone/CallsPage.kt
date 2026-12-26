@@ -404,6 +404,7 @@ internal fun CallRow(calls: List<Interaction>, state: AppState, go: (Screen) -> 
             hold = hold,
             holdLabel = "More actions",
             alert = call.missed,
+            color = lit(LocalBeside.current == call.destination()),
         ) {
             if (call.number.isNotBlank() || person != null) go(call.destination()) else hold()
         }

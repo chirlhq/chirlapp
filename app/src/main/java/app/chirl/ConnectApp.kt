@@ -5,18 +5,10 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.text
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.animateFloatAsState
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -30,8 +22,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -45,10 +35,7 @@ import androidx.navigation.toRoute
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.draw.clip
 import androidx.navigation.NavBackStackEntry
-import kotlinx.coroutines.flow.drop
 
 /** The four tabs are pages of one screen, so opening a tab goes back to it and turns to that page. */
 private fun NavHostController.open(target: Screen, turn: (Page) -> Unit) {
@@ -102,6 +89,7 @@ fun ConnectApp(model: ConnectModel) {
     }
     var onTabs by remember { mutableStateOf(true) }
     var besidePlus by remember { mutableStateOf(false) }
+    val panes = twoPanes()
     val prefs = state.prefs
     val request = accessRequester(model::refresh)
     prefs?.let { LaunchedEffect(model) { model.places.firstLane(it.firstLane) } }
@@ -403,7 +391,7 @@ fun ConnectApp(model: ConnectModel) {
                             badges(state),
                             prefs.reducedMotion,
                             bars = !tabBars.covered && !tabBars.dialling,
-                            rail = wide,
+                            rail = wide || lying(),
                             go = open,
                         ) { page ->
                             holder.SaveableStateProvider(page.name) {
@@ -413,10 +401,16 @@ fun ConnectApp(model: ConnectModel) {
                         }
                     }
                     // A person's page carries its colour up behind the clock.
-                    Column(Modifier.background(band).statusBarsPadding()) {
+                    Column(
+                        Modifier.background(if (wide) colors.surfaceContainerLow else band).statusBarsPadding()
+                            // On its side, a phone has its camera or its buttons at one end.
+                            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal))
+                    ) {
                         app.chirl.phone.OngoingCall()
                         Row(Modifier.weight(1f)) {
-                        if (wide) Box(Modifier.width(LIST).fillMaxHeight()) { tabPages() }
+                        if (wide) CompositionLocalProvider(LocalBeside provides shown) {
+                            ListGround { Box(Modifier.width(listWidth()).fillMaxHeight()) { tabPages() } }
+                        }
                         CompositionLocalProvider(
                             LocalFaceTrail provides trail,
                             LocalPaneRoot provides (wide && nav.previousBackStackEntry?.toRoute<Screen>()?.page in tabs),
@@ -425,7 +419,7 @@ fun ConnectApp(model: ConnectModel) {
                         NavHost(
                             navController = nav,
                             startDestination = Screen(Page.Activity),
-                            modifier = Modifier.weight(1f).padding(top = if (wide) 20.dp else 0.dp, end = if (wide) 20.dp else 0.dp),
+                            modifier = Modifier.weight(1f).then(if (wide) Modifier.pane() else Modifier),
                             enterTransition = {
                                 motion.enter()
                             },
@@ -486,7 +480,12 @@ fun ConnectApp(model: ConnectModel) {
                     .wrapContentHeight(androidx.compose.ui.Alignment.Bottom)
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(bottom = if (onTabs) 152.dp else if (besidePlus) PlusPlace.Bottom + 2.dp else 72.dp, end = if (besidePlus) PlusPlace.Beside else 0.dp),
+                    .padding(
+                        // Beside a list it stands on the open page, and with the tabs at the side nothing is below it.
+                        start = if (panes) listWidth() else 0.dp,
+                        bottom = if (besidePlus) PlusPlace.Bottom + (if (panes) 18.dp else 2.dp) else if (panes) 100.dp else if (onTabs) (if (lying()) 20.dp else 152.dp) else 72.dp,
+                        end = if (besidePlus) PlusPlace.Beside else 0.dp,
+                    ),
             ) {
                 NoticeBar(it.visuals.message, it.visuals.actionLabel, it::performAction)
             }
@@ -505,7 +504,7 @@ private fun Tabs(
     badges: Map<Page, Int>,
     reduced: Boolean,
     bars: Boolean,
-    /** The tabs stand at the side, because a page is open beside this list. */
+    /** The tabs stand at the side, because a page is open beside this list or the screen is low. */
     rail: Boolean,
     go: (Screen) -> Unit,
     page: @Composable (Page) -> Unit,
@@ -677,57 +676,3 @@ private fun badges(state: AppState): Map<Page, Int> =
             Page.Messages to state.conversations.count { it.unread > 0 },
         )
     }
-
-/** The same tabs at the side of a wide screen, where the thumbs are. */
-@Composable
-private fun Rail(page: Page, badges: Map<Page, Int>, pop: () -> Float, go: (Screen) -> Unit, select: (Page) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Capped {
-        Column(
-            Modifier.width(92.dp).fillMaxHeight().navigationBarsPadding().padding(vertical = 20.dp),
-            Arrangement.spacedBy(12.dp),
-            androidx.compose.ui.Alignment.CenterHorizontally,
-        ) {
-            MakeButton(page, 60.dp, go)
-            Spacer(Modifier.height(8.dp))
-            Column(Modifier.selectableGroup(), Arrangement.spacedBy(12.dp)) {
-                tabs.forEachIndexed { i, tab ->
-                    val on = tab == page
-                    val count = badges[tab] ?: 0
-                    Column(
-                        Modifier.width(84.dp)
-                            .clip(Corners.Tile)
-                            .selectable(on, role = Role.Tab) { select(tab) }
-                            .semantics { if (count > 0) stateDescription = "$count new" },
-                        Arrangement.spacedBy(5.dp),
-                        androidx.compose.ui.Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            Modifier.size(60.dp, 44.dp).background(if (on) colors.primary else Color.Transparent, Corners.Note),
-                            androidx.compose.ui.Alignment.Center,
-                        ) {
-                            BadgedBox({ if (count > 0 && !on) Badge(containerColor = colors.primary, contentColor = colors.onPrimary) { Text(if (count > 99) "99+" else "$count") } }) {
-                                Icon(
-                                    tabIcons[i],
-                                    null,
-                                    Modifier.graphicsLayer {
-                                        val size = if (on) pop() else 1f
-                                        scaleX = size
-                                        scaleY = size
-                                    },
-                                    if (on) colors.onPrimary else colors.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Text(
-                            if (i == 0) "Activity" else tab.title,
-                            maxLines = 1,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (on) colors.onSurface else colors.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}

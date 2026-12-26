@@ -71,6 +71,8 @@ internal object Corners {
     val Note = RoundedCornerShape(22.dp)
     val Tile = RoundedCornerShape(18.dp)
     val Dialog = RoundedCornerShape(28.dp)
+    /** A page that stands beside the list. */
+    val Pane = RoundedCornerShape(30.dp)
     /** A row that is pressed or selected. At rest it has no outline. */
     val Row = RoundedCornerShape(16.dp)
     val Sheet = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)

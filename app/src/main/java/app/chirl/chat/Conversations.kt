@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -459,13 +460,15 @@ private fun ConversationRow(
         else person?.name ?: senderTitle(latest.number, conversation.messages)
     val unread = conversation.unread > 0
     val weight = if (unread) FontWeight.SemiBold else FontWeight.Normal
+    val beside = LocalBeside.current?.takeIf { it.page == Page.Chat }?.id
+    val here = beside != null && addressKey(beside) == conversation.address
     Row(
         Modifier.fillMaxWidth()
             .bleed()
             .clip(Corners.Row)
-            .background(if (selected) colors.surfaceContainer else Color.Transparent)
+            .background(if (selected) colors.surfaceContainer else lit(here).takeOrElse { Color.Transparent })
             .combinedClickable(onLongClickLabel = "Select", onLongClick = hold, onClick = open)
-            .semantics { this.selected = selected }
+            .semantics { this.selected = selected || here }
             .heightIn(min = 72.dp)
             .padding(horizontal = 4.dp + Bleed, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
