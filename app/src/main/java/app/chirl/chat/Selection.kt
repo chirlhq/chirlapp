@@ -39,10 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.chirl.*
 
-/** What the person wrote, without labels such as "Photo". */
-internal val Interaction.written
-    get() = if (download != null) "" else caption ?: label
-
 internal fun copyText(context: Context, text: String) {
     context
         .getSystemService(ClipboardManager::class.java)

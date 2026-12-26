@@ -166,6 +166,10 @@ data class Interaction(
     /** For lists outside Messages, where a code must not show. */
     val summary
         get() = if (code == null) label else "Code"
+
+    /** What the person wrote, without labels such as "Photo". */
+    val written
+        get() = if (download != null) "" else caption ?: label
 }
 
 @Serializable

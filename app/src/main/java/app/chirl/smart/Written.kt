@@ -81,8 +81,11 @@ fun brand(sender: String): String =
 
 /** The large words about it. They never say for certain who calls. */
 fun writtenTitle(found: Written): String =
+    if (found.driver) "May be your ${found.from} driver" else writtenIn(found)
+
+/** Which text the number stands in, without a guess about the caller. */
+fun writtenIn(found: Written): String =
     when {
-        found.driver -> "May be your ${found.from} driver"
         found.text.name != null -> "${found.from!!.substringBefore(' ')} sent you this number"
         found.from != null -> "In a text from ${found.from}"
         else -> "In a text you got"
