@@ -4,7 +4,7 @@ CHIRL · PUBLISHING ON GOOGLE PLAY · 17 DEC 2026
 
 > how Chirl goes from this folder to the Play Store.
 > a checklist, in order. not legal advice.
-> last checked with version 0.9.18, build 35.
+> last checked with version 0.9.19, build 36.
 
 ## what this file is
 
@@ -226,17 +226,14 @@ Who: dev builds, you upload.
 4. Upload the `.aab`, paste the release notes, **Save**, **Review release**, **Start rollout**.
 5. Testers get the update from the Play Store. The 14 days keep counting.
 
-Release notes for 0.9.18 (build 35), under 500 characters:
+Release notes for 0.9.19 (build 36), under 500 characters:
 
 ```
-A new look for every screen: calmer, bigger, easier to read.
-Activity shows what needs you first: calls to return, replies, bills.
-Slide or tap to answer. See who an unknown number may be, and ask.
-Notes, reminders and codes have their own pages.
-Money by month, bills and trips in one place.
-Merge double contacts, send texts later, scheduled backup.
-New keypad and silence tiles, and a layout for unfolded phones.
-Long call and message lists open sooner.
+New contacts now save to your Google or synced phone account by default, so they stay if you uninstall or switch phones.
+Pick where each contact is saved: synced account, this device, or only in Chirl.
+Move existing Chirl-only contacts to an account without duplicates, keeping private notes and reminders attached.
+Imported .vcf contacts can also save straight to your account.
+Contact details and timelines now show when a saved number is on WhatsApp.
 ```
 
 ## what still needs making
