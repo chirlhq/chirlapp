@@ -9,7 +9,9 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import app.chirl.Sample.ago
@@ -27,6 +29,8 @@ import app.chirl.sms.Planned
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -94,6 +98,7 @@ class TabsGalleryTest {
                         )
                 },
             ),
+            Shot("NewTexts", Screen(Page.Notifications), { with(it, emptyList()) }),
             Shot(
                 "StateEmpty",
                 Screen(Page.Activity),
@@ -123,12 +128,9 @@ class TabsGalleryTest {
         (field.get(model) as MutableStateFlow<AppState>).value = state
     }
 
-    @Test
-    fun boards() {
+    /** The app with made-up people, ready for [screen]s. */
+    private fun open(prefs: Preferences): Pair<ConnectModel, AppState> {
         tools.uiAutomation.adoptShellPermissionIdentity()
-        val only = asked.getString("only")?.takeIf { it.isNotEmpty() }?.split(',')?.toSet()
-        val look = asked.getString("look").orEmpty()
-        val prefs = Preferences(onboarded = true, movedIn = true, theme = if ("dark" in look || "black" in look) "Dark" else "Light", black = "black" in look)
         val state = runBlocking {
             val quiet = SilencedCalls(tools.targetContext)
             if (quiet.load().isEmpty()) {
@@ -147,6 +149,15 @@ class TabsGalleryTest {
         put(model, state)
         ui.runOnUiThread { ui.activity.enableEdgeToEdge() }
         ui.setContent { ConnectApp(model) }
+        return model to state
+    }
+
+    @Test
+    fun boards() {
+        val only = asked.getString("only")?.takeIf { it.isNotEmpty() }?.split(',')?.toSet()
+        val look = asked.getString("look").orEmpty()
+        val prefs = Preferences(onboarded = true, movedIn = true, theme = if ("dark" in look || "black" in look) "Dark" else "Light", black = "black" in look)
+        val (model, state) = open(prefs)
         for (shot in shots) {
             if (only != null && shot.name !in only) continue
             ui.runOnUiThread { model.places.open(shot.screen) }
@@ -168,6 +179,93 @@ class TabsGalleryTest {
                 Thread.sleep(350)
             }
         }
+    }
+
+    private fun tap(words: String) = seen((hasText(words) or hasContentDescription(words, substring = true)) and hasClickAction()).performClick().also { rest() }
+
+    private fun rest() {
+        ui.waitForIdle()
+        ui.mainClock.advanceTimeBy(1000)
+        Thread.sleep(400)
+        ui.waitForIdle()
+    }
+
+    private fun shown(words: String) =
+        ui.onAllNodes(hasText(words, substring = true) or hasContentDescription(words, substring = true)).fetchSemanticsNodes()
+            .any { it.boundsInRoot.center.x in 1f..<ui.activity.window.decorView.width.toFloat() }
+
+    private fun back() {
+        tools.uiAutomation.executeShellCommand("input keyevent 4").close()
+        Thread.sleep(500)
+        rest()
+    }
+
+    /** The main things a hand does on the tabs. */
+    @Test
+    fun flows() {
+        val (model, state) = open(Preferences(onboarded = true, movedIn = true, theme = "Light"))
+        val shot = shots.first { it.name == "HomeActivity" }
+        fun fresh() {
+            put(model, shot.change(state))
+            rest()
+        }
+        fresh()
+        // Putting a call off takes its row away and the next one gets the buttons. Undo brings it back.
+        assertTrue(shown("Call Akash back?"))
+        assertTrue(shown("Reply to Mum?"))
+        tap("Remind me ")
+        save("FlowNext")
+        assertFalse("the call left", shown("Call Akash back?"))
+        assertTrue("the next has its buttons", shown("Call Mum"))
+        tap("Undo")
+        assertTrue("it is back", shown("Call Akash back?"))
+        fresh()
+        hold("Novabank card 4021")
+        assertTrue(shown("What Chirl suggests"))
+        back()
+        tap("What’s new")
+        assertTrue(shown("Clear all"))
+        // A code is copied where it stands, and a bank text opens its payment.
+        put(model, with(state, emptyList()))
+        rest()
+        seen(hasText("tap to copy", substring = true) and hasClickAction()).performClick()
+        rest()
+        assertTrue("still on the page", shown("Clear all"))
+        seen(hasText("₹1,240", substring = true) and hasClickAction()).performClick()
+        rest()
+        assertFalse("the payment opened", shown("Clear all"))
+        back()
+        assertTrue(shown("Clear all"))
+        back()
+        // A swipe over the faces turns to the next tab.
+        fresh()
+        tap("Calls")
+        assertTrue(shown("Call Mum"))
+        seen(hasText("Bela") and hasClickAction()).performTouchInput { swipe(center, center.copy(x = -2.5f * width), 180) }
+        rest()
+        assertTrue("swiped to Messages", shown("New message"))
+        tap("Calls")
+        // The page comes back as it was left, with the faces in sight.
+        tap("Keypad")
+        tap("7")
+        tap("Hide keypad")
+        fresh()
+        assertTrue(shown("Bela Rao"))
+        save("FlowKeypadClosed")
+        tap("More")
+        save("FlowCallsMenu")
+        assertTrue(shown("Call settings"))
+        back()
+        hold("Akash Mehta")
+        tap("Block")
+        assertTrue(shown("Block Akash Mehta?"))
+        tap("Cancel")
+        ui.runOnUiThread { model.places.open(Screen(Page.Search, "missed calls this week")) }
+        rest()
+        tap("Remove Since Monday")
+        assertFalse(shown("Since Monday"))
+        assertTrue(shown("Remove Missed calls"))
+        save("FlowSearch")
     }
 
     private fun save(name: String) {

@@ -61,6 +61,17 @@ class NeedsTest {
         assertEquals(emptyList<Nudge>(), needs(chat(asked.copy(unread = true)), now))
     }
 
+    @Test
+    fun aReplyWaitsBehindTheCallsAndNeverRepeatsACaller() {
+        val mum = Interaction("sms-2", "mum", "Reached safely", "", "+15550177", at(0, 9), incoming = true, address = "+15550177")
+        fun chats(vararg texts: Interaction) =
+            state(listOf(akash)).copy(conversations = texts.map { app.chirl.sms.Conversation(it.address, listOf(it)) })
+        assertEquals(listOf(Nudge.CallBack(akash), Nudge.Reply(mum)), needs(chats(asked, mum), now))
+        assertEquals(listOf(Nudge.CallBack(akash)), needs(chats(asked), now))
+        val later = laterReminder(akash, "Akash", LocalDateTime.of(2026, 12, 25, 18, 0))
+        assertEquals("a call that was put off", emptyList<Nudge>(), needs(chats(asked).copy(reminders = Content.Ready(listOf(later))), now))
+    }
+
     private val held = Planned("p", "+15550122", "On my way", at(0, 8), 1, hold = Hold.Late)
 
     @Test

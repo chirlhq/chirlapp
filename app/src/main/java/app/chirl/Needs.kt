@@ -63,7 +63,8 @@ internal fun needs(state: AppState, now: Long, zone: ZoneId = ZoneId.systemDefau
     val dismissed = state.prefs?.dismissed.orEmpty()
     fun open(event: Interaction) = event.id !in covered && event.id !in dismissed && event.number.isNotBlank()
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val calls = unanswered(state.events, now).map { it.first() }.filter(::open).map { Nudge.CallBack(it) }
+    val missed = unanswered(state.events, now).map { it.first() }
+    val calls = missed.filter(::open).map { Nudge.CallBack(it) }
     val due = pending.filter { it.dueAt <= now }.map { Nudge.Remind(it, true) }
     val bills = state.toPay(today).filter { it.money.due!! <= today.plusDays(BILL_DAYS) && it.id !in covered }.map { Nudge.Bill(it) }
     val ahead =
@@ -71,12 +72,15 @@ internal fun needs(state: AppState, now: Long, zone: ZoneId = ZoneId.systemDefau
             // A call that was just put off is out of the way until its time.
             .filter { it.dueAt > now && it.kind != ReminderKind.Call && Instant.ofEpochMilli(it.dueAt).atZone(zone).toLocalDate() <= today.plusDays(1) }
             .map { Nudge.Remind(it, false) }
-    val reply = if (calls.isEmpty()) unread(state, now, ::open) else null
+    // It stands in the list from the start, so that finishing a call never makes something new jump in.
+    // Nor does a call that was put off turn into a question about an older text.
+    val callers = missed.map { it.personId }.toSet()
+    val reply = unanswered(state, now) { open(it) && it.personId !in callers }
     return calls + due + listOfNotNull(reply) + bills + ahead
 }
 
 /** The latest text from someone you know that you read but did not answer. A new one has a badge of its own. */
-private fun unread(state: AppState, now: Long, open: (Interaction) -> Boolean): Nudge.Reply? =
+private fun unanswered(state: AppState, now: Long, open: (Interaction) -> Boolean): Nudge.Reply? =
     state.conversations
         .firstOrNull {
             val last = it.latest

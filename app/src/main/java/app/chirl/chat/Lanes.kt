@@ -264,7 +264,7 @@ internal fun MoreMenu(go: (Screen) -> Unit, select: (() -> Unit)?, unreadOnly: B
             Item("Inbox rules", Glyph.Tune) { go(Screen(Page.Rules)) }
             Item("Spam protection", Glyph.Shield) { go(Screen(Page.Protection)) }
             // On the other tabs these two are buttons in the header.
-            Item("Notifications", Glyph.Bell) { go(Screen(Page.Notifications)) }
+            Item("What’s new", Glyph.Bell) { go(Screen(Page.Notifications)) }
             Item("Settings", Glyph.Sliders) { go(Screen(Page.Settings)) }
         }
     }
