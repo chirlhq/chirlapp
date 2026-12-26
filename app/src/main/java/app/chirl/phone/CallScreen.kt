@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -126,6 +128,10 @@ internal fun VoiceScreen(
     val sizes = LocalCallSizes.current
     val roomy = sizes.room
     val wide = screen.screenHeightDp < 480
+    // No button stands on a fold.
+    val scale = callScale(screen.screenWidthDp, screen.screenHeightDp)
+    val split = halves(rememberFold(), screen.screenWidthDp / scale, screen.screenHeightDp / scale)
+    val beside = wide || split is Halves.Beside
     // Very little height for the text size, so only what is needed for the call stays.
     val low = !wide && roomy < 560
     val live = status == Call.STATE_ACTIVE || status == Call.STATE_HOLDING
@@ -312,7 +318,7 @@ internal fun VoiceScreen(
             }
         }
     val card: @Composable (Modifier) -> Unit = { modifier ->
-        CallCard(modifier, wide) {
+        CallCard(modifier, beside) {
             if (ringing) {
                 if (call.video) TrayTitle(title)
                 Incoming(
@@ -386,25 +392,42 @@ internal fun VoiceScreen(
                 }
             }
         }
-        if (wide)
-            Row {
-                page(
-                    Modifier.weight(1f).fillMaxHeight()
-                        .windowInsetsPadding(callInsets.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
-                )
-                card(Modifier.weight(1f).fillMaxHeight())
-            }
-        else
-            BoxWithConstraints {
-                val most = maxHeight * .8f
+        when (split) {
+            is Halves.Above ->
+                // Half folded on a table: who it is stands up, and the buttons lie flat below the fold.
                 Column {
                     page(
-                        Modifier.weight(1f).fillMaxWidth()
+                        Modifier.height(split.top.dp).fillMaxWidth()
                             .windowInsetsPadding(callInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
                     )
-                    card(Modifier.heightIn(max = most))
+                    Spacer(Modifier.height(split.gap.dp))
+                    card(Modifier.weight(1f))
                 }
-            }
+            is Halves.Beside, null ->
+                if (beside)
+                    Row {
+                        val sides = split as? Halves.Beside
+                        // The page starts on the right where people read from there.
+                        val first = sides?.let { if (LocalLayoutDirection.current == LayoutDirection.Rtl) it.right else it.left }
+                        page(
+                            (if (first == null) Modifier.weight(1f) else Modifier.width(first.dp)).fillMaxHeight()
+                                .windowInsetsPadding(callInsets.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
+                        )
+                        if (sides != null) Spacer(Modifier.width(sides.gap.dp))
+                        card(Modifier.weight(1f).fillMaxHeight())
+                    }
+                else
+                    BoxWithConstraints {
+                        val most = maxHeight * .8f
+                        Column {
+                            page(
+                                Modifier.weight(1f).fillMaxWidth()
+                                    .windowInsetsPadding(callInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                            )
+                            card(Modifier.heightIn(max = most))
+                        }
+                    }
+        }
     }
 }
 

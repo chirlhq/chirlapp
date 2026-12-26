@@ -74,6 +74,8 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.10.2")
     implementation("androidx.core:core-ktx:1.19.0")
     implementation("androidx.emoji2:emoji2-emojipicker:1.6.0")
+    // Where the screen folds. Compose already ships this version, so it adds nothing to the app.
+    implementation("androidx.window:window:1.5.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.compose.material3:material3")
