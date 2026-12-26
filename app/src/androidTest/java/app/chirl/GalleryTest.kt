@@ -691,6 +691,9 @@ class GalleryTest {
         val change = app.chirl.data.Change(3, 5, 2, 1, listOf("Priya Nair: kept the contact on this device"), 212, 0)
         val empty = app.chirl.data.Backup(made = 0, people = emptyList(), photos = emptyMap(), notes = emptyList(), reminders = emptyList(), preferences = prefs, links = emptyMap(), scheduled = emptyList())
         val some = full.grants + (Access.Sms to Grant.Ask) + (Access.Alarms to Grant.Settings)
+        val talk =
+            listOf("The landlord agreed to the new rent from next month.", "Can Anya come too?", "Bring the sketches tomorrow at 5 pm.", "The flat has two rooms and a very small kitchen.").mapIndexed { i, words -> Sample.text("kabir", words, at(-1, 10 + i, 0)) }
+        val chatty = full.copy(messages = bindPeople(((base.messages as Content.Ready).value + talk).sortedByDescending { it.timestamp }.content(), Sample.people)).withActivity()
         fun turned(change: (Preferences) -> Preferences) = full.copy(prefs = change(full.prefs!!))
         val boards =
             listOf(
@@ -729,7 +732,7 @@ class GalleryTest {
                 },
                 Board("RecDelete", Screen(Page.Recording, real.id), sheet = true) { Thread.sleep(800); tap("Delete recording") },
                 Board("RecSummary", Screen(Page.Summary, "rec:" + real.id)) { Thread.sleep(500) },
-                Board("RecSumChat", Screen(Page.Summary, "chat:4155550123")) { Thread.sleep(500) },
+                Board("RecSumChat", Screen(Page.Summary, "chat:4155557740"), chatty) { Thread.sleep(500) },
                 Board("RecSumOff", Screen(Page.Summary, "chat:4155550123"), turned { it.copy(summaries = false) }),
             )
         for (board in boards) {

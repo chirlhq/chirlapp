@@ -85,18 +85,20 @@ internal fun SwitchRow(
     change: (Boolean) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    ChirlRow(
-        AnnotatedString(title),
-        Modifier.toggleable(on, enabled, Role.Switch, onValueChange = {
-            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-            change(it)
-        }),
-        detail = AnnotatedString(detail),
-        lead = icon?.let { { Lead(it) } },
-        trail = { Toggle(on, enabled) },
-        lines = 3,
-        low = icon == null,
-    )
+    Box(Modifier.bleed()) {
+        ChirlRow(
+            AnnotatedString(title),
+            Modifier.toggleable(on, enabled, Role.Switch, onValueChange = {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                change(it)
+            }).padding(horizontal = Bleed),
+            detail = AnnotatedString(detail),
+            lead = icon?.let { { Lead(it) } },
+            trail = { Toggle(on, enabled) },
+            lines = 3,
+            low = icon == null,
+        )
+    }
 }
 
 /** One of several choices in a page or a sheet. */

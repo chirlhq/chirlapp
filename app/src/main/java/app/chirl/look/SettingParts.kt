@@ -83,15 +83,18 @@ internal fun OfferRow(
 ) {
     val tight = cramped()
     Column {
-        ChirlRow(
-            AnnotatedString(title),
-            detail = AnnotatedString(detail),
-            lead = lead,
-            trail = button?.takeIf { !tight }?.let { { it(Modifier) } },
-            lines = 3,
-            low = low,
-            click = open,
-        )
+        Box(Modifier.bleed()) {
+            ChirlRow(
+                AnnotatedString(title),
+                Modifier.padding(horizontal = Bleed),
+                detail = AnnotatedString(detail),
+                lead = lead,
+                trail = button?.takeIf { !tight }?.let { { it(Modifier) } },
+                lines = 3,
+                low = low,
+                click = open,
+            )
+        }
         if (tight) button?.invoke(Modifier.fillMaxWidth().padding(bottom = 8.dp))
     }
 }

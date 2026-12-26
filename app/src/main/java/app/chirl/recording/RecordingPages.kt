@@ -92,12 +92,15 @@ internal fun RecordingsScreen(state: AppState, go: (Screen) -> Unit, retry: () -
                         months.forEach { (month, list) ->
                             item(key = month.toString()) { SectionHead(monthName(month)) }
                             items(list, key = { it.id }) { item ->
-                                PersonLine(
-                                    state.ownerOf(item),
-                                    shortDay(dayOf(item.at)) + ", " + localTime(item.at),
-                                    trail = { Lasted(item.length) },
-                                    click = { go(Screen(Page.Recording, item.id)) },
-                                )
+                                Box(Modifier.bleed()) {
+                                    PersonLine(
+                                        state.ownerOf(item),
+                                        shortDay(dayOf(item.at)) + ", " + localTime(item.at),
+                                        modifier = Modifier.padding(horizontal = Bleed),
+                                        trail = { Lasted(item.length) },
+                                        click = { go(Screen(Page.Recording, item.id)) },
+                                    )
+                                }
                             }
                         }
                         if (!records)
@@ -319,19 +322,22 @@ internal fun RecordingScreen(
             }
     }) {
         val sound = player
-        ChirlRow(
-            AnnotatedString(person.name),
-            below = {
-                Text(
-                    shortDay(dayOf(recording.at)) + ", " + localTime(recording.at),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            lead = { Face(person, 72.dp) },
-            large = true,
-        ) {
-            go(Screen(if (person.id.isEmpty()) Page.Unknown else Page.Timeline, person.id.ifEmpty { recording.number }))
+        Box(Modifier.bleed()) {
+            ChirlRow(
+                AnnotatedString(person.name),
+                Modifier.padding(horizontal = Bleed),
+                below = {
+                    Text(
+                        shortDay(dayOf(recording.at)) + ", " + localTime(recording.at),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                lead = { Face(person, 72.dp) },
+                large = true,
+            ) {
+                go(Screen(if (person.id.isEmpty()) Page.Unknown else Page.Timeline, person.id.ifEmpty { recording.number }))
+            }
         }
         when {
             opening -> Loading()
