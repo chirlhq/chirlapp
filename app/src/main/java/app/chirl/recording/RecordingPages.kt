@@ -131,7 +131,7 @@ private fun Lasted(ms: Long) =
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-private class Player(recordings: Recordings, recording: Recording, private val audio: AudioManager) {
+internal class Player(recordings: Recordings, recording: Recording, private val audio: AudioManager) {
     private val source = recordings.open(recording)
     private val player = MediaPlayer()
     var playing by mutableStateOf(false)
