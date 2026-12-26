@@ -37,9 +37,7 @@ import app.chirl.look.*
 import app.chirl.smart.CallSaid
 import app.chirl.smart.WEEK
 import app.chirl.smart.callSaid
-import app.chirl.smart.closest
 import app.chirl.smart.lastBetween
-import app.chirl.smart.notCalledBack
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -49,7 +47,7 @@ private const val WITH_BUTTONS = 3
 /** [dial] opens the keypad with a number from elsewhere, and [dialled] says it was taken. */
 @Composable
 fun CallsScreen(
-    state: AppState,
+    whole: AppState,
     model: ConnectModel,
     go: (Screen) -> Unit,
     dial: String? = null,
@@ -57,6 +55,9 @@ fun CallsScreen(
     /** Tells the app to make room for the keypad. */
     covering: (Boolean) -> Unit = {},
 ) {
+    // The newest calls are enough to start with. The rest follows below them.
+    val state = remember(whole) { whole.glance() }
+    val lists by model.lists.calls.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     // Kept by the model, so the filter survives Android closing Chirl, and a link can choose it.
@@ -70,10 +71,10 @@ fun CallsScreen(
             model.seenCalls()
         }
     val active = LocalPageActive.current
-    LaunchedEffect(state.calls, active) {
+    LaunchedEffect(whole.calls, active) {
         // This page also stands ready beside the others. Only looking at it makes a call seen.
         if (!active) return@LaunchedEffect
-        if ((state.calls as? Content.Ready)?.value?.any { it.unread } != true) return@LaunchedEffect
+        if ((whole.calls as? Content.Ready)?.value?.any { it.unread } != true) return@LaunchedEffect
         val allowed =
             context.checkSelfPermission(android.Manifest.permission.WRITE_CALL_LOG) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -115,8 +116,9 @@ fun CallsScreen(
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                 // Held above the keypad's matches, so clearing the digits finds the list where it was. The
                 // keypad has a place of its own: its list has no chips and no faces to come back to.
-                val list = rememberKeptList(model.places, if (open) "calls.keypad" else "calls.$filter", state.calls is Content.Ready)
-                val book = remember(state.calls, state.events, state.silenced, filter) { callBook(state, filter) }
+                // Until another choice is worked out, a moment later, the list before it stays.
+                val book = if (open) lists?.all else lists?.chosen
+                val list = rememberKeptList(model.places, if (open) "calls.keypad" else "calls.${book?.filter ?: filter}", lists?.whole == true)
                 if (open) KeypadHead(::close)
                 if (open && typed.number.isNotEmpty())
                     Matches(state, typed, { go(Screen(Page.Timeline, it.id)) }) { saving = it }
@@ -138,13 +140,13 @@ fun CallsScreen(
                                     chosen = if (filter.isEmpty()) 0 else if (filter == "missed") 1 else 2,
                                 ) {
                                     PickChip("All", filter.isEmpty()) { choose("") }
-                                    PickChip("Missed", filter == "missed", book.waitingCount, "not called back") { choose("missed") }
+                                    PickChip("Missed", filter == "missed", book?.waiting?.size ?: 0, "not called back") { choose("missed") }
                                     // A SIM chosen in the menu stays in sight, and a tap on it lets go.
                                     if (line != null) PickChip(line.second, true) { choose("") }
                                 }
                             }
-                        if (!open && filter.isEmpty() && state.calls is Content.Ready) item(key = "closest", contentType = "closest") { Closest(state, go) }
-                        if (state.calls is Content.Ready && filter == "missed") waiting(book, state, model, go, hold)
+                        if (!open && filter.isEmpty() && state.calls is Content.Ready) item(key = "closest", contentType = "closest") { Closest(lists?.closest.orEmpty(), state, go) }
+                        if (book != null && state.calls is Content.Ready && filter == "missed") waiting(book, state, model, go, hold)
                         history(state, model, go, filter, book, hold)
                     }
             }
@@ -161,38 +163,6 @@ fun CallsScreen(
             }
         }
     }
-}
-
-/** What the calls page lists. Worked out once for each change, because the history can be long. */
-private class CallBook(
-    val waiting: List<List<Interaction>>,
-    val waitingCount: Int,
-    /** The newest calls of the last week that did not ring, one for each number. */
-    val silenced: List<SilencedCall>,
-    val days: List<Pair<String, List<List<Interaction>>>>,
-)
-
-private fun callBook(state: AppState, filter: String): CallBook {
-    val all = (state.calls as? Content.Ready)?.value.orEmpty()
-    val now = System.currentTimeMillis()
-    val recent = state.silenced.filter { now - it.time < WEEK }
-    val heard = heard(all, recent)
-    val waiting = notCalledBack(heard, now)
-    val shown =
-        when (filter) {
-            "" -> all
-            "missed" -> {
-                val above = waiting.flatMapTo(HashSet()) { calls -> calls.map { it.id } }
-                heard.filter { it.missed && it.id !in above }
-            }
-            else -> all.filter { it.via == filter }
-        }
-    return CallBook(
-        waiting,
-        waiting.size,
-        recent.distinctBy { it.number },
-        callGroups(shown).groupBy { callDay(it.first().timestamp) }.toList(),
-    )
 }
 
 @Composable
@@ -248,15 +218,10 @@ private fun NoAccess(go: (Screen) -> Unit) {
 
 /** The people you call most, one tap away. */
 @Composable
-private fun Closest(state: AppState, go: (Screen) -> Unit) {
+private fun Closest(ids: List<String>, state: AppState, go: (Screen) -> Unit) {
     val context = LocalContext.current
     val people =
-        remember(state.calls, state.people, state.prefs) {
-            val starred = state.contacts.filter { it.favorite(state.prefs) }.map { it.id }.toSet()
-            closest((state.calls as? Content.Ready)?.value.orEmpty(), System.currentTimeMillis(), starred)
-                .mapNotNull(state.directory::person)
-                .filter { it.preferred(state.prefs).isNotBlank() }
-        }
+        remember(ids, state.people, state.prefs) { ids.mapNotNull(state.directory::person).filter { it.preferred(state.prefs).isNotBlank() } }
     // One face alone is only a second copy of the row under it.
     if (people.size < 2) return
     FacePanel(
@@ -347,18 +312,22 @@ private fun LazyListScope.history(
     model: ConnectModel,
     go: (Screen) -> Unit,
     filter: String,
-    book: CallBook,
+    book: CallBook?,
     hold: (List<Interaction>) -> Unit,
 ) {
     when (state.calls) {
         is Content.Ready -> {
+            if (book == null) {
+                item { WaitingRows() }
+                return
+            }
             if (book.days.isEmpty() && (filter != "missed" || book.waiting.isEmpty() && book.silenced.isEmpty()))
                 item(key = "none") {
                     if (filter == "missed") EmptyState(Art.Cradle, "No missed calls", "You have called everyone back.")
                     else EmptyState(Art.Cradle, "No calls with this SIM")
                 }
-            book.days.forEach { (day, list) ->
-                item(key = "day-$day", contentType = "day") { SectionHead(day) }
+            book.days.forEach { (date, list) ->
+                item(key = "day-$date", contentType = "day") { SectionHead(day(date)) }
                 items(list, { it.first().id }, { "call" }) { calls -> Box(moving()) { CallRow(calls, state, go) { hold(calls) } } }
             }
         }
@@ -369,26 +338,6 @@ private fun LazyListScope.history(
         is Content.Denied -> Unit
     }
 }
-
-/** Calls in a row with the same person and kind share one line. */
-internal fun callGroups(calls: List<Interaction>): List<List<Interaction>> {
-    val groups = ArrayList<MutableList<Interaction>>()
-    for (call in calls) {
-        val last = groups.lastOrNull()?.first()
-        if (
-            last != null &&
-                call.address.isNotEmpty() &&
-                last.address == call.address &&
-                last.label.substringBefore(" /") == call.label.substringBefore(" /") &&
-                callDay(last.timestamp) == callDay(call.timestamp)
-        )
-            groups.last() += call
-        else groups += mutableListOf(call)
-    }
-    return groups
-}
-
-private fun callDay(time: Long): String = day(dayOf(time))
 
 /** Calls with one person, wherever a list shows them. [today] is for a list without days. */
 @Composable

@@ -27,7 +27,8 @@ internal sealed interface Nudge {
     /** Keeps its row the same while the list around it changes. */
     val key: String
 
-    data class CallBack(val call: Interaction) : Nudge {
+    /** [calls] are all the missed ones that wait for the same answer, the newest first. */
+    data class CallBack(val call: Interaction, val calls: List<Interaction> = listOf(call)) : Nudge {
         override val key
             get() = call.id
     }
@@ -64,8 +65,10 @@ internal fun needs(state: AppState, now: Long, zone: ZoneId = ZoneId.systemDefau
     val dismissed = state.prefs?.dismissed.orEmpty()
     fun open(event: Interaction) = event.id !in covered && event.id !in dismissed && event.number.isNotBlank()
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val missed = unanswered(heard(state.events, state.silenced), now).map { it.first() }
-    val calls = missed.filter(::open).map { Nudge.CallBack(it) }
+    // Older ones no longer wait, and the history can be long.
+    val waiting = unanswered(heard(state.events.takeWhile { now - it.timestamp <= WEEK }, state.silenced), now)
+    val missed = waiting.map { it.first() }
+    val calls = waiting.filter { open(it.first()) }.map { Nudge.CallBack(it.first(), it) }
     val due = pending.filter { it.dueAt <= now }.map { Nudge.Remind(it, true) }
     val bills = state.toPay(today).filter { it.money.due!! <= today.plusDays(BILL_DAYS) && it.id !in covered }.map { Nudge.Bill(it) }
     val ahead =

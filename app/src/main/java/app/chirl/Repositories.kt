@@ -202,6 +202,11 @@ fun interface Feed<T> {
     suspend fun load(): Content<List<T>>
 }
 
+/** A feed that can give its newest rows before it has read everything. */
+interface NewestFeed<T> : Feed<T> {
+    suspend fun newest(count: Int): Content<List<T>>
+}
+
 /** A feed that can also read a few of its rows again, by their row in the phone's own table. */
 interface RowFeed<T> : Feed<T> {
     /** Those of [ids] still there. Null when only a full read can tell. */
@@ -388,11 +393,18 @@ private class LocalNotes(context: Context) : NotesRepository {
 fun deviceRepositories(context: Context): Repositories {
     val local = LocalData(context.applicationContext)
     return Repositories(
-        calls = Feed { history(context, Access.Phone) },
+        calls =
+            object : NewestFeed<Interaction> {
+                override suspend fun load() = history(context, Access.Phone)
+
+                override suspend fun newest(count: Int) = history(context, Access.Phone, newest = count)
+            },
         contacts = local,
         messages =
-            object : RowFeed<Interaction> {
+            object : RowFeed<Interaction>, NewestFeed<Interaction> {
                 override suspend fun load() = history(context, Access.Sms)
+
+                override suspend fun newest(count: Int) = history(context, Access.Sms, newest = count)
 
                 override suspend fun rows(ids: Set<Long>) =
                     (history(context, Access.Sms, ids) as? Content.Ready)?.value

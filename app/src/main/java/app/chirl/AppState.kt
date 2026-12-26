@@ -55,7 +55,16 @@ data class AppState(
     val blocked: List<String>? = null,
     val saving: Boolean = false,
     val error: String? = null,
+    /**
+     * The newest calls and texts, while the whole history is still being read. Only the lists that start with
+     * the newest use it, through [glance]. Everything else waits for the whole, so nothing seems to be missing.
+     */
+    val early: AppState? = null,
 )
+
+/** This state, with the newest calls and texts in place of a history that is still being read. */
+fun AppState.glance(): AppState =
+    early?.let { copy(people = it.people, calls = it.calls, silenced = it.silenced, messages = it.messages).withLists(it) } ?: this
 
 suspend fun <T> safeLoad(feed: Feed<T>): Content<List<T>> =
     try {

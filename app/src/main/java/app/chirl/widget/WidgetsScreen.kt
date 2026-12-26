@@ -63,7 +63,11 @@ private fun addTile(context: Context, keypad: Boolean) =
         context.getString(if (keypad) R.string.widget_keypad else R.string.tile_silence),
         Icon.createWithResource(context, if (keypad) R.drawable.ic_stat_keypad else R.drawable.ic_stat_bell_off),
         context.mainExecutor,
-    ) {}
+    ) { result ->
+        // Android shows nothing for a tile that is there already, so a tap would seem to do nothing.
+        if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED)
+            android.widget.Toast.makeText(context, "Already in your quick settings", android.widget.Toast.LENGTH_SHORT).show()
+    }
 
 @Composable
 private fun DialSample(stars: List<Person>) =

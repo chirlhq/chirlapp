@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.dp
 import app.chirl.art.Art
 import app.chirl.art.EmptyState
 import app.chirl.look.*
+import app.chirl.model.MOST
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.chirl.phone.displayNumber
 import app.chirl.phone.placeVoiceCall
 import app.chirl.phone.rememberRemindTimes
@@ -37,8 +39,6 @@ import kotlinx.coroutines.delay
 private const val NEAREST = 4
 
 /** Rows under "Needs you". More of them would hide the people. */
-private const val MOST = 4
-
 /** The time now, a little later each half minute, so that a page left open stays true. */
 @Composable
 internal fun rememberNow(): Long =
@@ -76,33 +76,24 @@ internal fun CallBackActions(event: Interaction, person: Person?, model: Connect
 
 /** What needs you, the people you were last in touch with, and what is coming up. */
 @Composable
-internal fun ActivityFeed(state: AppState, model: ConnectModel, go: (Screen) -> Unit) {
-    val now = rememberNow()
+internal fun ActivityFeed(whole: AppState, model: ConnectModel, go: (Screen) -> Unit) {
+    // The newest are enough to start with. The rest follows below them.
+    val state = remember(whole) { whole.glance() }
+    val list by model.lists.activity.collectAsStateWithLifecycle()
     val today = LocalDate.now()
-    val loading = state.calls == Content.Loading || state.messages == Content.Loading
+    val loading = list == null || state.calls == Content.Loading || state.messages == Content.Loading
     val failed = state.calls == Content.Retry || state.messages == Content.Retry
     val wanted = state.prefs?.suggestions == true
-    val needs =
-        remember(state.events, state.silenced, state.reminders, state.prefs, state.payments, state.dues, state.conversations, now) { if (wanted) needs(state, now) else emptyList() }
+    val needs = list?.needs.orEmpty()
+    val people = list?.people.orEmpty()
+    val unread = list?.unread.orEmpty()
     val shown = needs.take(MOST)
     val coming = comingUp(state)
     // Nothing stands on the page twice.
     val ahead = remember(coming, shown) { coming.filterNot { c -> shown.any { it.key == c.id } } }
-    val people =
-        remember(state.feed, shown) {
-            val asked =
-                shown.mapNotNull {
-                    when (it) {
-                        is Nudge.CallBack -> it.call.id
-                        is Nudge.Reply -> it.message.id
-                        else -> null
-                    }
-                }
-            state.feed.flatMap { it.second }.filterNot { it.id in asked }
-        }
-    val unread = remember(state.conversations) { state.conversations.associate { it.address to it.unread } }
-    val fresh = remember(state, now) { news(state, now) }
-    PageHead { NewsBell(fresh.since(state.prefs?.newsSeen ?: 0), "What’s new" + if (fresh.count > 0) ", " + (if (fresh.count == 1) "1 thing" else "${fresh.count} things") else "") { go(Screen(Page.Notifications)) } }
+    val news = list?.news
+    val count = news?.count ?: 0
+    PageHead { NewsBell(news?.since(state.prefs?.newsSeen ?: 0) == true, "What’s new" + if (count > 0) ", " + (if (count == 1) "1 thing" else "$count things") else "") { go(Screen(Page.Notifications)) } }
     var asking by remember { mutableStateOf<Nudge?>(null) }
     asking?.let { NeedSheet(it, state, model, go) { asking = null } }
     val quiet = wanted && !loading && !failed && needs.isEmpty() && state.reminders != Content.Loading && state.feed.isNotEmpty()
@@ -252,9 +243,8 @@ private fun nudgeWords(nudge: Nudge, state: AppState, person: Person?): Pair<Str
     return when (nudge) {
         is Nudge.CallBack ->
             "Call ${name(displayNumber(nudge.call.number))} back?" to
-                remember(nudge, state.events, today) {
-                    val calls = unanswered(app.chirl.phone.heard(state.events, state.silenced), System.currentTimeMillis()).find { it.first().id == nudge.call.id } ?: listOf(nudge.call)
-                    callSaid(calls, ZoneId.systemDefault(), today).words + afterWords(nudge.call, state.events)
+                remember(nudge, today) {
+                    callSaid(nudge.calls, ZoneId.systemDefault(), today).words + afterWords(nudge.call, state.events)
                 }
         is Nudge.Reply -> "Reply to ${name(displayNumber(nudge.message.number))}?" to "They wrote " + whenLabel(nudge.message.timestamp)
         is Nudge.Bill ->

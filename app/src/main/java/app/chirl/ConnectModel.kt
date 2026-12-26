@@ -25,6 +25,7 @@ import app.chirl.data.DeviceContacts
 import app.chirl.model.AppGraph
 import app.chirl.model.History
 import app.chirl.model.LinkKeeper
+import app.chirl.model.Lists
 import app.chirl.model.Part
 import app.chirl.model.Profile
 import app.chirl.model.ProviderChanges
@@ -68,6 +69,9 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
 
     /** Where the person was, kept when Android closes Chirl in the background. */
     val places = Places(handle)
+
+    /** The long lists of Activity and Calls, worked out away from the screen. */
+    internal val lists = Lists(viewModelScope, state, places.callFilter)
 
     private val repos = deviceRepositories(app)
     private val graph = AppGraph.of(app)
@@ -328,6 +332,8 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
             val next =
                 old.copy(
                     grants = grants,
+                    // What was read early is of no use once access changed. The whole is read again.
+                    early = old.early.takeIf { old.grants == grants },
                     people =
                         if (old.grants[Access.Contacts] != grants[Access.Contacts]) Content.Loading
                         else old.people,

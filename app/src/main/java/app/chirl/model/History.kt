@@ -6,6 +6,7 @@ import app.chirl.Content
 import app.chirl.Feed
 import app.chirl.Grant
 import app.chirl.Interaction
+import app.chirl.NewestFeed
 import app.chirl.Person
 import app.chirl.RowFeed
 import app.chirl.bindPeople
@@ -103,6 +104,22 @@ internal class History(
             null
         }
 
+    /**
+     * The newest calls and texts, before the whole history is read. A long one takes seconds, and the first
+     * screen needs only this much. Null when nothing is waited for, or when a feed cannot do it.
+     */
+    private suspend fun early(before: AppState, parts: Set<Part>, people: suspend () -> Content<List<Person>>): AppState? = coroutineScope {
+        val waiting = Part.Calls in parts && before.calls == Content.Loading || Part.Messages in parts && before.messages == Content.Loading
+        if (!waiting || calls !is NewestFeed || messages !is NewestFeed) return@coroutineScope null
+        fun read(feed: NewestFeed<Interaction>, old: Content<List<Interaction>>) = async {
+            if (old != Content.Loading) old else runCatching { feed.newest(FIRST) }.getOrDefault(Content.Loading)
+        }
+        val calls = read(calls, before.calls)
+        val messages = read(messages, before.messages)
+        val known = AppState(people = people(), silenced = quiet() ?: before.silenced)
+        known.copy(calls = bind(calls.await(), known.contacts), messages = bind(messages.await(), known.contacts)).withActivity()
+    }
+
     private suspend fun load(changes: Set<Change>) {
         val parts = changes.filterIsInstance<Change.Whole>().mapTo(HashSet()) { it.part }
         val ids = changes.filterIsInstance<Change.Row>().mapTo(HashSet()) { it.id }
@@ -114,6 +131,11 @@ internal class History(
                         if (part in parts) safeLoad(feed) else old
                     }
                     val people = read(Part.People, people, before.people)
+                    // First on its own. Side by side with the whole read, both would be slow.
+                    early(before, parts, people::await)?.let { found ->
+                        // Access that changed since makes the next load start over.
+                        state.update { if (it.grants == before.grants) it.copy(early = found) else it }
+                    }
                     val calls = read(Part.Calls, calls, before.calls)
                     val messages =
                         if (Part.Messages !in parts && ids.isNotEmpty()) async { rows(ids, before.messages) }
@@ -121,13 +143,15 @@ internal class History(
                     // Read with the calls, so a silenced one never shows up as missed first.
                     val quiet = if (Part.Calls in parts) quiet() ?: before.silenced else before.silenced
                     val known = AppState(people = people.await(), silenced = quiet)
+                    // A new contact also names history that has not changed. Without one, it is left as it was,
+                    // so a call does not make every text be looked through again.
+                    val renamed = Part.People in parts || before.people !is Content.Ready
                     known
                         .copy(
-                            // A new contact also names history that has not changed.
-                            calls = bind(calls.await(), known.contacts),
-                            messages = bind(messages.await(), known.contacts),
+                            calls = if (renamed || Part.Calls in parts) bind(calls.await(), known.contacts) else before.calls,
+                            messages = if (renamed || Part.Messages in parts || ids.isNotEmpty()) bind(messages.await(), known.contacts) else before.messages,
                         )
-                        .withActivity()
+                        .withActivity(before)
                 }
             }
         // Access may have been taken away while this was loading. Then the lists are built again
@@ -142,12 +166,14 @@ internal class History(
             if (calls != all.calls || messages != all.messages)
                 all = withContext(Dispatchers.Default) { all.copy(calls = calls, messages = messages).withActivity() }
             // Contacts set back to loading since this began, after access changed, wait for the next load.
-            else if (state.compareAndSet(now, now.copy(people = if (now.people !== before.people) now.people else all.people, calls = calls, silenced = all.silenced, messages = messages).withLists(all)))
+            else if (state.compareAndSet(now, now.copy(people = if (now.people !== before.people) now.people else all.people, calls = calls, silenced = all.silenced, messages = messages, early = null).withLists(all)))
                 return
         }
     }
 
     private companion object {
         const val HINT_WAIT = 400L
+        /** Enough calls, and enough texts, to fill the first screens of Activity and Calls. */
+        const val FIRST = 200
     }
 }

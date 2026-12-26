@@ -352,13 +352,21 @@ internal fun displayNumber(raw: String): String {
     return remember(raw, context) { displayNumber(context, raw) }
 }
 
+/** Making a number readable asks Android twice, and a list that scrolls shows the same few numbers again and again. */
+private val readable = android.util.LruCache<String, String>(1000)
+
 // Only introduce separators. Never add, drop or substitute a dialled character.
 internal fun displayNumber(context: android.content.Context, raw: String): String {
     if (raw.length !in 7..16 || raw.any { it !in "0123456789+" }) return raw
-    val region = context.getSystemService(android.telephony.TelephonyManager::class.java)
-        ?.networkCountryIso.orEmpty().uppercase(java.util.Locale.ROOT)
-    return android.telephony.PhoneNumberUtils.formatNumber(raw, region)
-        ?.takeIf { formatted -> formatted.filter { it in DIALLABLE } == raw } ?: raw
+    // An international number reads the same everywhere, so the country is not asked for.
+    val region =
+        if (raw.startsWith("+")) ""
+        else context.getSystemService(android.telephony.TelephonyManager::class.java)?.networkCountryIso.orEmpty().uppercase(java.util.Locale.ROOT)
+    val key = "$region $raw"
+    readable.get(key)?.let { return it }
+    val shown = android.telephony.PhoneNumberUtils.formatNumber(raw, region)?.takeIf { formatted -> formatted.filter { it in DIALLABLE } == raw } ?: raw
+    readable.put(key, shown)
+    return shown
 }
 
 /** Keep selection, paste and backspace in raw digit positions. */

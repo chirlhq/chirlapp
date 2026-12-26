@@ -194,9 +194,10 @@ val AppState.contacts
 
 /**
  * Sorts and groups the whole history. Call this off the main thread, because screens are rebuilt
- * from [AppState.events] and [AppState.feed] each time the user goes back.
+ * from [AppState.events] and [AppState.feed] each time the user goes back. What is read from the texts is the
+ * slow part, so it is taken from [old] when that has the same texts.
  */
-fun AppState.withActivity(): AppState {
+fun AppState.withActivity(old: AppState? = null): AppState {
     val events =
         newestFirst((calls as? Content.Ready)?.value.orEmpty(), (messages as? Content.Ready)?.value.orEmpty())
     val zone = ZoneId.systemDefault()
@@ -207,6 +208,7 @@ fun AppState.withActivity(): AppState {
             .distinctBy { it.personId.ifEmpty { it.number.ifEmpty { it.id } } }
             .groupBy { Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate() }
             .toList()
+    if (old != null && old.messages === messages) return withLists(old).copy(events = events, feed = feed)
     // Each list is already newest first. Photo messages are sorted in when they are read.
     val texts = (messages as? Content.Ready)?.value.orEmpty()
     val conversations = app.chirl.sms.conversations(texts)
@@ -294,10 +296,13 @@ fun bindPeople(
         .content()
 }
 
-fun localTime(epoch: Long, pattern: String = "HH:mm"): String =
-    Instant.ofEpochMilli(epoch)
-        .atZone(ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofPattern(pattern))
+/** Making one is slow, and a long history asks for the same one thousands of times. */
+private val formats = java.util.concurrent.ConcurrentHashMap<Pair<String, Locale>, DateTimeFormatter>()
+
+fun localTime(epoch: Long, pattern: String = "HH:mm"): String {
+    val locale = Locale.getDefault(Locale.Category.FORMAT)
+    return Instant.ofEpochMilli(epoch).atZone(ZoneId.systemDefault()).format(formats.getOrPut(pattern to locale) { DateTimeFormatter.ofPattern(pattern, locale) })
+}
 
 /** A text never changes, so the code in it is found once. Kept for the newest few thousand texts. */
 private val codes = android.util.LruCache<String, Any>(4000)
@@ -321,8 +326,8 @@ suspend fun textCount(context: Context): Int? =
         }.getOrNull()
     }
 
-/** With [only], reads just those texts and leaves out photo messages. */
-suspend fun history(context: Context, access: Access, only: Set<Long>? = null): Content<List<Interaction>> =
+/** With [only], reads just those texts. With [newest], stops after that many rows. Both leave out photo messages. */
+suspend fun history(context: Context, access: Access, only: Set<Long>? = null, newest: Int? = null): Content<List<Interaction>> =
     withContext(Dispatchers.IO) {
         if (context.grants()[access] != Grant.Ready) return@withContext Content.Denied(access)
         val calls = access == Access.Phone
@@ -368,7 +373,7 @@ suspend fun history(context: Context, access: Access, only: Set<Long>? = null): 
             )
                 ?: return@withContext Content.Retry
         cursor.use {
-            while (it.moveToNext()) {
+            while ((newest == null || list.size < newest) && it.moveToNext()) {
                 val type = it.getInt(3)
                 val date = it.getLong(2)
                 val number =
@@ -431,7 +436,7 @@ suspend fun history(context: Context, access: Access, only: Set<Long>? = null): 
             }
         }
         if (only != null) return@withContext Content.Ready(list)
-        if (!calls) {
+        if (!calls && newest == null) {
             list += app.chirl.sms.photoMessages(context)
             list.sortByDescending { it.timestamp }
         }
