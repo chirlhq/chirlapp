@@ -4,7 +4,7 @@ CHIRL · PUBLISHING ON GOOGLE PLAY · 17 DEC 2026
 
 > how Chirl goes from this folder to the Play Store.
 > a checklist, in order. not legal advice.
-> last checked with version 0.9.17, build 32.
+> last checked with version 0.9.18, build 34.
 
 ## what this file is
 
@@ -226,17 +226,17 @@ Who: dev builds, you upload.
 4. Upload the `.aab`, paste the release notes, **Save**, **Review release**, **Start rollout**.
 5. Testers get the update from the Play Store. The 14 days keep counting.
 
-Release notes for 0.9.17 (build 33), under 500 characters:
+Release notes for 0.9.18 (build 34), under 500 characters:
 
 ```
-Messages now sorts itself: Personal, Money, Updates and Offers.
-Trips: trains, flights and buses from your booking texts, with PNR and berth.
-Card dues: what each credit card owes and when, cleared once you pay.
-Deliveries: on the way, arriving today, or missed.
-Undo for delete, archive, pin, mute and block.
-Chirl keeps your tab, filter and place when you come back.
-Faster lists, and new texts show at once.
-Swipe between tabs. Clearer code alerts and call controls.
+A new look for every screen: calmer, bigger, easier to read.
+Activity shows what needs you first: calls to return, replies, bills.
+Slide or tap to answer. See who an unknown number may be, and ask.
+Notes, reminders and codes have their own pages.
+Money by month, bills and trips in one place.
+Merge double contacts, send texts later, scheduled backup.
+New keypad and silence tiles, and a layout for unfolded phones.
+Long call and message lists open sooner.
 ```
 
 ## what still needs making
@@ -245,7 +245,7 @@ Swipe between tabs. Clearer code alerts and call controls.
 | --- | --- | --- |
 | App icon | done | `design/logo/chirl-icon-512.png`, 512×512 |
 | Feature graphic | done | `design/store/feature-graphic.jpg`, 1024×500 |
-| Phone screenshots | done | 7 in `design/store/`, 1080×1920, made-up data |
+| Phone screenshots | redo | the 7 in `design/store/` show the look before 0.9.18 |
 | Short and full description | done | in [STORE.md](STORE.md) |
 | Permission video | dev | see step 6 |
 | Support email | you | shown on the store page |
