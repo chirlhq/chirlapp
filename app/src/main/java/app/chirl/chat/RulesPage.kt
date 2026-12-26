@@ -31,7 +31,7 @@ internal fun RulesScreen(state: AppState, change: ((Preferences) -> Preferences)
             icon = Glyph.Bin,
         )
         SectionHead("Move to Trash after")
-        SegmentRow("Codes", "Used or ended", listOf(0 to "Never", 1 to "1 day", 7 to "7 days"), prefs.codesFor) { days -> change { it.copy(codesFor = days) } }
+        SegmentRow("Codes", "Copied or ended", listOf(0 to "Never", 1 to "1 day", 7 to "7 days"), prefs.codesFor) { days -> change { it.copy(codesFor = days) } }
         SegmentRow("Offers", "Sales texts", OFFER_DAYS, prefs.offersFor) { days -> change { it.copy(offersFor = days) } }
         SegmentRow("Blocked senders", "Texts you never saw", OFFER_DAYS, prefs.blockedFor) { days -> change { it.copy(blockedFor = days) } }
         Footnote("People and starred texts are never moved.")
