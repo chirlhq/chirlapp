@@ -85,13 +85,13 @@ internal fun SwitchRow(
     change: (Boolean) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    Box(Modifier.bleed()) {
+    Wide { row ->
         ChirlRow(
             AnnotatedString(title),
             Modifier.toggleable(on, enabled, Role.Switch, onValueChange = {
                 haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                 change(it)
-            }).padding(horizontal = Bleed),
+            }).then(row),
             detail = AnnotatedString(detail),
             lead = icon?.let { { Lead(it) } },
             trail = { Toggle(on, enabled) },

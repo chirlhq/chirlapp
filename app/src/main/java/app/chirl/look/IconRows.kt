@@ -44,9 +44,10 @@ internal fun LinkRow(icon: ImageVector, title: String, tap: () -> Unit) {
     }
 }
 
-/** The grey tile of a row that is about a thing and not about a person. */
+/** The grey tile of a row that is about a thing. For a number that nobody has saved it has the shape of a [face]. */
 @Composable
-internal fun QuietLead(icon: ImageVector) = Lead(icon, MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun QuietLead(icon: ImageVector, face: Boolean = false) =
+    Lead(icon, MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.onSurfaceVariant, if (face) Pebble else Corners.Tile)
 
 /** A row that lights up across the whole page. Give [row] its modifier, so its words stay in line. */
 @Composable

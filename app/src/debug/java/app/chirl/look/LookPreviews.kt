@@ -111,7 +111,7 @@ internal fun LookSamples() {
             QuietPage(Glyph.Bell, "Nothing to remember", "Set a reminder here, or from a call, a note or a bill.", Modifier.height(280.dp))
             SettingRow(Glyph.Palette, "Look and feel", "Chirl green, follows the phone") {}
             OfferRow("Contacts", "To show names, not numbers", { Lead(Glyph.People) }) { OnMark() }
-            OfferRow("+91 98000 00001", "Blocked", { QuietFace(Glyph.Block) }) { QuietButton("Unblock", it) {} }
+            OfferRow("+91 98000 00001", "Blocked", { QuietLead(Glyph.Block, face = true) }) { QuietButton("Unblock", it) {} }
             SecretField("Passphrase", "mango train", {})
             IconLine(Glyph.Warn, "Write it down. Nobody can recover it.")
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

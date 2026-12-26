@@ -24,12 +24,13 @@ import androidx.compose.ui.unit.sp
 /** A row whose icon has no tile, for facts and quiet actions. A page with tiles above gives it their width. */
 @Composable
 internal fun PlainRow(
-    icon: ImageVector,
+    icon: ImageVector?,
     title: AnnotatedString,
     modifier: Modifier = Modifier,
     detail: String = "",
     tint: Color = Color.Unspecified,
     lead: Dp = 36.dp,
+    low: Boolean = false,
     trail: (@Composable () -> Unit)? = null,
     click: (() -> Unit)? = null,
 ) =
@@ -37,13 +38,10 @@ internal fun PlainRow(
         title,
         modifier,
         detail = AnnotatedString(detail),
-        lead = {
-            Box(Modifier.width(lead), Alignment.Center) {
-                Icon(icon, null, Modifier.size(24.dp), tint.takeOrElse { MaterialTheme.colorScheme.onSurfaceVariant })
-            }
-        },
+        lead = icon?.let { { Box(Modifier.width(lead), Alignment.Center) { PlainLead(it, tint) } } },
         trail = trail,
         lines = 3,
+        low = low,
         click = click,
     )
 

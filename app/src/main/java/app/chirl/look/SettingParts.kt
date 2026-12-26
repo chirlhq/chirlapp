@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
 
 /* What the settings pages are made of. */
 
-/** One setting: a plain icon, its name, and how it is set now. It lights up across the whole page. */
+/** One setting is a [PlainRow] with its name, and how it is set now. It lights up across the whole page. */
 @Composable
 internal fun SettingRow(
     icon: ImageVector?,
@@ -36,28 +36,14 @@ internal fun SettingRow(
     trail: (@Composable () -> Unit)? = null,
     click: (() -> Unit)? = null,
 ) =
-    Box(Modifier.bleed()) {
-        ChirlRow(
-            AnnotatedString(title),
-            Modifier.padding(horizontal = Bleed),
-            detail = AnnotatedString(detail),
-            lead = icon?.let { { PlainLead(it) } },
-            trail = trail ?: if (click != null) ({ Onward() }) else null,
-            lines = 3,
-            low = true,
-            click = click,
-        )
+    Wide {
+        PlainRow(icon, AnnotatedString(title), it, detail, lead = 24.dp, low = true, trail = trail ?: if (click != null) ({ Onward() }) else null, click = click)
     }
 
 /** An icon without a tile, for a row that is a setting or a fact. */
 @Composable
 internal fun PlainLead(icon: ImageVector, tint: Color = Color.Unspecified) =
     Icon(icon, null, Modifier.size(24.dp), tint.takeOrElse { MaterialTheme.colorScheme.onSurfaceVariant })
-
-/** A grey pebble with an icon, for a number that nobody has saved. */
-@Composable
-internal fun QuietFace(icon: ImageVector) =
-    Box(Modifier.size(52.dp).background(MaterialTheme.colorScheme.surfaceContainer, Pebble), Alignment.Center) { PlainLead(icon) }
 
 /** Nothing left to do here. */
 @Composable
@@ -83,10 +69,10 @@ internal fun OfferRow(
 ) {
     val tight = cramped()
     Column {
-        Box(Modifier.bleed()) {
+        Wide {
             ChirlRow(
                 AnnotatedString(title),
-                Modifier.padding(horizontal = Bleed),
+                it,
                 detail = AnnotatedString(detail),
                 lead = lead,
                 trail = button?.takeIf { !tight }?.let { { it(Modifier) } },

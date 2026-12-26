@@ -92,11 +92,11 @@ internal fun RecordingsScreen(state: AppState, go: (Screen) -> Unit, retry: () -
                         months.forEach { (month, list) ->
                             item(key = month.toString()) { SectionHead(monthName(month)) }
                             items(list, key = { it.id }) { item ->
-                                Box(Modifier.bleed()) {
+                                Wide { row ->
                                     PersonLine(
                                         state.ownerOf(item),
                                         shortDay(dayOf(item.at)) + ", " + localTime(item.at),
-                                        modifier = Modifier.padding(horizontal = Bleed),
+                                        modifier = row,
                                         trail = { Lasted(item.length) },
                                         click = { go(Screen(Page.Recording, item.id)) },
                                     )
@@ -322,10 +322,10 @@ internal fun RecordingScreen(
             }
     }) {
         val sound = player
-        Box(Modifier.bleed()) {
+        Wide { row ->
             ChirlRow(
                 AnnotatedString(person.name),
-                Modifier.padding(horizontal = Bleed),
+                row,
                 below = {
                     Text(
                         shortDay(dayOf(recording.at)) + ", " + localTime(recording.at),

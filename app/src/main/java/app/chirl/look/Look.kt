@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -106,9 +107,10 @@ internal fun Lead(
     icon: ImageVector,
     color: Color = MaterialTheme.colorScheme.secondaryContainer,
     ink: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+    shape: Shape = Corners.Tile,
 ) {
     Box(
-        Modifier.size(52.dp).background(color, Corners.Tile),
+        Modifier.size(52.dp).background(color, shape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, null, Modifier.size(24.dp), ink)

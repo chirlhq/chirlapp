@@ -51,7 +51,7 @@ fun ProtectionScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit)
         if (suspects.isNotEmpty()) {
             SectionHead("Is this spam?")
             suspects.take(10).forEach { (address, count) ->
-                OfferRow(displayNumber(address), "$count calls in two weeks, none answered", { QuietFace(Glyph.Person) }, open = { go(Screen(Page.Unknown, address)) })
+                OfferRow(displayNumber(address), "$count calls in two weeks, none answered", { QuietLead(Glyph.Person, face = true) }, open = { go(Screen(Page.Unknown, address)) })
                 Box(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp)) {
                     Joined(
                         listOf(
@@ -70,7 +70,7 @@ fun ProtectionScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit)
                 OfferRow(
                     call.number.ifBlank { null }?.let { displayNumber(it) } ?: "Private caller",
                     call.why.reason + ", " + inline(dayOf(call.time)) + " at " + localTime(call.time),
-                    { QuietFace(Glyph.BellOff) },
+                    { QuietLead(Glyph.BellOff, face = true) },
                     open = if (call.number.isBlank()) null else ({ go(Screen(Page.Unknown, call.number)) }),
                 )
             }
@@ -79,7 +79,7 @@ fun ProtectionScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit)
         if (blocked.isEmpty()) Footnote(if (state.blocked == null) "Android shows blocked numbers only to the phone app." else "Nobody. A blocked number can’t call or text you.", Modifier.padding(bottom = 12.dp))
         blocked.forEach { number ->
             val person = state.contacts.find { p -> p.numbers.any { matchNumber(it, number) } }
-            OfferRow(person?.name ?: displayNumber(number), if (person == null) "" else displayNumber(number), { if (person != null) Face(person) else QuietFace(Glyph.Block) }) { place ->
+            OfferRow(person?.name ?: displayNumber(number), if (person == null) "" else displayNumber(number), { if (person != null) Face(person) else QuietLead(Glyph.Block, face = true) }) { place ->
                 QuietButton("Unblock", place, says = "Unblock " + (person?.name ?: displayNumber(number))) { model.block(number, false) }
             }
         }
