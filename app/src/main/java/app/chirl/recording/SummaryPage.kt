@@ -5,15 +5,13 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.chirl.*
-import app.chirl.art.Art
-import app.chirl.art.EmptyState
 import app.chirl.chat.owner
 import app.chirl.model.AppGraph
 import app.chirl.reminders.momentLabel
@@ -63,8 +61,8 @@ internal fun SummaryScreen(
 ) {
     val prefs = state.prefs ?: return
     if (!prefs.summaries) {
-        EmptyState(
-            if (route.id.orEmpty().startsWith("rec:")) Art.Reel else Art.Trays,
+        QuietPage(
+            Glyph.List,
             "Turn on summaries?",
             "Chirl picks out the main points, plans and open questions. It works on this phone and sends nothing anywhere. Each one waits for your review.",
         ) {
@@ -89,8 +87,8 @@ internal fun SummaryScreen(
         )
     }
     if (recording != null && recording.text == null && !allowed && Speech.available(context)) {
-        EmptyState(
-            Art.Reel,
+        QuietPage(
+            Glyph.Mic,
             "Allow the microphone?",
             "Android asks for this before it turns speech into text. Chirl reads only this recording and doesn’t listen.",
         ) {
@@ -133,22 +131,22 @@ internal fun SummaryScreen(
     }
     when (val now = outcome) {
         Outcome.Working ->
-            PageColumn {
-                Text(if (recording != null) "Writing down what was said" else "Reading your messages")
+            PageBody {
+                StateHead(if (recording != null) "Writing down what was said" else "Reading your messages", "It stays on this phone.", Pose.Attentive)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                SpringTonalButton(back, Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+                QuietButton("Cancel", tap = back)
             }
         Outcome.Little ->
-            EmptyState(
-                if (recording != null) Art.Reel else Art.Trays,
+            QuietPage(
+                Glyph.List,
                 "Not enough to summarise",
                 if (recording != null) "Chirl heard little or no clear speech."
                 else "There’s little text from the last two weeks.",
             )
         is Outcome.Failed -> {
             var asked by remember { mutableStateOf(false) }
-            EmptyState(
-                Art.Unplugged,
+            QuietPage(
+                Glyph.Warn,
                 "No summary",
                 if (asked) "Your phone is getting the model. Try again later." else now.why,
             ) {
@@ -163,7 +161,7 @@ internal fun SummaryScreen(
                     SpringTonalButton({ attempt++ }) { Text("Try again") }
             }
         }
-        is Outcome.Ready -> Ready(now.gist, recording != null, person, number, model, go)
+        is Outcome.Ready -> Ready(now.gist, recording, person, number, model, go)
     }
 }
 
@@ -173,81 +171,60 @@ internal fun same(text: String) =
 @Composable
 private fun Ready(
     gist: Gist,
-    heard: Boolean,
+    recording: Recording?,
     person: Person?,
     number: String,
     model: ConnectModel,
     go: (Screen) -> Unit,
 ) {
     val context = LocalContext.current
+    val heard = recording != null
     // "Bring the sketches" and "Bring the sketches please." are one thing to do. The later one stays.
     val plans = remember(gist) { gist.plans.asReversed().distinctBy { same(it.text) }.asReversed() }
+    // Who asked something is not known from a recording, so only a chat has questions for you.
+    val questions = if (heard) emptyList() else gist.questions
+    // What stands below as a plan or a question is not said twice.
+    val points = remember(gist) {
+        val below = (plans.map { it.text } + questions).map(::same).toSet()
+        gist.sentences.distinctBy(::same).filter { same(it) !in below }
+    }
     val who = person?.id ?: number
     var kept by remember { mutableStateOf(false) }
-    PageColumn {
-        Surface(
-            Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                gist.sentences.distinctBy(::same).forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
+    val name = person?.name?.substringBefore(' ') ?: number.ifBlank { "Private caller" }
+    PageHead(detail = name + ", " + if (recording != null) inline(dayOf(recording.at)) + " at " + localTime(recording.at) else "the last two weeks")
+    FootPage({
+        if (person != null) {
+            if (kept) BigButton("Open your notes", icon = Glyph.Note, height = 64.dp) { go(Screen(Page.Notes)) }
+            else
+                BigButton("Save as private note", icon = Glyph.Note, height = 64.dp) {
+                    val note = Note(UUID.randomUUID().toString(), person.id, gist.sentences.joinToString("\n"), System.currentTimeMillis())
+                    model.saveNote(note, false) { kept = true }
+                }
+        }
+    }) {
+        @Composable
+        fun Todo(icon: ImageVector, plan: Plan) =
+            OfferRow(plan.text, plan.at?.let { momentLabel(context, it) }.orEmpty(), { PlainLead(icon) }) { place ->
+                QuietButton("Remind me", place, says = "Remind me: " + plan.text) { go(planReminder(who, plan)) }
+            }
+        if (points.isNotEmpty()) {
+            SectionHead("Main points")
+            points.forEach { Text("“$it”", Modifier.padding(horizontal = 4.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyLarge) }
+        }
+        val (dated, open) = plans.partition { it.at != null }
+        if (dated.isNotEmpty()) SectionHead("Plans")
+        dated.forEach { Todo(Glyph.Clock, it) }
+        if (open.isNotEmpty()) SectionHead("To do")
+        open.forEach { Todo(Glyph.Check, it) }
+        if (questions.isNotEmpty()) SectionHead("Waiting for you")
+        questions.forEach { asked ->
+            OfferRow(asked, "", { PlainLead(Glyph.Message) }) { place ->
+                QuietButton("Reply", place, says = "Reply to: $asked") { go(Screen(Page.Chat, number)) }
             }
         }
-        Text(
-            if (heard) "Quoted from the recording / Speech can be misheard"
-            else "Quoted from your messages / On this device",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Footnote(
+            if (heard) "Quoted from the recording. Speech can be misheard, so check before you rely on it. Nothing left this phone."
+            else "Quoted from your messages. Nothing left this phone."
         )
-        if (plans.size == 1)
-            SpringButton(
-                { go(planReminder(who, plans[0])) },
-                Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text("Set reminder" + (plans[0].at?.let { " for " + momentLabel(context, it) } ?: ""))
-            }
-        else if (plans.isNotEmpty()) {
-            app.chirl.look.SectionHead("Plans")
-            Column {
-                plans.forEach { plan ->
-                    MenuRow(
-                        Glyph.AddBell,
-                        plan.text,
-                        plan.at?.let { momentLabel(context, it) } ?: "No time given",
-                    ) {
-                        go(planReminder(who, plan))
-                    }
-                }
-            }
-        }
-        if (!heard && gist.questions.isNotEmpty()) {
-            app.chirl.look.SectionHead("Waiting for your answer")
-            Column {
-                gist.questions.forEach {
-                    MenuRow(Glyph.Message, it, "Reply") { go(Screen(Page.Chat, number)) }
-                }
-            }
-        }
-        if (person != null)
-            SpringTonalButton(
-                {
-                    model.saveNote(
-                        Note(
-                            UUID.randomUUID().toString(),
-                            person.id,
-                            gist.sentences.joinToString("\n"),
-                            System.currentTimeMillis(),
-                        ),
-                        false,
-                    ) {
-                        kept = true
-                    }
-                },
-                Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                enabled = !kept,
-            ) {
-                Text(if (kept) "Saved in private notes" else "Save as private note")
-            }
     }
 }

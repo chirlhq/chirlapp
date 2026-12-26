@@ -306,11 +306,11 @@ internal fun MoveSheet(who: String?, now: Lane?, cancel: () -> Unit, block: (() 
 }
 
 @Composable
-private fun LanePicks(chosen: Lane?, choose: (Lane) -> Unit) = Column {
+internal fun LanePicks(chosen: Lane?, choose: (Lane) -> Unit) = Column {
     Lane.entries.forEach { AnswerRow(it.title, it.holds, it == chosen) { choose(it) } }
 }
 
-private val OFFER_DAYS = listOf(0 to "Never", 7 to "7 days", 30 to "30 days")
+internal val OFFER_DAYS = listOf(0 to "Never", 7 to "7 days", 30 to "30 days")
 
 /** How long offers stay before they go to Trash. */
 @Composable
@@ -318,63 +318,3 @@ internal fun KeepSheet(days: Int, cancel: () -> Unit, keep: (Int) -> Unit) =
     ChirlSheet("Clear old offers", cancel, "Older offers move to Trash once a day, and you can restore them from there.") {
         Column { OFFER_DAYS.forEach { (value, label) -> AnswerRow(if (value == 0) label else "After $label", chosen = value == days) { keep(value) } } }
     }
-
-/** What Messages does on its own: what it clears, where it opens and what it adds to a text. */
-@Composable
-internal fun RulesScreen(state: AppState, change: ((Preferences) -> Preferences) -> Unit) {
-    val prefs = state.prefs ?: return
-    var opening by remember { mutableStateOf(false) }
-    var signing by remember { mutableStateOf(false) }
-    PageBody(0.dp) {
-        app.chirl.look.SectionHead("Clear old texts")
-        Column {
-            SegmentRow("Codes", "Used or expired login codes", listOf(0 to "Never", 1 to "1 day", 7 to "7 days"), prefs.codesFor) { days ->
-                change { it.copy(codesFor = days) }
-            }
-            SegmentRow("Offers", "Sales texts from businesses", OFFER_DAYS, prefs.offersFor) { days -> change { it.copy(offersFor = days) } }
-            SegmentRow("Blocked senders", "Texts from numbers you blocked", OFFER_DAYS, prefs.blockedFor) { days ->
-                change { it.copy(blockedFor = days) }
-            }
-        }
-        Footnote("Cleared texts wait in Trash for 30 days. Texts from people and starred texts are never cleared.")
-        app.chirl.look.SectionHead("Your inbox", Modifier.padding(top = 8.dp))
-        Column {
-            MenuRow(Glyph.Message, "Open Messages on", prefs.firstLane) { opening = true }
-            SwitchRow(Glyph.Swap, "Swipe a conversation", if (prefs.rowSwipes) "Right to call, left to archive" else "Off. A swipe moves between tabs", prefs.rowSwipes) { on ->
-                change { it.copy(rowSwipes = on) }
-            }
-            MenuRow(Glyph.Edit, "Signature", prefs.signature.ifEmpty { "Off" }) { signing = true }
-            // Android 13 and newer keep a language for each app.
-            if (Build.VERSION.SDK_INT >= 33) {
-                val context = LocalContext.current
-                MenuRow(Glyph.Letters, "Language", language(context)) {
-                    launchExternal(context, Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-                }
-            }
-        }
-    }
-    if (opening)
-        ChirlSheet("Open Messages on", { opening = false }) {
-            LanePicks(Lane.entries.find { it.name == prefs.firstLane }) { lane ->
-                change { it.copy(firstLane = lane.name) }
-                opening = false
-            }
-        }
-    if (signing) {
-        var words by remember { mutableStateOf(prefs.signature) }
-        ChirlSheet("Signature", { signing = false }, "Added under each text you send. It counts towards the length of the text.") {
-            OutlinedTextField(words, { words = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Signature") }, singleLine = true, shape = Corners.button(56.dp))
-            BigButton("Save", height = 60.dp) {
-                change { it.copy(signature = words.trim()) }
-                signing = false
-            }
-        }
-    }
-}
-
-/** "English", or "English (India)" once the person chose a region for Chirl. */
-@RequiresApi(33)
-private fun language(context: Context): String {
-    val chosen = context.getSystemService(LocaleManager::class.java).applicationLocales
-    return if (chosen.isEmpty) "English" else chosen[0].getDisplayName(Locale.ENGLISH)
-}

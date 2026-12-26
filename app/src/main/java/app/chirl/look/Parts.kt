@@ -171,6 +171,10 @@ internal fun ChirlRow(
     ink: Color = LocalContentColor.current,
     /** In place of the detail, for a line that is more than words. */
     below: (@Composable () -> Unit)? = null,
+    /** Without a face or a tile at the start, a row needs less height. */
+    low: Boolean = false,
+    /** For the one row that a page is about. */
+    large: Boolean = false,
     click: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -186,7 +190,7 @@ internal fun ChirlRow(
                 }
             )
             .then(modifier)
-            .heightIn(min = 72.dp)
+            .heightIn(min = if (low) 64.dp else 72.dp)
             .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -197,8 +201,8 @@ internal fun ChirlRow(
                 title,
                 maxLines = if (cramped()) 3 else 2,
                 overflow = TextOverflow.Ellipsis,
-                fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                fontWeight = if (large) null else FontWeight.SemiBold,
+                style = if (large) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
                 color = ink,
             )
             below?.invoke()
@@ -271,15 +275,16 @@ internal fun SpeakCard(
     }
 }
 
-/** The bird beside one plain statement, on the ground at the top of a page. */
+/** The bird, or an [icon], beside one plain statement, on the ground at the top of a page. */
 @Composable
-internal fun StateHead(title: String, detail: String, pose: Pose = Pose.Idle) {
+internal fun StateHead(title: String, detail: String, pose: Pose = Pose.Idle, icon: ImageVector? = null) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 4.dp, vertical = 8.dp),
         Arrangement.spacedBy(14.dp),
         Alignment.CenterVertically,
     ) {
-        Bird(Modifier.size(44.dp), pose)
+        if (icon == null) Bird(Modifier.size(44.dp), pose)
+        else Box(Modifier.size(44.dp), Alignment.Center) { Icon(icon, null, Modifier.size(34.dp), MaterialTheme.colorScheme.primary) }
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

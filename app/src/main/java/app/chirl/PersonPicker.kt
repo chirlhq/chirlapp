@@ -95,6 +95,7 @@ internal fun SwitchRow(
         lead = icon?.let { { Lead(it) } },
         trail = { Toggle(on, enabled) },
         lines = 3,
+        low = icon == null,
     )
 }
 

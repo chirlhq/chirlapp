@@ -1,86 +1,172 @@
 package app.chirl
 
-import app.chirl.look.*
 import android.content.Context
-import androidx.compose.foundation.Canvas
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
+import app.chirl.data.BackupPlan
+import app.chirl.data.BackupPlans
+import app.chirl.look.*
+import app.chirl.phone.ASK
+import app.chirl.phone.accounts
+import app.chirl.phone.key
+import app.chirl.phone.lineLabel
+import app.chirl.smart.fits
+import java.text.NumberFormat
+
+/** One line in Settings. [inside] is what else can be found on its page, for the search. */
+private class Entry(val icon: ImageVector, val title: String, val detail: String, val page: Page, val inside: String = "", val done: Boolean = false)
+
+private class Group(val title: String, val rows: List<Entry>)
 
 /** One screen for everything Chirl can be told. The promise it is built on stands first. */
 @Composable
 internal fun SettingsScreen(state: AppState, go: (Screen) -> Unit) {
-    fun open(page: Page): () -> Unit = { go(Screen(page)) }
-    val context = LocalContext.current
-    PageBody {
-        StateHead("Nothing leaves this phone", "Chirl has no Internet permission.")
-        Column {
-            MenuRow(Glyph.Palette, "Appearance", "Colours, theme, motion", click = open(Page.Appearance))
-            MenuRow(Glyph.Phone, "Calls", "SIMs, speed dial, recordings", click = open(Page.Calling))
-            MenuRow(Glyph.Message, "Messages", "Inbox rules, codes, old offers", click = open(Page.Rules))
-            val blocked = state.blocked
-            MenuRow(
-                Glyph.Shield,
-                "Spam and blocking",
-                when {
-                    blocked == null -> "Unknown callers and blocked numbers"
-                    blocked.isEmpty() -> "No numbers blocked"
-                    blocked.size == 1 -> "1 number blocked"
-                    else -> "${blocked.size} numbers blocked"
-                },
-                click = open(Page.Protection),
-            )
-        }
-        Column {
-            MenuRow(Glyph.Bell, "Alerts", "Sound, pop-ups and lock screen", click = open(Page.Alerts))
-            MenuRow(Glyph.Clock, "Reminders", "Follow-ups, birthdays and bills", click = open(Page.Reminders))
-            MenuRow(Glyph.People, "Contacts", "Import, export and duplicates", click = open(Page.ContactTools))
-            MenuRow(ImageVector.vectorResource(R.drawable.ic_bird), "Suggestions", "What Chirl can help with", click = open(Page.Suggestions))
-        }
-        Column {
-            MenuRow(Glyph.Save, "Privacy and backup", backupLine(context), click = open(Page.Privacy))
-            MenuRow(Glyph.Tiles, "Widgets", "Quick dial, next reminder", click = open(Page.Widgets))
-            MenuRow(Glyph.Bin, "Trash", "Kept for 30 days", click = open(Page.Trash))
-            MenuRow(Glyph.Chats, "Messaging support", "SMS, RCS and WhatsApp", click = open(Page.Channels))
-        }
-        val off = Access.entries.filter { state.grants[it] != Grant.Ready && state.grants[it] != Grant.Unavailable }
-        Column {
-            MenuRow(
-                Glyph.Check,
-                "Default apps and access",
-                if (off.isEmpty()) "Everything is on" else off.joinToString(" and ") { it.title } + if (off.size == 1) " is off" else " are off",
-                warm = true,
-                click = open(Page.Setup),
-            )
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    val field = remember { FocusRequester() }
+    BackHandler(query != null) { query = null }
+    PageHead(end = if (query != null) null else ({ SpringIconButton({ query = "" }) { Icon(Glyph.Search, "Search settings") } }))
+    val groups = groups(state)
+    val asked = query
+    PageBody(0.dp) {
+        if (asked == null) {
+            StateHead("Nothing leaves this phone", "Chirl has no internet permission.")
+            groups.forEach { group ->
+                SectionHead(group.title)
+                group.rows.forEach { Line(it, go) }
+            }
+        } else {
+            LaunchedEffect(Unit) { field.requestFocus() }
+            FindField(asked, "Search settings", Modifier.padding(top = 4.dp, bottom = 8.dp).focusRequester(field)) { query = it }
+            val found = groups.flatMap { it.rows }.filter { fits(asked, it.title, it.detail, it.inside) }
+            found.forEach { Line(it, go) }
+            if (found.isEmpty()) Footnote("No setting has these words.")
         }
     }
 }
 
 @Composable
+private fun Line(entry: Entry, go: (Screen) -> Unit) =
+    SettingRow(entry.icon, entry.title, entry.detail, trail = if (entry.done) ({ Tick() }) else null) { go(Screen(entry.page)) }
+
+@Composable
+private fun groups(state: AppState): List<Group> {
+    val prefs = state.prefs ?: Preferences()
+    val context = LocalContext.current
+    val lines = remember(state.grants) { accounts(context).associate { it.key to lineLabel(context, it) } }
+    val off = Access.entries.filter { state.grants[it] != Grant.Ready && state.grants[it] != Grant.Unavailable }
+    return listOf(
+        Group(
+            "Everyday",
+            listOf(
+                Entry(Glyph.Palette, "Look and feel", lookLine(prefs), Page.Appearance, "colour theme dark light wallpaper pure black less motion small taps haptics"),
+                Entry(Glyph.Phone, "Calls", callLine(prefs.callLine, lines), Page.Calling, "SIM speed dial voicemail recordings forwarding call waiting video"),
+                Entry(Glyph.Sort, "Inbox rules", rulesLine(prefs), Page.Rules, "messages texts codes offers blocked senders clear trash signature language swipe opens on"),
+                Entry(Glyph.Bell, "Alerts", "Sound, pop-ups and lock screen", Page.Alerts, "notifications missed calls messages codes reminders scheduled mute"),
+                Entry(Glyph.Shield, "Spam and blocking", blockedLine(state.blocked), Page.Protection, "unknown callers hidden numbers silence"),
+            ),
+        ),
+        Group(
+            "Your data",
+            listOf(
+                Entry(Glyph.Clock, "Reminders", "Follow-ups, birthdays and bills", Page.Reminders, "notes"),
+                Entry(Glyph.People, "Contacts", "Merge, import and export", Page.ContactTools, "duplicates people"),
+                Entry(Glyph.Save, "Backup", backupLine(context), Page.Backup, "restore passphrase bring back"),
+                Entry(Glyph.Bin, "Trash", trashLine(state.trash), Page.Trash, "deleted texts"),
+                Entry(
+                    Glyph.Key,
+                    "Access",
+                    if (off.isEmpty()) "Everything Chirl needs is on" else off.joinToString(" and ") { it.title } + if (off.size == 1 && off[0] != Access.Alarms) " is off" else " are off",
+                    Page.Setup,
+                    "default apps permissions phone SMS contacts notifications alarms internet",
+                    off.isEmpty(),
+                ),
+            ),
+        ),
+        Group("Home screen", listOf(Entry(Glyph.Tiles, "Widgets and tiles", "Quick dial, next reminder", Page.Widgets, "quick settings keypad"))),
+        Group(
+            "Help",
+            listOf(
+                Entry(Glyph.Smile, "What Chirl can do", "Catch up, reply, sum up", Page.Suggestions, "suggestions summaries help"),
+                Entry(Glyph.Chats, "What works here", "Texts, video calls, WhatsApp", Page.Channels, "RCS MMS SMS"),
+                Entry(Glyph.Lock, "Privacy", "What stays on this phone", Page.Privacy, "private storage encrypted"),
+            ),
+        ),
+    )
+}
+
+private fun lookLine(prefs: Preferences) =
+    (if (prefs.wallpaper && WALLPAPER) "Your wallpaper" else "Chirl green") +
+        when (prefs.theme) {
+            "Dark" -> ", always dark"
+            "Light" -> ", always light"
+            else -> ", follows the phone"
+        }
+
+private fun callLine(choice: String, lines: Map<String, String>) =
+    when {
+        lines.size < 2 -> "Speed dial, voicemail, recordings"
+        choice == ASK -> "${lines.size} SIMs, asks which one to use"
+        choice.isEmpty() -> "${lines.size} SIMs, Android chooses"
+        else -> "${lines.size} SIMs" + (lines[choice]?.let { ", calls with $it" } ?: ", asks which one to use")
+    }
+
+private fun rulesLine(prefs: Preferences): String {
+    fun days(n: Int) = if (n == 1) "1 day" else "$n days"
+    return when {
+        prefs.codesFor > 0 -> "Codes go after " + days(prefs.codesFor)
+        prefs.offersFor > 0 -> "Offers go after " + days(prefs.offersFor)
+        else -> "Every text stays"
+    }
+}
+
+internal fun blockedLine(blocked: List<String>?) =
+    when {
+        blocked == null -> "Unknown callers and blocked numbers"
+        blocked.isEmpty() -> "No numbers blocked"
+        blocked.size == 1 -> "1 number blocked"
+        else -> "${blocked.size} numbers blocked"
+    }
+
+private fun trashLine(trash: Content<List<app.chirl.sms.TrashEntry>>): String {
+    val count = (trash as? Content.Ready)?.value.orEmpty().sumOf { it.count }
+    return if (count == 0) "Empty" else textCount(count) + ", kept for 30 days"
+}
+
+internal fun textCount(count: Int) = if (count == 1) "1 text" else NumberFormat.getIntegerInstance().format(count) + " texts"
+
+@Composable
 private fun backupLine(context: Context): String {
-    val plan by produceState(app.chirl.data.BackupPlan()) { value = app.chirl.data.BackupPlans(context).load() }
-    val last = plan.last
-    return if (plan.broken) "The last backup didn’t work" else if (last == 0L) "No backup yet" else "Last backup " + inline(dayOf(last))
+    val plan by produceState<BackupPlan?>(null) { value = BackupPlans(context).load() }
+    val known = plan ?: return ""
+    return when {
+        known.broken -> "The last one didn’t work"
+        known.last == 0L -> "None yet"
+        else -> "Last one " + dayWords(dayOf(known.last)).let { if (it[0].isUpperCase()) "on $it" else it }
+    }
+}
+
+/** What Chirl keeps and where. It is true because the app cannot go online. */
+@Composable
+internal fun PrivacyScreen(go: (Screen) -> Unit) {
+    PageBody(8.dp) {
+        StateHead("Nothing leaves this phone", "No account, no contact uploads and no ads.")
+        SettingRow(Glyph.Lock, "Private storage", "Chirl locks its own contacts, notes and choices with keys of this phone. Android’s backup leaves them out.")
+        SettingRow(Glyph.People, "Contacts of the phone", "Chirl only reads them while you allow it, and makes no copy") { go(Screen(Page.Setup)) }
+        SettingRow(Glyph.Save, "Backup", "One locked file, only if you want it") { go(Screen(Page.Backup)) }
+    }
 }
 
 /** Every choice shows at once on the card above it, in the colours of the moment. */
@@ -89,181 +175,41 @@ internal fun AppearanceScreen(prefs: Preferences, change: ((Preferences) -> Pref
     PageBody(0.dp) {
         Preview()
         if (WALLPAPER) {
-            SectionHead("Colours")
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(), Arrangement.spacedBy(4.dp)) {
-                Source("Wallpaper", "Your phone’s colours", Glyph.Palette, 0, prefs.wallpaper, Modifier.weight(1f)) {
-                    change { it.copy(wallpaper = true) }
-                }
-                Source("Chirl green", "The same everywhere", ImageVector.vectorResource(R.drawable.ic_bird), 1, !prefs.wallpaper, Modifier.weight(1f)) {
-                    change { it.copy(wallpaper = false) }
-                }
+            SectionHead("Colour")
+            val tiles: @Composable (Modifier) -> Unit = { place ->
+                ColourTile("Your wallpaper", "Changes with it", sampleOf(true), prefs.wallpaper, place) { change { it.copy(wallpaper = true) } }
+                ColourTile("Chirl green", "Always the same", sampleOf(false), !prefs.wallpaper, place) { change { it.copy(wallpaper = false) } }
             }
+            if (cramped()) Column(Modifier.selectableGroup(), Arrangement.spacedBy(6.dp)) { tiles(Modifier.fillMaxWidth()) }
+            else Row(Modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(6.dp)) { tiles(Modifier.weight(1f)) }
         }
-        SectionHead("Theme")
-        Segments(
-            listOf("System" to "System", "Light" to "Light", "Dark" to "Dark"),
-            prefs.theme,
-            height = 56.dp,
-            quiet = MaterialTheme.colorScheme.surfaceContainer,
-        ) { theme ->
-            change { it.copy(theme = theme) }
-        }
-        SectionHead("Comfort")
-        Column {
-            SwitchRow(null, "Pure black", "In the dark theme, for OLED screens", prefs.black) { on -> change { it.copy(black = on) } }
-            SwitchRow(null, "Reduce motion", "Screens change without bouncing", prefs.reducedMotion) { on -> change { it.copy(reducedMotion = on) } }
-            SwitchRow(null, "Haptics", "A small tap when something lands", prefs.haptics) { on -> change { it.copy(haptics = on) } }
-        }
-        Footnote("Contrast and text size follow your Android settings.")
+        SectionHead("Light or dark")
+        Segments(listOf("System" to "Same as phone", "Light" to "Light", "Dark" to "Dark"), prefs.theme, height = 52.dp) { theme -> change { it.copy(theme = theme) } }
+        Spacer(Modifier.height(10.dp))
+        SwitchRow(null, "Pure black", "In the dark, for OLED screens", prefs.black) { on -> change { it.copy(black = on) } }
+        SwitchRow(null, "Less motion", "Screens change without bouncing", prefs.reducedMotion) { on -> change { it.copy(reducedMotion = on) } }
+        SwitchRow(null, "Small taps", "You feel it when something lands", prefs.haptics) { on -> change { it.copy(haptics = on) } }
+        Footnote("Text size and contrast follow your Android settings.")
     }
 }
 
 /** A made-up person and two texts, never someone from the phone. */
 @Composable
 private fun Preview() {
-    val colors = MaterialTheme.colorScheme
-    val person = remember { Person("", "Priya Nair", "415 555 0123", hue = 0) }
+    val person = remember { Person("", "Priya Nair", "415 555 0123", hue = 1) }
     Surface(
         Modifier.fillMaxWidth().padding(top = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Preview" },
-        shape = RoundedCornerShape(32.dp),
-        color = colors.surfaceContainerLow,
+        shape = Corners.Dialog,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column(Modifier.padding(18.dp).silent(), Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Face(person, 56.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(person.name, style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp))
-                    Faint(person.phone, 14)
-                }
-                Bird(Modifier.size(38.dp))
+        Column(Modifier.padding(16.dp).silent(), Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Face(person, 44.dp)
+                Text(person.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Bird(Modifier.size(28.dp))
             }
             Said(false) { Text("Table for two booked", Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
             Said(true, Modifier.align(Alignment.End)) { Text("See you at 8", Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
-        }
-    }
-}
-
-/** Where the colours come from. */
-@Composable
-private fun Source(title: String, detail: String, icon: ImageVector, place: Int, on: Boolean, modifier: Modifier, choose: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        selected = on,
-        onClick = choose,
-        modifier = modifier.fillMaxHeight(),
-        shape = Corners.beside(place, 2, 22.dp),
-        color = if (on) colors.primary else colors.surfaceContainer,
-        contentColor = if (on) colors.onPrimary else colors.onSurface,
-    ) {
-        Column(Modifier.heightIn(min = 112.dp).padding(15.dp), Arrangement.SpaceBetween) {
-            Icon(icon, null, Modifier.size(24.dp))
-            Column(Modifier.padding(top = 12.dp)) {
-                Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp))
-                Text(detail, style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp))
-            }
-        }
-    }
-}
-
-/** What one kind of access is for, on the first page and in Settings. */
-private data class Ask(val icon: ImageVector, val title: String, val why: String)
-
-private fun Access.ask() =
-    when (this) {
-        Access.Phone -> Ask(Glyph.Phone, "Phone app", "Answer calls and see your last chat")
-        Access.Sms -> Ask(Glyph.Message, "SMS app", "Send texts and sort your inbox")
-        Access.Contacts -> Ask(Glyph.People, "Contacts", "Show names, not just numbers")
-        Access.Notifications -> Ask(Glyph.Bell, "Notifications", "Calls, texts and reminders")
-    }
-
-/** The first page. [first] also says what Chirl is. Nothing here is required to go on. */
-@Composable
-fun Setup(state: AppState, request: (Access) -> Unit, first: Boolean = false, finish: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 28.dp),
-        ) {
-            if (first) {
-                Spacer(Modifier.weight(1f))
-                Singing()
-                Text(
-                    "One history for every person",
-                    Modifier.padding(top = 26.dp),
-                    style = MaterialTheme.typography.displayMedium.copy(fontSize = 50.sp, lineHeight = 50.sp, letterSpacing = (-.035).em),
-                )
-                Text(
-                    "Calls, texts, notes and reminders, side by side. It all stays on this phone.",
-                    Modifier.padding(top = 26.dp, bottom = 24.dp),
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 27.sp),
-                    color = colors.onSurfaceVariant,
-                )
-                Spacer(Modifier.weight(1f))
-            }
-            Column {
-                Access.entries.forEach { item ->
-                    val grant = state.grants[item] ?: Grant.Unavailable
-                    val ask = item.ask()
-                    val open = grant == Grant.Ask || grant == Grant.Settings
-                    ChirlRow(
-                        AnnotatedString(ask.title),
-                        detail =
-                            AnnotatedString(
-                                when (grant) {
-                                    Grant.Unavailable -> "Unavailable on this device"
-                                    Grant.NeedsHandler -> "Default app support isn’t available in this build."
-                                    Grant.Settings -> "Turn it on in Android settings"
-                                    else -> ask.why
-                                }
-                            ),
-                        lead = { Lead(ask.icon) },
-                        trail = {
-                            if (grant == Grant.Ready)
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Glyph.Check, null, Modifier.size(20.dp), colors.primary)
-                                    Text("On", style = MaterialTheme.typography.titleSmall, color = colors.primary)
-                                }
-                            else if (open)
-                                SpringButton({ request(item) }, Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Turn on " + ask.title }) {
-                                    Text("Turn on")
-                                }
-                        },
-                    )
-                }
-            }
-            state.error?.let { Text(it, Modifier.padding(top = 8.dp), color = colors.error) }
-            BigButton(
-                "Continue",
-                Modifier.padding(top = 16.dp),
-                color = colors.primaryContainer,
-                ink = colors.onPrimaryContainer,
-                tap = finish,
-            )
-        }
-    }
-}
-
-/** The bird in full voice. */
-@Composable
-private fun Singing() {
-    val color = MaterialTheme.colorScheme.primary
-    Row {
-        Bird(Modifier.size(150.dp, 141.dp), Pose.Attentive)
-        Canvas(Modifier.size(45.dp, 141.dp)) {
-            // The two arcs of the board, in its units of 1.5 dp.
-            val unit = 1.5.dp.toPx()
-            fun wave(x: Float, y: Float, radius: Float, sweep: Float) =
-                drawArc(
-                    color.copy(alpha = .25f),
-                    -sweep / 2,
-                    sweep,
-                    false,
-                    Offset((x - 2 * radius) * unit, (y - radius) * unit),
-                    Size(2 * radius * unit, 2 * radius * unit),
-                    style = Stroke(5 * unit, cap = StrokeCap.Round),
-                )
-            wave(9.6f, 40f, 13f, 87f)
-            wave(22f, 40f, 25f, 92f)
         }
     }
 }

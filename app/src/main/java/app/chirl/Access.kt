@@ -20,12 +20,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.chirl.reminders.canScheduleExactly
 
 enum class Access(val title: String, val why: String, val role: String? = null) {
     Phone("Phone", "Use Chirl to answer calls and see call history.", RoleManager.ROLE_DIALER),
     Sms("SMS", "Use Chirl to send and receive text messages.", RoleManager.ROLE_SMS),
     Contacts("Contacts", "Find people already saved on this device."),
     Notifications("Notifications", "Show alerts for calls, messages and reminders."),
+    Alarms("Alarms", "Bring reminders on the minute."),
 }
 
 enum class Grant {
@@ -103,6 +105,8 @@ fun Context.grants(handlers: Handlers = Handlers()): Map<Access, Grant> {
                     )
             perm != null && checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED ->
                 Grant.Ask
+            // Android has a page of its own for this one, and no question to ask.
+            item == Access.Alarms -> if (canScheduleExactly()) Grant.Ready else Grant.Settings
             item == Access.Notifications && !notifications.areNotificationsEnabled() ->
                 Grant.Settings
             else -> Grant.Ready
@@ -148,6 +152,9 @@ fun accessRequester(refresh: () -> Unit): (Access) -> Unit {
         when {
             grant == Grant.Ready || grant == Grant.Unavailable || grant == Grant.NeedsHandler ->
                 Unit
+            item == Access.Alarms ->
+                if (Build.VERSION.SDK_INT >= 31)
+                    launchExternal(context, Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, ("package:" + context.packageName).toUri()))
             grant == Grant.Settings || item in denied ->
                 external.launch(context.appSettings())
             role != null &&

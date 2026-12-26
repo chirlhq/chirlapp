@@ -561,38 +561,6 @@ internal fun MergeDialog(
     )
 }
 
-@Composable
-internal fun ChannelsScreen(state: AppState) {
-    val context = LocalContext.current
-    val lines = remember(state.grants) { app.chirl.sms.smsLines(context).map { it.label } }
-    val video = remember(state.grants) { videoLines(context) }
-    PageColumn {
-        Panel(
-            "SMS & MMS / " +
-                if (lines.isEmpty()) "No SIM" else lines.joinToString(" or ")
-        )
-        fun state(on: Boolean, yes: String, no: String) = if (on) yes else no
-        Channel("Video calls", state(video.isNotEmpty(), "Your SIM offers them. The other phone must support them too.", "Your SIM doesn’t offer them. Android shows this for each SIM."))
-        Channel("RCS", "Unavailable. Android doesn’t let other apps use it, so texts go as SMS or MMS.")
-        Channel(
-            "WhatsApp",
-            state(
-                remember { context.hasWhatsApp() },
-                "Open a conversation from contact details. History stays in WhatsApp.",
-                "Not installed on this device.",
-            ),
-        )
-    }
-}
-
-@Composable
-private fun Channel(title: String, text: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SectionHead(title)
-        Text(text)
-    }
-}
-
 /** Moving contacts in and out, duplicates, and notes whose contact is gone. */
 @Composable
 internal fun ContactToolsScreen(state: AppState, model: ConnectModel, go: (Screen) -> Unit) {

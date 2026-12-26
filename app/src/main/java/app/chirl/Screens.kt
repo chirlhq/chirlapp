@@ -96,34 +96,7 @@ fun ContentScreen(
         Page.Settings -> SettingsScreen(state, go)
         Page.Appearance -> AppearanceScreen(prefs, change)
         Page.Suggestions -> SuggestionScreen(state, go, change)
-        Page.Privacy ->
-            PageColumn {
-                Column {
-                    MenuRow(Glyph.Lock, "Back up", "An encrypted file that you keep") {
-                        open(Page.Backup)
-                    }
-                    MenuRow(Glyph.Restore, "Restore", "From a backup file") {
-                        open(Page.Restore)
-                    }
-                }
-                Panel(
-                    "Chirl saves your local contacts and preferences encrypted on this device. No account, contact uploads or ads."
-                )
-                Column {
-                    MenuRow(
-                        Glyph.Lock,
-                        "Private storage",
-                        "Device-backed keys. App data is excluded from Android backup.",
-                    )
-                    MenuRow(
-                        Glyph.People,
-                        "Device contacts",
-                        "Read only while access is allowed. They are not copied into Chirl.",
-                    ) {
-                        open(Page.Setup)
-                    }
-                }
-            }
+        Page.Privacy -> PrivacyScreen(go)
         Page.Notifications -> NotificationsScreen(state, model, go)
         Page.Alerts -> AlertsScreen()
         else -> Unit

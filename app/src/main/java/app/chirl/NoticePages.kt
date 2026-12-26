@@ -1,9 +1,5 @@
 package app.chirl
 
-import android.app.NotificationManager
-import android.content.Context
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,7 +10,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.chirl.chat.editPlanned
 import app.chirl.chat.rowWords
 import app.chirl.chat.senderTitle
@@ -193,73 +188,4 @@ private fun MissedRow(calls: List<Interaction>, first: Boolean, state: AppState,
         )
     }
     if (first && known) Box(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp)) { CallBackActions(call, person, model, go) }
-}
-
-private class AlertKind(val id: String, val title: String, val icon: ImageVector)
-
-private val alertKinds =
-    listOf(
-        AlertKind("voice_calls", "Incoming calls", Glyph.Phone),
-        AlertKind("missed_calls", "Missed calls", Glyph.Missed),
-        AlertKind("silenced_calls", "Silenced calls", Glyph.PhoneOff),
-        AlertKind("messages", "Messages", Glyph.Message),
-        AlertKind("codes", "Login codes", Glyph.Key),
-        AlertKind("reminders", "Reminders", Glyph.Bell),
-        AlertKind("scheduled", "Scheduled texts", Glyph.Clock),
-    )
-
-/** Android owns these choices, so Chirl shows the real state and opens the right page. */
-private fun alertState(context: Context, id: String): String {
-    val manager = context.getSystemService(NotificationManager::class.java)
-    if (!manager.areNotificationsEnabled()) return "Off"
-    return when (manager.getNotificationChannel(id)?.importance) {
-        null -> "On, not used yet"
-        NotificationManager.IMPORTANCE_NONE -> "Off"
-        NotificationManager.IMPORTANCE_MIN,
-        NotificationManager.IMPORTANCE_LOW -> "Silent"
-        NotificationManager.IMPORTANCE_DEFAULT -> "Sound"
-        else -> "Sound and pop-up"
-    }
-}
-
-@Composable
-internal fun AlertsScreen() {
-    val context = LocalContext.current
-    var round by remember { mutableIntStateOf(0) }
-    LifecycleResumeEffect(Unit) {
-        round++
-        onPauseOrDispose {}
-    }
-    fun open(id: String?) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val known = id != null && manager.getNotificationChannel(id) != null
-        launchExternal(
-            context,
-            Intent(
-                    if (known) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
-                    else Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                )
-                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                .putExtra(Settings.EXTRA_CHANNEL_ID, id),
-        )
-    }
-    PageColumn {
-        key(round) {
-            Column {
-                alertKinds.forEach { kind ->
-                    MenuRow(kind.icon, kind.title, alertState(context, kind.id)) { open(kind.id) }
-                }
-            }
-        }
-        Column {
-            MenuRow(
-                Glyph.Lock,
-                "Lock screen",
-                "Codes, notes and message text stay hidden there until you unlock.",
-            ) {
-                open(null)
-            }
-        }
-        Footnote("To quiet one person, open their details or hold their conversation and choose Mute.")
-    }
 }

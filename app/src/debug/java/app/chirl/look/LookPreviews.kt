@@ -109,6 +109,25 @@ internal fun LookSamples() {
             ChirlRow(AnnotatedString("Novabank card 4021"), detail = AnnotatedString("Spent this week"), lead = { Lead(Glyph.Bank) }, trail = { Sum("₹1,240") })
             HangingRow("Green Leaf Grocers", "Card, today", { Sum("₹1,240") }) {}
             QuietPage(Glyph.Bell, "Nothing to remember", "Set a reminder here, or from a call, a note or a bill.", Modifier.height(280.dp))
+            SettingRow(Glyph.Palette, "Look and feel", "Chirl green, follows the phone") {}
+            OfferRow("Contacts", "To show names, not numbers", { Lead(Glyph.People) }) { OnMark() }
+            OfferRow("+91 98000 00001", "Blocked", { QuietFace(Glyph.Block) }) { QuietButton("Unblock", it) {} }
+            SecretField("Passphrase", "mango train", {})
+            IconLine(Glyph.Warn, "Write it down. Nobody can recover it.")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ColourTile("Your wallpaper", "Changes with it", sampleOf(true), false, Modifier.weight(1f)) {}
+                ColourTile("Chirl green", "Always the same", sampleOf(false), true, Modifier.weight(1f)) {}
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                KeyTile("2", "Mum", "Key 2, Mum", Modifier.weight(1f), { Bird(Modifier.size(24.dp)) }) {}
+                KeyTile("5", null, "Key 5, not set", Modifier.weight(1f), { PlainLead(Glyph.Plus) }) {}
+            }
+            CountBar("Personal", "1,206", .8f, true)
+            CountBar("Offers", "732", .5f, false)
+            WidgetStage { Text("A widget", Modifier.padding(16.dp)) }
+            SoundWave(listOf(10, 80, 40, 90, 30, 60, 20, 70), .4f, "4:12") {}
+            PlayKeys(false, "1×", "Speed, normal speed", {}, {}) {}
+            MomentLine("01:12", "Meet near Indiranagar Metro at 6") {}
             CallerCard("Akash Mehta", Modifier.heightIn(min = 320.dp), face = { Bird(Modifier.size(it)) }) { Text("Calling") }
             SayCard("+91 98000 00001", "India, mobile.", "Who’s this?", short = true, picture = { Doorway(false, Modifier.size(140.dp)) })
             SayCard("+91 98000 00001", null, "Careful, it may be a fake", warn = true, picture = {})

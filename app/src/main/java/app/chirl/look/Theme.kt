@@ -171,6 +171,16 @@ private val nightHigh =
 @androidx.annotation.ChecksSdkIntAtLeast(api = 31)
 internal val WALLPAPER = android.os.Build.VERSION.SDK_INT >= 31
 
+/** Three colours that stand for the wallpaper's look, or for Chirl's own. */
+@Composable
+internal fun sampleOf(wallpaper: Boolean): List<Color> {
+    val context = LocalContext.current
+    return remember(context, wallpaper, LocalConfiguration.current) {
+        val scheme = if (wallpaper && WALLPAPER) dynamicLightColorScheme(context) else day
+        listOf(scheme.primary, scheme.tertiaryContainer, scheme.primaryContainer)
+    }
+}
+
 @Composable
 fun ConnectTheme(
     theme: String = "System",

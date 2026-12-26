@@ -622,7 +622,7 @@ private fun Tabs(
 private val FADE = 26.dp
 
 /** Pages with the yellow button in the corner. A notice stands beside it and not on it. */
-private val plusPages = setOf(Page.Reminders, Page.Notes)
+private val plusPages = setOf(Page.Reminders, Page.Notes, Page.Recordings)
 
 /** Pages that draw their own top, with Back in it. */
 private val ownHeader = setOf(Page.Chat, Page.Timeline, Page.Unknown, Page.Search, Page.MoveIn)

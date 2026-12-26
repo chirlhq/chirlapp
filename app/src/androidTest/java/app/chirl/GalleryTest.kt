@@ -9,7 +9,10 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import app.chirl.reminders.Reminder
@@ -375,6 +378,16 @@ class GalleryTest {
                 "InCallUnknown" to { VoiceScreen(stranger, 0, true, { _, _, _ -> Story() }) {} },
                 "SecondCall" to { VoiceScreen(second, 0, true, { _, _, _ -> story(listOf(talked(24, 0)), null) }) {} },
                 "CallEnded" to { CallEnded(Ended(akash.name, akash, akash.phone, "Personal", 204, started = begun), true) {} },
+                "SetCalls" to {
+                    val state = AppState(
+                        prefs = Preferences(callLine = ASK, speedDial = mapOf("2" to mum.phone, "3" to priya.phone, "4" to "4155557740")),
+                        blocked = listOf("+915555010199", "+915555010104"),
+                        recordings = listOf(300L, 200L, 100L, 50L).map { app.chirl.recording.Recording("r$it", mum.phone, it, 1000, "") }.content(),
+                    )
+                    Column(Modifier.statusBarsPadding().padding(top = 56.dp)) {
+                        CallSettingsScreen(state, {}, {}, listOf("a" to "Personal", "b" to "Work"), listOf("Personal"))
+                    }
+                },
                 "MoveSender" to { app.chirl.chat.MoveSheet("Movibo", app.chirl.smart.Lane.Offers, {}, {}) {} },
                 "DeclineSend" to { ReplySheet(akash, akash.name, akash.phone, {}) {} },
             )
@@ -614,6 +627,128 @@ class GalleryTest {
             reminders.delete("due")
             repos.contacts.delete(mum)
         }
+    }
+
+    /** Settings, the first run and recordings as on their boards. Run with CLASS=app.chirl.GalleryTest#settings. */
+    @Test
+    fun settings() {
+        tools.uiAutomation.adoptShellPermissionIdentity()
+        val only = asked.getString("only")?.split(',')?.toSet()
+        val look = asked.getString("look").orEmpty()
+        val context = tools.targetContext.applicationContext as android.app.Application
+        val at = Sample::at
+        val prefs =
+            Preferences(
+                onboarded = true, movedIn = true, theme = if ("dark" in look || "black" in look) "Dark" else "Light", black = "black" in look,
+                codesFor = 1, offersFor = 7, blockedFor = 30, filterSpam = true, silencePrivate = true, summaries = true,
+                speedDial = mapOf("2" to "4155550177", "3" to "4155550123", "4" to "4155557740"),
+            )
+        val base = runBlocking { Sample.state(prefs) }
+        // Twelve minutes of a made-up sound, so that there is something to play.
+        val recordings = app.chirl.model.AppGraph.of(context).recordings
+        val sound = File(context.cacheDir, "sound.wav")
+        val seconds = 724
+        java.io.DataOutputStream(sound.outputStream().buffered()).use { out ->
+            fun little(value: Int, bytes: Int) = repeat(bytes) { out.write(value shr (8 * it)) }
+            val size = seconds * 8000
+            out.writeBytes("RIFF"); little(36 + size, 4); out.writeBytes("WAVEfmt "); little(16, 4); little(1, 2); little(1, 2)
+            little(8000, 4); little(8000, 4); little(1, 2); little(8, 2); out.writeBytes("data"); little(size, 4)
+            repeat(size) { out.write(128 + (40 * kotlin.math.sin(it / 6.0)).toInt()) }
+        }
+        val real = runBlocking { recordings.add(Uri.fromFile(sound), "4155550166") }
+        val loud = listOf(8, 90, 34, 96, 44, 40, 10, 40, 76, 48, 100, 22, 60, 10, 42, 32, 90, 66, 70, 52, 20, 26, 24, 90, 26, 98, 22, 42, 12, 48, 62, 70, 84, 40, 54, 24, 10, 28, 10, 100, 34, 86, 38, 22, 24, 40, 84, 38, 94)
+        fun heard(id: String, number: String, time: Long, length: Int) = app.chirl.recording.Recording(id, number, time, length * 1000L, "")
+        val began = at(0, 0, 10)
+        val akash = real.copy(at = began, added = false, peaks = loud, text = listOf("Meet at 6 tomorrow near the Metro.", "Pick up the filter coffee on your way.", "The new flat is ready and the keys are with the agent."))
+        val list = listOf(akash, heard("a", "4155550177", at(-4, 18, 32), 1690), heard("b", "4155557740", at(-8, 9, 15), 222), heard("c", "4155550145", at(-34, 20, 4), 391))
+        val spam = (0..5).map { Interaction("call-spam$it", "", "Missed call", "", "+915555010164", at(-it - 1L, 11, 0), incoming = true, missed = true, address = addressKey("+915555010164")) }
+        val full =
+            base.copy(
+                recordings = list.content(),
+                notes = listOf(Note("s1", "akash", "Meet near Indiranagar Metro at 6", began + 72_000), Note("s2", "akash", "Pick up filter coffee on the way", began + 165_000)).content(),
+                trash = listOf(app.chirl.sms.TrashEntry("t", "VM-SHOP", count = 14, preview = "Sale", deletedAt = at(-1, 9, 0))).content(),
+                blocked = listOf("+915555010199", "+915555010104"),
+                calls = ((base.calls as Content.Ready).value + spam).content(),
+            )
+        val plans = app.chirl.data.BackupPlans(context)
+        val safe = app.chirl.data.BackupPlan(app.chirl.data.Every.Weekly, "content://nobody/chirl", "Drive, chirl-backup", key = "x", salt = "x", last = at(-4, 9, 0), count = 4812)
+        runBlocking { plans.save(safe) }
+        lateinit var model: ConnectModel
+        ui.runOnUiThread { model = ConnectModel(context, SavedStateHandle()) }
+        Thread.sleep(1200)
+        put(model, full)
+        ui.runOnUiThread { ui.activity.enableEdgeToEdge() }
+        ui.setContent { ConnectApp(model) }
+        fun tap(label: String) {
+            val found = (hasContentDescription(label) or hasText(label)) and hasClickAction()
+            if (ui.onAllNodes(found).fetchSemanticsNodes().isEmpty()) return
+            runCatching { ui.onAllNodes(found)[0].performScrollTo() }
+            ui.onAllNodes(found)[0].performClick()
+            Thread.sleep(500)
+        }
+        fun write(label: String, words: String) = ui.onNode(androidx.compose.ui.test.hasSetTextAction().let { if (label.isEmpty()) it else it and hasContentDescription(label) }).performTextReplacement(words)
+        class Board(val name: String, val page: Screen, val state: AppState = full, val sheet: Boolean = false, val before: () -> Unit = {})
+        val change = app.chirl.data.Change(3, 5, 2, 1, listOf("Priya Nair: kept the contact on this device"), 212, 0)
+        val empty = app.chirl.data.Backup(made = 0, people = emptyList(), photos = emptyMap(), notes = emptyList(), reminders = emptyList(), preferences = prefs, links = emptyMap(), scheduled = emptyList())
+        val some = full.grants + (Access.Sms to Grant.Ask) + (Access.Alarms to Grant.Settings)
+        fun turned(change: (Preferences) -> Preferences) = full.copy(prefs = change(full.prefs!!))
+        val boards =
+            listOf(
+                Board("SetWelcome", Screen(Page.Activity), full.copy(prefs = prefs.copy(onboarded = false), grants = some + (Access.Contacts to Grant.Ask))),
+                Board("SetMoveIn", Screen(Page.MoveIn)),
+                Board("SetHome", Screen(Page.Settings)),
+                Board("SetHomeEnd", Screen(Page.Settings)) { runCatching { ui.onNode(hasText("Privacy")).performScrollTo() } },
+                Board("SetFind", Screen(Page.Settings), sheet = true) { tap("Search settings"); write("", "dark") },
+                Board("SetLook", Screen(Page.Appearance)),
+                Board("SetInbox", Screen(Page.Rules)),
+                Board("SetInboxEnd", Screen(Page.Rules)) { runCatching { ui.onNode(hasText("Language")).performScrollTo() } },
+                Board("SetSign", Screen(Page.Rules), sheet = true) { tap("Signature") },
+                Board("SetBackup", Screen(Page.Backup)),
+                Board("SetPass", Screen(Page.Backup), sheet = true) { tap("Passphrase"); write("Passphrase", "mango train blue lamp"); write("Once more", "mango train blue lamp"); tap("Show passphrase"); tap("Show once more") },
+                Board("SetRestoreFile", Screen(Page.Restore)),
+                Board("SetRestore", Screen(Page.Restore)) {
+                    val field = ConnectModel::class.java.getDeclaredField("restoreNow").apply { isAccessible = true }
+                    @Suppress("UNCHECKED_CAST")
+                    (field.get(model) as MutableStateFlow<ConnectModel.Restoring>).value = ConnectModel.Restoring(found = app.chirl.data.Merged(empty, change))
+                },
+                Board("SetCallsOne", Screen(Page.Calling)),
+                Board("SetSpeed", Screen(Page.SpeedDial)),
+                Board("SetSpeedKey", Screen(Page.SpeedDial), sheet = true) { tap("Key 3, Priya Nair") },
+                Board("SetSpam", Screen(Page.Protection)),
+                Board("SetAlerts", Screen(Page.Alerts)),
+                Board("SetAccess", Screen(Page.Setup), full.copy(grants = some)),
+                Board("SetWidgets", Screen(Page.Widgets)),
+                Board("SetReach", Screen(Page.Channels)),
+                Board("SetPrivacy", Screen(Page.Privacy)),
+                Board("AskChirl", Screen(Page.Suggestions)),
+                Board("RecList", Screen(Page.Recordings)),
+                Board("RecEmpty", Screen(Page.Recordings), full.copy(recordings = Content.Empty)),
+                Board("RecPlay", Screen(Page.Recording, real.id)) {
+                    Thread.sleep(1500)
+                    ui.onNode(hasContentDescription("Position")).performTouchInput { click(androidx.compose.ui.geometry.Offset(width * .348f, height / 2f)) }
+                },
+                Board("RecDelete", Screen(Page.Recording, real.id), sheet = true) { Thread.sleep(800); tap("Delete recording") },
+                Board("RecSummary", Screen(Page.Summary, "rec:" + real.id)) { Thread.sleep(500) },
+                Board("RecSumChat", Screen(Page.Summary, "chat:4155550123")) { Thread.sleep(500) },
+                Board("RecSumOff", Screen(Page.Summary, "chat:4155550123"), turned { it.copy(summaries = false) }),
+            )
+        for (board in boards) {
+            if (only != null && board.name !in only) continue
+            put(model, board.state)
+            ui.runOnUiThread { model.places.open(board.page) }
+            Thread.sleep(600)
+            ui.waitForIdle()
+            board.before()
+            save(board.name + look)
+            if (board.sheet) tools.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            ui.runOnUiThread { model.places.open(Screen(Page.Activity)) }
+            Thread.sleep(400)
+        }
+        runBlocking {
+            recordings.delete(real.id)
+            plans.save(app.chirl.data.BackupPlan())
+        }
+        sound.delete()
     }
 
     /** The widgets, then real alerts in the shade. Run with CLASS=app.chirl.GalleryTest#outside. */
