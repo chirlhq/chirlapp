@@ -64,3 +64,50 @@ internal fun duplicates(
     }
     return people.indices.groupBy(::root).values.filter { it.size > 1 }.map { g -> g.map(people::get) }
 }
+
+/** Why these people look like one, or null when more than one thing makes them alike. */
+internal fun alike(group: List<Person>, key: (String) -> String = ::addressKey): String? {
+    val shared = group.map { p -> p.numbers.map(key).filter(String::isNotEmpty).toSet() }.reduce(Set<String>::intersect)
+    return when {
+        shared.isNotEmpty() -> "same number"
+        group.map { it.name.trim().lowercase().replace(Regex("\\s+"), " ") }.distinct().size == 1 -> "same name"
+        else -> null
+    }
+}
+
+/** What a merge will do, said before anything changes. */
+internal data class MergePlan(
+    val keep: Person,
+    val others: List<Person>,
+    /** What does not come along, by whom it belongs to: "the photo", "the email". */
+    val lost: List<Pair<Person, List<String>>>,
+) {
+    /** Android joins its own contacts and picks the name, so nobody can say which one stays. */
+    val byAndroid
+        get() = others.any { it.lookupUri != null }
+}
+
+/** A contact of the phone is kept, because other apps use it too. */
+internal fun mergePlan(people: List<Person>, same: (String, String) -> Boolean = ::matchNumber): MergePlan {
+    val keep = people.find { it.lookupUri != null } ?: people.first()
+    val others = people.filter { it.id != keep.id }
+    var whole = keep
+    val lost =
+        others.mapNotNull { gone ->
+            // Android keeps everything of two contacts that it joins.
+            if (gone.lookupUri != null) return@mapNotNull null
+            // Only numbers can be added to a contact of the phone. In Chirl the empty places fill up too.
+            val device = keep.lookupUri != null
+            fun drops(has: String?, stays: String?) = !has.isNullOrBlank() && !has.trim().equals(stays?.trim(), true) && (device || !stays.isNullOrBlank())
+            val parts =
+                listOfNotNull(
+                    "photo".takeIf { drops(gone.photo, whole.photo) },
+                    "email".takeIf { drops(gone.email, whole.email) },
+                    "company".takeIf { drops(gone.company, whole.company) },
+                    "birthday".takeIf { drops(gone.birthday, whole.birthday) },
+                )
+            if (!device) whole = joined(whole, gone, same)
+            if (parts.isEmpty()) null else gone to parts
+        }
+    return MergePlan(keep, others, lost)
+}

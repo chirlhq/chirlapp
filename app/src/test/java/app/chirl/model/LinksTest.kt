@@ -2,6 +2,7 @@ package app.chirl.model
 
 import app.chirl.Person
 import app.chirl.Preferences
+import app.chirl.numbers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,5 +65,61 @@ class LinksTest {
         val groups = duplicates(people) { it }.map { g -> g.map { it.id } }
         // A single word such as "Mum" is too common to be a match on its own.
         assertEquals(listOf(listOf("a", "b", "c"), listOf("d", "e")), groups)
+    }
+
+    private fun plan(vararg people: Person) = mergePlan(people.toList(), String::equals)
+
+    private fun MergePlan.gone() = lost.map { (who, parts) -> who.id to parts }
+
+    @Test
+    fun aMergeSaysWhatIsLost() {
+        val keep = person("a", "Priya Nair", "1").copy(photo = "own:1", email = "p@x.in")
+        val gone = person("b", "Priya N", "1").copy(photo = "own:2", email = "P@x.in ", company = "Acme")
+        val plan = plan(keep, gone)
+        assertEquals("a", plan.keep.id)
+        // The company fills an empty place and the email is the same one.
+        assertEquals(listOf("b" to listOf("photo")), plan.gone())
+        assertTrue(plan(keep, person("c", "Priya", "1")).lost.isEmpty())
+    }
+
+    @Test
+    fun theSecondOfThreeCanTakeThePlaceFirst() {
+        val keep = person("a", "Riya Shah", "1")
+        val first = person("b", "Riya", "1").copy(company = "Acme")
+        val second = person("c", "Riya S", "1").copy(company = "Bolt")
+        assertEquals(listOf("c" to listOf("company")), plan(keep, first, second).gone())
+    }
+
+    @Test
+    fun aContactOfThePhoneIsKeptAndTakesOnlyNumbers() {
+        val chirl = person("a", "Riya", "1", "2").copy(birthday = "12 March")
+        val phone = person("b", "Riya Shah", "1").copy(lookupUri = "content://b")
+        val plan = plan(chirl, phone)
+        assertEquals("b", plan.keep.id)
+        assertEquals(listOf("a" to listOf("birthday")), plan.gone())
+        assertEquals(false, plan.byAndroid)
+        val two = plan(phone, phone.copy(id = "c", photo = "content://photo"))
+        assertTrue(two.byAndroid)
+        assertTrue(two.lost.isEmpty())
+    }
+
+    @Test
+    fun mergesOddPeople() {
+        // No name, no usable number, and the same number twice.
+        val nobody = Person("a", "", "")
+        val twice = person("b", "1", "1", "1")
+        assertTrue(plan(nobody, twice).lost.isEmpty())
+        assertEquals(listOf("1"), joined(nobody.copy(phone = "1"), twice, String::equals).numbers)
+        val many = person("c", "Home", *Array(40) { "$it" })
+        assertEquals(40, joined(twice, many, String::equals).numbers.size)
+    }
+
+    @Test
+    fun saysWhyTwoLookAlike() {
+        fun why(vararg group: Person) = alike(group.toList()) { it }
+        assertEquals("same number", why(person("a", "Kabir", "1"), person("b", "Kabir Shah", "2", "1")))
+        assertEquals("same name", why(person("a", "Kabir Shah", "1"), person("b", "kabir  shah", "2")))
+        assertEquals(null, why(person("a", "Riya Shah", "1"), person("b", "Riya", "1", "2"), person("c", "Home", "2")))
+        assertEquals(null, why(Person("a", "Kabir", ""), Person("b", "Mum", "")))
     }
 }

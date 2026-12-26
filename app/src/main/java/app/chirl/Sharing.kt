@@ -125,7 +125,7 @@ internal suspend fun people(cards: List<Card>): Pair<List<Person>, Map<String, B
     val photos = mutableMapOf<String, ByteArray>()
     val people =
         cards.mapNotNull { card ->
-            val numbers = card.phones.map(String::trim).filter { it.any(Char::isDigit) }
+            val numbers = app.chirl.model.cardNumbers(card.phones)
             val first = numbers.firstOrNull() ?: return@mapNotNull null
             val photo =
                 card.photo
