@@ -106,14 +106,14 @@ class NavigationTest {
         enter()
         ui.onNode(hasText("Contacts") and hasClickAction()).performClick()
         ui.onNodeWithText("Add contact").performClick()
-        ui.onNodeWithText("Full name").performTextInput("Mira Sen")
-        ui.onNodeWithText("Mobile number")
+        ui.onNode(hasText("Name") and hasSetTextAction()).performTextInput("Mira Sen")
+        ui.onNode(hasText("Number") and hasSetTextAction())
             .performTextInput("202555" + System.currentTimeMillis().toString().takeLast(4))
         ui.activityRule.scenario.recreate()
         ui.onNodeWithText("Mira Sen").assertExists()
         ui.onNodeWithText("Save contact").performClick()
-        ui.waitUntil(8_000) { ui.onAllNodesWithText("Last talked").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithContentDescription("Mira Sen").assertExists()
+        ui.waitUntil(8_000) { ui.onAllNodesWithText("No calls or texts yet").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Mira Sen").assertExists()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNode(hasText("Contacts") and hasClickAction()).assertIsSelected()
     }
