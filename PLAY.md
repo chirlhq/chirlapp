@@ -4,7 +4,7 @@ CHIRL · PUBLISHING ON GOOGLE PLAY · 17 DEC 2026
 
 > how Chirl goes from this folder to the Play Store.
 > a checklist, in order. not legal advice.
-> last checked with version 0.9.18, build 34.
+> last checked with version 0.9.18, build 35.
 
 ## what this file is
 
@@ -226,7 +226,7 @@ Who: dev builds, you upload.
 4. Upload the `.aab`, paste the release notes, **Save**, **Review release**, **Start rollout**.
 5. Testers get the update from the Play Store. The 14 days keep counting.
 
-Release notes for 0.9.18 (build 34), under 500 characters:
+Release notes for 0.9.18 (build 35), under 500 characters:
 
 ```
 A new look for every screen: calmer, bigger, easier to read.
