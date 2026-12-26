@@ -70,6 +70,10 @@ internal object Corners {
     val Ask = tail(30.dp, 8.dp)
     val Note = RoundedCornerShape(22.dp)
     val Tile = RoundedCornerShape(18.dp)
+    /** The mark behind the letter you are at, beside a long list. */
+    val Letter = RoundedCornerShape(9.dp)
+    /** A business is not a person, so it gets the square tile that other things get. */
+    fun business(size: Dp) = RoundedCornerShape(size * .37f)
     val Dialog = RoundedCornerShape(28.dp)
     /** A page that stands beside the list. */
     val Pane = RoundedCornerShape(30.dp)
@@ -522,6 +526,8 @@ internal fun ChirlSheet(
     help: String? = null,
     /** One action beside the title, such as Save above a keyboard. */
     end: (@Composable () -> Unit)? = null,
+    /** For a long list that scrolls by itself. The sheet is then tall and does not scroll. */
+    list: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ModalBottomSheet(
@@ -533,7 +539,8 @@ internal fun ChirlSheet(
         dragHandle = null,
     ) {
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            (if (list) Modifier.fillMaxHeight(.85f).imePadding() else Modifier.verticalScroll(rememberScrollState()))
+                .padding(start = 20.dp, end = 20.dp, bottom = if (list) 0.dp else 24.dp),
             Arrangement.spacedBy(14.dp),
         ) {
             // Large enough to tap, for someone who cannot drag the sheet down.

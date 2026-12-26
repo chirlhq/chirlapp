@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 /*
@@ -81,6 +82,16 @@ private fun plain(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) 
         lineHeight = line.sp,
         letterSpacing = 0.sp,
     )
+
+/** The title on top of a page: on a tab, on a page with a way back, above a second line, or beside a face. */
+internal enum class TitleSize(private val size: Int, private val line: Int) {
+    Tab(28, 36),
+    Page(24, 32),
+    TwoLines(24, 29),
+    WithFace(20, 24);
+
+    fun of(style: TextStyle) = style.copy(fontSize = size.sp, lineHeight = line.sp)
+}
 
 internal val ChirlType =
     Typography(
@@ -163,3 +174,6 @@ internal fun PickChip(label: String, on: Boolean, count: Int = 0, counted: Strin
         }
     }
 }
+
+/** How large two letters are in a face of [size]. */
+internal fun lettersIn(size: Dp): TextUnit = (size.value * .34f).sp

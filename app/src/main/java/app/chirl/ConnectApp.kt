@@ -2,7 +2,6 @@ package app.chirl
 
 import app.chirl.look.*
 import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.ui.semantics.heading
@@ -643,15 +642,12 @@ private fun Header(page: Page, back: (() -> Unit)?, go: (Screen) -> Unit, head: 
                 maxLines = if (cramped()) 2 else 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 style =
-                    MaterialTheme.typography.headlineMedium.let {
-                        when {
-                            head?.lead != null -> it.copy(fontSize = 20.sp, lineHeight = 24.sp)
-                            // Two lines stand closer together.
-                            head?.detail != null -> it.copy(fontSize = 24.sp, lineHeight = 29.sp)
-                            back != null -> it.copy(fontSize = 24.sp, lineHeight = 32.sp)
-                            else -> it.copy(fontSize = 28.sp, lineHeight = 36.sp)
-                        }
-                    },
+                    when {
+                        head?.lead != null -> TitleSize.WithFace
+                        head?.detail != null -> TitleSize.TwoLines
+                        back != null -> TitleSize.Page
+                        else -> TitleSize.Tab
+                    }.of(MaterialTheme.typography.headlineMedium),
             )
             head?.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }

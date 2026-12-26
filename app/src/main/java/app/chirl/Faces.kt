@@ -8,7 +8,6 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,7 +23,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import app.chirl.data.PrivateStore
 import java.io.ByteArrayOutputStream
@@ -136,8 +134,7 @@ internal fun Face(
     val ink = hue.ink
     val outline =
         shape
-            // A business is not a person, so it gets the square tile that other things get.
-            ?: if (service) RoundedCornerShape(size * .37f)
+            ?: if (service) Corners.business(size)
             else remember(person?.name, number) { Pebble.of(person?.name ?: number) }
     val photo = facePhoto(person?.photo, size > 72.dp)
     val trail = LocalFaceTrail.current
@@ -167,7 +164,7 @@ internal fun Face(
                 Text(
                     initials(person.name),
                     color = ink,
-                    fontSize = (size.value * .34f).sp,
+                    fontSize = lettersIn(size),
                     fontWeight = FontWeight.SemiBold,
                 )
         }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -74,7 +73,7 @@ internal fun LetterStrip(
                 val on = index == (held ?: here)
                 Box(Modifier.fillMaxWidth().height(step), Alignment.Center) {
                     if (index % every == 0 || on) {
-                        if (on) Box(Modifier.size(min(step, 22.dp)).background(colors.primary, RoundedCornerShape(9.dp)))
+                        if (on) Box(Modifier.size(min(step, 22.dp)).background(colors.primary, Corners.Letter))
                         Letter(title, 12, if (on) colors.onPrimary else colors.onSurfaceVariant)
                     }
                 }
