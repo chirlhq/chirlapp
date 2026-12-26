@@ -172,7 +172,7 @@ class PeopleGalleryTest {
         return model
     }
 
-    @Test
+    @Test(timeout = 200_000)
     fun people() {
         val only = asked.getString("only")?.takeIf { it.isNotEmpty() }?.split(',')?.toSet()
         val look = asked.getString("look").orEmpty()
@@ -209,7 +209,7 @@ class PeopleGalleryTest {
     private fun shown(words: String) = ui.onAllNodes(hasText(words, substring = true) or hasContentDescription(words)).fetchSemanticsNodes().isNotEmpty()
 
     /** Adding, joining and importing with the real storage of this separate app. */
-    @Test
+    @Test(timeout = 90_000)
     fun flows() {
         val contacts = deviceRepositories(tools.targetContext).contacts
         fun saved() = runBlocking { (contacts.load() as? Content.Ready)?.value.orEmpty().filter { it.lookupUri == null } }
@@ -239,6 +239,9 @@ class PeopleGalleryTest {
             rest()
             press("Add to a contact")
             rest()
+            // The phone can have many contacts of its own, so she is searched for.
+            ui.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Riya")
+            rest()
             press("Riya Shah")
             rest()
             press("Save changes")
@@ -251,7 +254,7 @@ class PeopleGalleryTest {
             ui.runOnUiThread { model.refresh(true) }
             Thread.sleep(1500)
             go(Screen(Page.ContactTools))
-            ui.onAllNodes(hasContentDescription("Merge ", substring = true) and hasClickAction()).onFirst().performClick()
+            ui.onAllNodes(hasContentDescription("Merge ", substring = true) and hasContentDescription("Riya", substring = true) and hasClickAction()).onFirst().performClick()
             rest()
             assertTrue(shown("Keeps"))
             assertEquals("nothing changed yet", 2, saved().size)
@@ -261,7 +264,7 @@ class PeopleGalleryTest {
             val whole = saved().single()
             assertEquals(3, whole.numbers.size)
             assertEquals("riya@example.com", whole.email)
-            assertTrue("the tools are tidy", shown("All tidy"))
+            assertFalse("she is tidy", shown("Merge Riya"))
             // One person of the file stays out.
             val file =
                 File(app.chirl.sms.mmsFolder(tools.targetContext), "two.vcf").apply {
@@ -281,6 +284,50 @@ class PeopleGalleryTest {
             runBlocking { saved().forEach { contacts.delete(it) } }
         }
     }
+
+    /** Frames of a face on its way to its page and back. On a wide screen the row of the open person stays lit. */
+    @Test(timeout = 60_000)
+    fun travel() {
+        val look = asked.getString("look").orEmpty()
+        val prefs = Preferences(onboarded = true, movedIn = true, theme = "Light")
+        val model = open(prefs)
+        val state = runBlocking { Sample.state(prefs) }
+        put(model, state)
+        ui.runOnUiThread { model.places.open(Screen(Page.Contacts)) }
+        rest()
+        put(model, state)
+        rest()
+        save("Travel0$look")
+        ui.mainClock.autoAdvance = false
+        tapDev()
+        frames("TravelThere$look")
+        ui.mainClock.autoAdvance = true
+        rest()
+        save("TravelOpen$look")
+        ui.mainClock.autoAdvance = false
+        ui.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
+        frames("TravelBack$look")
+        ui.mainClock.autoAdvance = true
+        rest()
+        // The trail is still there the second time.
+        ui.mainClock.autoAdvance = false
+        tapDev()
+        frames("TravelAgain$look")
+    }
+
+    // Scrolling to it would wait for a clock that stands still. The tabs beside this one are built too, but out of sight.
+    private fun tapDev() {
+        val rows = ui.onAllNodes(hasText("Dev Thomas") and hasClickAction())
+        val seen = rows.fetchSemanticsNodes().indexOfFirst { it.boundsInRoot.width > 0 && it.boundsInRoot.height > 0 }
+        rows[seen].performClick()
+    }
+
+    private fun frames(name: String) =
+        repeat(4) {
+            ui.mainClock.advanceTimeBy(64)
+            Thread.sleep(150)
+            save(name + it)
+        }
 
     private fun save(name: String) {
         val picture = tools.uiAutomation.takeScreenshot()

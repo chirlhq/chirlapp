@@ -227,7 +227,7 @@ internal fun DialPanel(
             else Row(Modifier.padding(top = 12.dp).height(64.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (lines.size > 2)
                     Box(Modifier.width(56.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        LinePicker(state, change, compact = true)
+                        LinePicker(state, change)
                     }
                 CallPart(
                     if (number.isEmpty() && last != null) "Redial" else "Call",

@@ -53,7 +53,7 @@ internal fun LookBack(what: String, person: Person, state: AppState, model: Conn
             LazyVerticalGrid(
                 GridCells.Adaptive(152.dp),
                 Modifier.fillMaxSize(),
-                contentPadding = room,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
