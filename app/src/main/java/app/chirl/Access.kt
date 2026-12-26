@@ -58,6 +58,19 @@ fun Access.permission(): String? =
         else -> null
     }
 
+/** Permissions asked together for [this]. Contacts requests read and write in one dialog. */
+private fun Access.requestPermissions(): Array<String> =
+    when (this) {
+        Access.Contacts -> arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
+        Access.Notifications ->
+            if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
+        else -> emptyArray()
+    }
+
+/** Whether Chirl may save contacts to Android's shared Contacts Provider. */
+fun Context.canWriteContacts(): Boolean =
+    checkSelfPermission(Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
 /**
  * Being the default app normally brings these along, but each can still be switched off in Android
  * settings. Connect then stays the default app and can't read or receive anything.
@@ -170,7 +183,7 @@ fun accessRequester(refresh: () -> Unit): (Access) -> Unit {
             }
             perm != null -> {
                 asked.now()
-                permission.launch(arrayOf(perm))
+                permission.launch(item.requestPermissions())
             }
         }
     }

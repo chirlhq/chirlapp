@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.chirl.look.*
 import app.chirl.model.alike
 import app.chirl.model.duplicates
@@ -24,6 +25,8 @@ internal fun ContactToolsScreen(state: AppState, model: ConnectModel, go: (Scree
     val scope = rememberCoroutineScope()
     var merging by remember { mutableStateOf<List<Person>?>(null) }
     var attach by remember { mutableStateOf<String?>(null) }
+    var movingLocal by remember { mutableStateOf(false) }
+    val accountOptions by model.accounts.collectAsStateWithLifecycle()
     val write = rememberPermission(Manifest.permission.WRITE_CONTACTS)
     val opener =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
@@ -39,6 +42,7 @@ internal fun ContactToolsScreen(state: AppState, model: ConnectModel, go: (Scree
                 }
         }
     val groups = remember(state.people) { duplicates(state.contacts).map { it to alike(it) } }
+    val localOnly = remember(state.people) { state.contacts.filter { it.lookupUri == null } }
     val ids = remember(state.people) { state.contacts.map { it.id }.toSet() }
     val lost =
         // Without contact access everyone would look deleted.
@@ -56,6 +60,18 @@ internal fun ContactToolsScreen(state: AppState, model: ConnectModel, go: (Scree
         WhoSheet(state, "Whose notes are these?", { attach = null }) { person ->
             if (person != null) model.moveNotes(from, person.id)
             attach = null
+        }
+    }
+    if (movingLocal) {
+        SaveToSheet(
+            selected = null,
+            options = accountOptions,
+            includeChirl = false,
+            title = if (localOnly.size == 1) "Move contact to" else "Move contacts to",
+            close = { movingLocal = false },
+        ) { target ->
+            movingLocal = false
+            model.moveAllToAccount(localOnly, target)
         }
     }
     val count = state.contacts.size
@@ -88,7 +104,24 @@ internal fun ContactToolsScreen(state: AppState, model: ConnectModel, go: (Scree
                 attach = id
             }
         }
-        if (groups.isEmpty() && lost.isEmpty()) KnownRow(Glyph.Check, "All tidy", "Nobody is saved twice")
+        if (localOnly.isNotEmpty()) {
+            TidyRow(
+                if (localOnly.size == 1) "1 contact only in Chirl" else "${localOnly.size} contacts only in Chirl",
+                if (localOnly.size == 1) "Move it to an account so it stays if you uninstall"
+                else "Move them to an account so they stay if you uninstall",
+                { QuietLead(Glyph.Lock) },
+                "Move",
+                "Move Chirl-only contacts to an account",
+            ) {
+                write { granted ->
+                    if (granted) {
+                        model.loadAccounts()
+                        movingLocal = true
+                    } else model.notices.fail("Allow Chirl to change contacts in Android settings first.")
+                }
+            }
+        }
+        if (groups.isEmpty() && lost.isEmpty() && localOnly.isEmpty()) KnownRow(Glyph.Check, "All tidy", "Nobody is saved twice")
         SectionHead("Move", Modifier.padding(top = 8.dp))
         KnownRow(Glyph.In, "Import contacts", "From a contact card file, .vcf", trail = { Onward() }) {
             opener.launch(arrayOf(CARD_TYPE, "text/vcard", "text/directory"))

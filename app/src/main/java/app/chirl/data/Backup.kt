@@ -97,6 +97,7 @@ fun portable(b: Backup): Backup {
             lines = defaults.lines,
             callLine = defaults.callLine,
             callLines = defaults.callLines,
+            saveAccount = defaults.saveAccount,
             dismissed = defaults.dismissed,
             onboarded = defaults.onboarded,
             movedIn = defaults.movedIn,

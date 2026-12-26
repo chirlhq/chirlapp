@@ -106,24 +106,63 @@ internal class Profile(
             loadNotes()
         }
 
-    suspend fun add(person: Person, photo: ByteArray? = null): Boolean =
-        saving("Couldn’t save this contact. Try again.") {
-            val owner =
-                state.value.contacts.firstOrNull {
-                    it.id != person.id &&
-                        it.numbers.any { n -> person.numbers.any { same(n, it) } }
-                }
-            if (owner != null) throw Refused("${owner.name} already has this number.")
-            contacts.add(person, photo)
-            // The next screen looks this person up, so they must be in the list first.
-            reloadPeople()
-        }
+    suspend fun add(
+        person: Person,
+        photo: ByteArray? = null,
+        target: ContactTarget = ContactTarget.Chirl,
+    ): Person? {
+        var created: Person? = null
+        val ok =
+            saving("Couldn’t save this contact. Try again.") {
+                val owner =
+                    state.value.contacts.firstOrNull {
+                        it.id != person.id &&
+                            it.numbers.any { n -> person.numbers.any { same(n, it) } }
+                    }
+                if (owner != null) throw Refused("${owner.name} already has this number.")
+                created = contacts.add(person, photo, target)
+                // The next screen looks this person up, so they must be in the list first.
+                reloadPeople()
+            }
+        return if (ok) created else null
+    }
 
-    suspend fun addAll(people: List<Person>, photos: Map<String, ByteArray>): Boolean =
-        saving("Couldn’t save these contacts. Try again.") {
-            contacts.addAll(people, photos)
-            reloadPeople()
-        }
+    suspend fun addAll(
+        people: List<Person>,
+        photos: Map<String, ByteArray>,
+        target: ContactTarget = ContactTarget.Chirl,
+    ): List<Person>? {
+        var created: List<Person>? = null
+        val ok =
+            saving("Couldn’t save these contacts. Try again.") {
+                created = contacts.addAll(people, photos, target)
+                reloadPeople()
+            }
+        return if (ok) created else null
+    }
+
+    /**
+     * Moves a Chirl-only contact to a synced or device account, carrying over notes, reminders,
+     * favourites and preferred number, then removes the local duplicate.
+     */
+    suspend fun moveToTarget(
+        person: Person,
+        photo: ByteArray?,
+        target: ContactTarget,
+        moveReminders: suspend (String, String) -> Unit,
+    ): Person? {
+        require(person.lookupUri == null && target !is ContactTarget.Chirl)
+        var moved: Person? = null
+        val ok =
+            saving("Couldn’t move this contact. Nothing was lost.") {
+                val created = contacts.add(person, photo, target)
+                move(person.id, created.id, moveReminders)
+                contacts.delete(person)
+                moved = created
+                reloadPeople()
+            }
+        return if (ok) moved else null
+    }
 
     /** Deletes the contact with its private notes. Calls, texts and reminders stay. */
     suspend fun remove(person: Person): Boolean =

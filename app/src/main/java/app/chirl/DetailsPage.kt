@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.chirl.data.DeviceContacts
 import app.chirl.data.Extra
 import app.chirl.look.*
@@ -95,6 +96,10 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
     val short = if (person.nameless) "this contact" else shortName(person.name)
     val lines = remember(state.grants) { accounts(context) }
     val whatsapp = remember { context.hasWhatsApp() }
+    val onWhatsApp = remember(person, extra.whatsapp) { person.numbers.filter { addressKey(it) in extra.whatsapp } }
+    val whatsAppNumber =
+        onWhatsApp.firstOrNull { matchNumber(it, number) } ?: onWhatsApp.firstOrNull() ?: number
+    val accountOptions by model.accounts.collectAsStateWithLifecycle()
     val line = state.prefs?.callLines?.get(addressKey(number)).orEmpty()
 
     when (open) {
@@ -155,6 +160,20 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
                     }
                 }
         }
+        "move" ->
+            SaveToSheet(
+                selected = null,
+                options = accountOptions,
+                includeChirl = false,
+                title = "Move $short to",
+                close = { open = "" },
+            ) { target ->
+                open = ""
+                model.moveToAccount(person, target) { moved ->
+                    go(Screen(Page.Contacts))
+                    go(Screen(Page.Timeline, moved.id))
+                }
+            }
     }
 
     PageHead(name, "Details")
@@ -209,7 +228,19 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
                     )
                 }
             }
-        if (whatsapp) KnownRow(Glyph.Open, "Open WhatsApp", "Messages stay there", trail = { Onward() }) { videoHandoff(context, number) }
+        if (whatsapp) {
+            val whatsAppTitle = if (onWhatsApp.isNotEmpty()) "WhatsApp" else "Open WhatsApp"
+            val whatsAppDetail =
+                when {
+                    onWhatsApp.isEmpty() -> "Messages stay there"
+                    person.numbers.size > 1 && !matchNumber(whatsAppNumber, number) ->
+                        "On WhatsApp (${displayNumber(whatsAppNumber)}) · Messages stay there"
+                    else -> "On WhatsApp · Messages stay there"
+                }
+            KnownRow(Glyph.Open, whatsAppTitle, whatsAppDetail, trail = { Onward() }) {
+                videoHandoff(context, whatsAppNumber)
+            }
+        }
         SectionHead("This contact", Modifier.padding(top = 8.dp))
         // Someone whose birthday is known has it on their page.
         if (person.birthday.isBlank())
@@ -225,11 +256,20 @@ internal fun DetailsScreen(person: Person, state: AppState, model: ConnectModel,
             ) {
                 open = "merge"
             }
-        if (!device) KnownRow(Glyph.AddPerson, "Copy to device contacts", "Choose an account in Contacts", trail = { Onward() }) { deviceEditor(context, person) }
+        if (!device)
+            KnownRow(Glyph.AddPerson, "Move to an account", "Stays if you uninstall or switch phones", trail = { Onward() }) {
+                problem = null
+                write { granted ->
+                    if (granted) {
+                        model.loadAccounts()
+                        open = "move"
+                    } else problem = "Allow Chirl to change contacts in Android settings first."
+                }
+            }
         KnownRow(Glyph.Bin, "Delete contact", "Calls and texts stay", MaterialTheme.colorScheme.error) { open = "delete" }
         Footnote(
             when {
-                !device -> "Saved privately on this phone."
+                !device -> "Saved only in Chirl. Lost if you uninstall unless backed up."
                 extra.account.isNotEmpty() -> "Saved in ${extra.account}."
                 else -> "Saved in this device’s contacts."
             }

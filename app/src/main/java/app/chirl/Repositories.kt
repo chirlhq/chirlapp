@@ -98,6 +98,8 @@ data class Preferences(
     val newsSeen: Long = 0,
     /** When it was last cleared. A bill from before is still in Money, but no longer new. */
     val newsCleared: Long = 0,
+    /** Where new contacts are saved: empty for auto, "device", "chirl", or "<type>\n<name>". */
+    val saveAccount: String = "",
 )
 
 /** One picture, video or file in a photo message. */
@@ -223,11 +225,19 @@ interface ContactsRepository : Feed<Person> {
     /** Whether anyone has this number, also when several people share it. */
     suspend fun known(number: String): Boolean
 
-    /** [photo] is saved under [Person.photo], which must be one of Chirl's own. */
-    suspend fun add(person: Person, photo: ByteArray? = null)
+    /** [photo] is saved under [Person.photo], which must be one of Chirl's own when saving privately. */
+    suspend fun add(
+        person: Person,
+        photo: ByteArray? = null,
+        target: app.chirl.model.ContactTarget = app.chirl.model.ContactTarget.Chirl,
+    ): Person
 
-    /** Saves all of them at once, or none. [photos] is by [Person.photo]. */
-    suspend fun addAll(people: List<Person>, photos: Map<String, ByteArray>)
+    /** Saves all of them at once, or none when saving privately. [photos] is by [Person.photo]. */
+    suspend fun addAll(
+        people: List<Person>,
+        photos: Map<String, ByteArray>,
+        target: app.chirl.model.ContactTarget = app.chirl.model.ContactTarget.Chirl,
+    ): List<Person>
 
     suspend fun delete(person: Person)
 
@@ -297,7 +307,16 @@ private class LocalData(private val context: Context) : ContactsRepository, Sett
             }
         }
 
-    override suspend fun add(person: Person, photo: ByteArray?) {
+    override suspend fun add(
+        person: Person,
+        photo: ByteArray?,
+        target: app.chirl.model.ContactTarget,
+    ): Person {
+        if (target !is app.chirl.model.ContactTarget.Chirl) {
+            return withContext(Dispatchers.IO) {
+                app.chirl.data.DeviceContacts(context).create(person, photo, target)
+            }
+        }
         if (photo != null)
             withContext(Dispatchers.IO) { store.writeBytes("photo." + person.photo, photo) }
         modify { existing ->
@@ -309,14 +328,26 @@ private class LocalData(private val context: Context) : ContactsRepository, Sett
             )
             existing.filterNot { it.id == person.id } + person
         }
+        return person
     }
 
-    override suspend fun addAll(people: List<Person>, photos: Map<String, ByteArray>) {
+    override suspend fun addAll(
+        people: List<Person>,
+        photos: Map<String, ByteArray>,
+        target: app.chirl.model.ContactTarget,
+    ): List<Person> {
+        if (target !is app.chirl.model.ContactTarget.Chirl) {
+            return withContext(Dispatchers.IO) {
+                val device = app.chirl.data.DeviceContacts(context)
+                people.map { person -> device.create(person, person.photo?.let(photos::get), target) }
+            }
+        }
         withContext(Dispatchers.IO) {
             photos.forEach { (key, bytes) -> store.writeBytes("photo." + key, bytes) }
         }
         val ids = people.map { it.id }.toSet()
         modify { existing -> existing.filterNot { it.id in ids } + people }
+        return people
     }
 
     override suspend fun delete(person: Person) {

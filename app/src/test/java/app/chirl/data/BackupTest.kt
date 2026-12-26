@@ -100,6 +100,7 @@ class BackupTest {
                 lines = mapOf("11" to 2),
                 callLine = "ask",
                 callLines = mapOf("11" to "sim"),
+                saveAccount = "com.google\nasha@gmail.com",
                 dismissed = setOf("a"),
                 onboarded = true,
             ),

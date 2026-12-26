@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,6 +27,8 @@ class ProfileTest {
     private val state = MutableStateFlow(AppState())
     private var locked = false
     private var failed: String? = null
+    private var failExternalAdd = false
+    private var savedPrefs = Preferences(onboarded = true)
     private val added = mutableListOf<Person>()
 
     private val profile =
@@ -33,9 +36,12 @@ class ProfileTest {
             state,
             object : SettingsRepository {
                 override suspend fun preferences() =
-                    if (locked) error("locked") else Preferences(onboarded = true)
+                    if (locked) error("locked") else savedPrefs
 
-                override suspend fun update(value: Preferences) = check(!locked)
+                override suspend fun update(value: Preferences) {
+                    check(!locked)
+                    savedPrefs = value
+                }
             },
             object : NotesRepository {
                 val notes = mutableListOf<Note>()
@@ -61,11 +67,27 @@ class ProfileTest {
 
                 override suspend fun find(number: String) = null
 
-                override suspend fun add(person: Person, photo: ByteArray?) { added += person }
-
-                override suspend fun addAll(people: List<Person>, photos: Map<String, ByteArray>) {
-                    added += people
+                override suspend fun add(
+                    person: Person,
+                    photo: ByteArray?,
+                    target: ContactTarget,
+                ): Person {
+                    if (target !is ContactTarget.Chirl) {
+                        check(!failExternalAdd) { "write denied" }
+                        val created = person.copy(id = "device-${person.id}", lookupUri = "content://lookup/${person.id}")
+                        added += created
+                        return created
+                    }
+                    added.removeAll { it.id == person.id }
+                    added += person
+                    return person
                 }
+
+                override suspend fun addAll(
+                    people: List<Person>,
+                    photos: Map<String, ByteArray>,
+                    target: ContactTarget,
+                ): List<Person> = people.map { add(it, photos[it.photo], target) }
 
                 override suspend fun delete(person: Person) { added.removeAll { it.id == person.id } }
 
@@ -103,11 +125,50 @@ class ProfileTest {
 
     @Test
     fun aNumberIsSavedOnce() = runTest {
-        assertTrue(profile.add(Person("a", "Asha", "1")))
-        assertFalse(profile.add(Person("b", "Bela", "1")))
+        assertNotNull(profile.add(Person("a", "Asha", "1")))
+        assertNull(profile.add(Person("b", "Bela", "1")))
         assertEquals("Asha already has this number.", state.value.error)
         assertFalse(state.value.saving)
-        assertTrue(profile.add(Person("a", "Asha Rao", "1")))
+        assertNotNull(profile.add(Person("a", "Asha Rao", "1")))
+    }
+
+    @Test
+    fun savingToSyncedAccountReturnsDevicePerson() = runTest {
+        val google = ContactTarget.Synced("asha@gmail.com", "com.google", "Google")
+        val saved = profile.add(Person("local", "Asha", "1"), target = google)
+        assertEquals("device-local", saved?.id)
+        assertEquals("content://lookup/local", saved?.lookupUri)
+    }
+
+    @Test
+    fun movingLocalContactMigratesNotesRemindersAndPreferencesWithoutDuplicate() = runTest {
+        profile.open()
+        val local = Person("a", "Asha", "1")
+        profile.add(local)
+        profile.saveNote(Note("n", "a", "Call back"), delete = false)
+        profile.change { it.copy(favourites = mapOf("a" to true), preferred = mapOf("a" to "1")) }
+        val moves = mutableListOf<Pair<String, String>>()
+        val google = ContactTarget.Synced("asha@gmail.com", "com.google", "Google")
+        val moved = profile.moveToTarget(local, null, google) { from, to -> moves += from to to }
+        assertEquals("device-a", moved?.id)
+        assertEquals(listOf("device-a"), added.map { it.id })
+        assertEquals("device-a", (state.value.notes as Content.Ready).value.single().personId)
+        assertEquals(listOf("a" to "device-a"), moves)
+        assertEquals(mapOf("device-a" to true), state.value.prefs?.favourites)
+        assertEquals(mapOf("device-a" to "1"), state.value.prefs?.preferred)
+    }
+
+    @Test
+    fun aFailedMoveLosesNothing() = runTest {
+        profile.open()
+        val local = Person("a", "Asha", "1")
+        profile.add(local)
+        profile.saveNote(Note("n", "a", "Call back"), delete = false)
+        failExternalAdd = true
+        val moved = profile.moveToTarget(local, null, ContactTarget.Device) { _, _ -> }
+        assertNull(moved)
+        assertEquals(listOf("a"), added.map { it.id })
+        assertEquals("a", (state.value.notes as Content.Ready).value.single().personId)
     }
 
     @Test

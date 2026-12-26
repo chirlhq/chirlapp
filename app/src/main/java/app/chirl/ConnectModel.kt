@@ -22,8 +22,11 @@ import app.chirl.model.Notices
 import app.chirl.model.Places
 import androidx.lifecycle.viewModelScope
 import app.chirl.data.DeviceContacts
+import app.chirl.model.AccountOptions
 import app.chirl.model.AppGraph
+import app.chirl.model.ContactTarget
 import app.chirl.model.History
+import app.chirl.model.prefKey
 import app.chirl.model.LinkKeeper
 import app.chirl.model.Lists
 import app.chirl.model.Part
@@ -100,6 +103,9 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
     private val device = DeviceContacts(app)
     private val links = LinkKeeper(app, device)
     private val vault = Vault(app, repos, planned, links)
+    private val accountOptions = MutableStateFlow(AccountOptions())
+    /** Writable synced accounts and system default discovered from Android's Contacts Provider. */
+    val accounts = accountOptions.asStateFlow()
     private var people: Job? = null
 
     init {
@@ -381,6 +387,7 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
                 history.reloadAll()
                 profile.loadNotes()
                 loadBlocked()
+                if (grants[Access.Contacts] == Grant.Ready) loadAccounts()
             }
             upkeep.changed(setOf(Unit))
             bin.changed()
@@ -697,22 +704,83 @@ class ConnectModel(app: Application, private val handle: SavedStateHandle) : And
         viewModelScope.launch { if (profile.saveNote(note, delete)) done() }
     }
 
-    fun add(person: Person, photo: ByteArray? = null, beside: Beside = Beside(), done: () -> Unit) {
+    fun loadAccounts() {
         viewModelScope.launch {
-            if (!profile.add(person, photo)) return@launch
-            if (beside.line.isNotEmpty())
-                profile.change { it.copy(callLines = it.callLines + person.numbers.map { n -> addressKey(n) to beside.line }) }
-            if (beside.note.isNotEmpty()) {
-                val note = Note(java.util.UUID.randomUUID().toString(), person.id, beside.note, System.currentTimeMillis())
-                // The contact is saved. Its note must not be lost in silence.
-                if (!profile.saveNote(note, false)) notices.fail("The contact is saved, but its note is not.")
-            }
-            done()
+            accountOptions.value =
+                withContext(Dispatchers.IO) {
+                    runCatching { device.accounts() }.getOrDefault(AccountOptions())
+                }
         }
     }
 
-    fun addAll(people: List<Person>, photos: Map<String, ByteArray>, done: () -> Unit) {
-        viewModelScope.launch { if (profile.addAll(people, photos)) done() }
+    fun add(
+        person: Person,
+        photo: ByteArray? = null,
+        beside: Beside = Beside(),
+        target: ContactTarget = ContactTarget.Chirl,
+        rememberTarget: Boolean = false,
+        done: (Person) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val saved = profile.add(person, photo, target) ?: return@launch
+            if (rememberTarget) profile.change { it.copy(saveAccount = target.prefKey()) }
+            if (beside.line.isNotEmpty())
+                profile.change { it.copy(callLines = it.callLines + saved.numbers.map { n -> addressKey(n) to beside.line }) }
+            if (beside.note.isNotEmpty()) {
+                val note = Note(java.util.UUID.randomUUID().toString(), saved.id, beside.note, System.currentTimeMillis())
+                // The contact is saved. Its note must not be lost in silence.
+                if (!profile.saveNote(note, false)) notices.fail("The contact is saved, but its note is not.")
+            }
+            done(saved)
+        }
+    }
+
+    fun addAll(
+        people: List<Person>,
+        photos: Map<String, ByteArray>,
+        target: ContactTarget = ContactTarget.Chirl,
+        done: (List<Person>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val saved = profile.addAll(people, photos, target) ?: return@launch
+            profile.change { it.copy(saveAccount = target.prefKey()) }
+            done(saved)
+        }
+    }
+
+    /** Moves one Chirl-only contact to a synced or device account without leaving a duplicate. */
+    fun moveToAccount(person: Person, target: ContactTarget, done: (Person) -> Unit) {
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            val photo = person.photo?.let { withContext(Dispatchers.IO) { readPhoto(context, it) } }
+            val moved = profile.moveToTarget(person, photo, target, repos.reminders::move) ?: return@launch
+            profile.change { it.copy(saveAccount = target.prefKey()) }
+            notices.tell("Moved to ${target.title()}")
+            done(moved)
+        }
+    }
+
+    /** Moves multiple Chirl-only contacts to a synced or device account. */
+    fun moveAllToAccount(people: List<Person>, target: ContactTarget, done: () -> Unit = {}) {
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            var moved = 0
+            for (person in people) {
+                val photo = person.photo?.let { withContext(Dispatchers.IO) { readPhoto(context, it) } }
+                if (profile.moveToTarget(person, photo, target, repos.reminders::move) != null) moved++
+            }
+            if (moved > 0) profile.change { it.copy(saveAccount = target.prefKey()) }
+            when {
+                moved == 0 -> notices.fail("Couldn’t move contacts. Try again.")
+                moved == people.size ->
+                    notices.tell(
+                        if (moved == 1) "Moved 1 contact to ${target.title()}"
+                        else "Moved $moved contacts to ${target.title()}"
+                    )
+                else -> notices.fail("Moved $moved of ${people.size} contacts to ${target.title()}")
+            }
+            done()
+        }
     }
 
     fun remove(person: Person, done: () -> Unit) {

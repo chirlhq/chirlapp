@@ -37,6 +37,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.chirl.look.*
+import app.chirl.model.AccountOptions
+import app.chirl.model.ContactTarget
 import app.chirl.phone.ASK
 import app.chirl.phone.LineChoices
 import app.chirl.phone.accounts
@@ -63,6 +65,10 @@ fun ContactForm(
     initial: Person? = null,
     /** A number that came from somewhere else: the first of a new contact, or one more of [initial]. */
     prefill: String = "",
+    /** Where a new contact is saved. Null when editing an existing Chirl contact or in isolated tests. */
+    saveTo: ContactTarget? = null,
+    accounts: AccountOptions = AccountOptions(),
+    onPickSaveTo: ((ContactTarget) -> Unit)? = null,
 ) {
     val before = initial?.otherNumbers.orEmpty()
     var name by rememberSaveable { mutableStateOf(initial?.name ?: "") }
@@ -192,6 +198,11 @@ fun ContactForm(
                 WordsBox("What to remember", note, { note = it })
                 BigButton("Done", icon = Glyph.Check) { sheet = "" }
             }
+        "saveTo" ->
+            SaveToSheet(saveTo, accounts, includeChirl = true, close = { sheet = "" }) {
+                onPickSaveTo?.invoke(it)
+                sheet = ""
+            }
     }
 
     FootPage({
@@ -212,9 +223,10 @@ fun ContactForm(
             }
             Column {
                 QuietButton(if (photo == null) "Add photo" else "Change photo", icon = Glyph.Image, tap = pick)
-                // A photo covers the colour, so there is nothing to choose.
-                if (photo == null) WordLink("Or pick a colour", Glyph.Palette) { sheet = "colour" }
-                else
+                // A photo covers the colour, and synced/device contacts use a colour derived from their id.
+                if (photo == null && (saveTo == null || saveTo is ContactTarget.Chirl))
+                    WordLink("Or pick a colour", Glyph.Palette) { sheet = "colour" }
+                else if (photo != null)
                     WordLink("Remove photo", Glyph.Close) {
                         photo = null
                         bytes = null
@@ -268,6 +280,9 @@ fun ContactForm(
             }
         }
         if (initial == null) {
+            if (saveTo != null && onPickSaveTo != null) {
+                SaveToRow(saveTo) { sheet = "saveTo" }
+            }
             val sims = remember { accounts(context).map { it.key to lineLabel(context, it) } }
             SectionHead("Only in Chirl", Modifier.padding(top = 4.dp))
             if (sims.size > 1)
@@ -281,7 +296,7 @@ fun ContactForm(
                 }
             KnownRow(Glyph.Note, "Note", note.trim().ifEmpty { "Nothing yet" }, trail = { Onward() }) { sheet = "note" }
         }
-        Footnote("Saved privately on this phone.")
+        Footnote(saveTo?.footnote(withNotes = true) ?: "Saved privately on this phone.")
     }
     if (confirmDiscard)
         ChirlDialog(

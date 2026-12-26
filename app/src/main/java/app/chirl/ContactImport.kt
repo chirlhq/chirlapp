@@ -47,6 +47,14 @@ internal fun ImportScreen(source: String, state: AppState, model: ConnectModel, 
     val all = found?.first
     // By place in the file, because the file is read again after the phone is turned.
     var left by rememberSaveable(source) { mutableStateOf(listOf<Int>()) }
+    val saveTarget = rememberSaveTarget(state, model)
+    var picking by remember { mutableStateOf(false) }
+    if (picking) {
+        SaveToSheet(saveTarget.target, saveTarget.options, includeChirl = true, close = { picking = false }) {
+            saveTarget.choose(it)
+            picking = false
+        }
+    }
     when {
         failed -> EmptyState(Art.Unplugged, "Couldn’t read this file")
         all == null || state.people == Content.Loading -> Loading()
@@ -68,11 +76,16 @@ internal fun ImportScreen(source: String, state: AppState, model: ConnectModel, 
                         icon = Glyph.Check,
                     ) {
                         val used = chosen.mapNotNull { it.photo }.toSet()
-                        model.addAll(chosen, found?.second.orEmpty().filterKeys { it in used }) {
-                            go(chosen.singleOrNull()?.let { Screen(Page.Timeline, it.id) } ?: Screen(Page.Contacts))
+                        model.addAll(
+                            chosen,
+                            found?.second.orEmpty().filterKeys { it in used },
+                            target = saveTarget.target,
+                        ) { saved ->
+                            go(saved.singleOrNull()?.let { Screen(Page.Timeline, it.id) } ?: Screen(Page.Contacts))
                         }
                     }
             }) {
+                if (file.fresh.isNotEmpty()) item(key = "saveTo") { SaveToRow(saveTarget.target) { picking = true } }
                 if (file.fresh.isNotEmpty()) item(key = "new") { SectionHead("${file.fresh.size} new") }
                 items(file.fresh, key = { it.id }) { person ->
                     val at = place.getValue(person.id)
@@ -96,7 +109,7 @@ internal fun ImportScreen(source: String, state: AppState, model: ConnectModel, 
                         lead = { Face(person.copy(photo = null), 48.dp) },
                     )
                 }
-                if (file.fresh.isNotEmpty()) item(key = "where") { Footnote("Saved privately on this phone.") }
+                if (file.fresh.isNotEmpty()) item(key = "where") { Footnote(saveTarget.target.footnote()) }
             }
         }
     }

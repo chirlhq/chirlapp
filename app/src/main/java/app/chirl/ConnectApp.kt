@@ -329,12 +329,24 @@ fun ConnectApp(model: ConnectModel) {
                                 if (route.page == Page.EditContact && original == null)
                                     if (state.people == Content.Loading) Loading()
                                     else CenterMessage("This contact is no longer on your phone.", model::retry)
-                                else
+                                else {
+                                    val saveTarget =
+                                        if (route.page != Page.EditContact) rememberSaveTarget(state, model) else null
                                     ContactForm(
                                         initial = original,
                                         prefill = (if (route.page == Page.EditContact) route.item else route.id).orEmpty(),
+                                        saveTo = saveTarget?.target,
+                                        accounts = saveTarget?.options ?: app.chirl.model.AccountOptions(),
+                                        onPickSaveTo = saveTarget?.choose,
                                         onSave = { person, photo, beside ->
-                                            model.add(person, photo, beside) {
+                                            val chosen = saveTarget?.target ?: app.chirl.model.ContactTarget.Chirl
+                                            model.add(
+                                                person,
+                                                photo,
+                                                beside,
+                                                target = chosen,
+                                                rememberTarget = route.page != Page.EditContact,
+                                            ) { saved ->
                                                 if (
                                                     nav.currentBackStackEntry == entry
                                                 ) {
@@ -347,7 +359,7 @@ fun ConnectApp(model: ConnectModel) {
                                                     )
                                                         nav.popBackStack()
                                                     if (route.page != Page.EditContact)
-                                                        go(Screen(Page.Timeline, person.id))
+                                                        go(Screen(Page.Timeline, saved.id))
                                                 }
                                             }
                                         },
@@ -355,6 +367,7 @@ fun ConnectApp(model: ConnectModel) {
                                         saveError = state.error,
                                         onBack = { nav.popBackStack() },
                                     )
+                                }
                             }
                             else ->
                                 ContentScreen(

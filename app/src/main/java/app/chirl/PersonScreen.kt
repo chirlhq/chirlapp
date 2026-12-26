@@ -225,12 +225,18 @@ private fun Numbers(person: Person, main: String, extra: Extra, state: AppState)
                 else -> lines[line]?.let { "Calls go out on $it" } ?: "Its SIM is missing"
             }
         val words = displayNumber(number)
+        val onWhatsApp = addressKey(number) in extra.whatsapp
         // The title says the number already when there is no name.
         val titled = person.nameless && number == person.phone
         KnownRow(
             Glyph.Phone,
             if (titled) kind else words,
-            listOfNotNull(kind.takeUnless { titled }, "Main number".takeIf { person.numbers.size > 1 && number == main }, from).joinToString(". "),
+            listOfNotNull(
+                kind.takeUnless { titled },
+                "Main number".takeIf { person.numbers.size > 1 && number == main },
+                "On WhatsApp".takeIf { onWhatsApp },
+                from,
+            ).joinToString(". "),
             trail = { CopyDot("Copy $words", Color.Transparent) { copyText(context, number) } },
         ) {
             placeVoiceCall(context, number)
