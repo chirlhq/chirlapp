@@ -61,7 +61,7 @@ class NavigationTest {
         // The next tab is built beside this one and has the same button.
         ui.onAllNodesWithContentDescription("Settings").onFirst().performClick()
         ui.mainClock.advanceTimeBy(96)
-        ui.onNodeWithText("Appearance").assertExists()
+        ui.onNodeWithText("Look and feel").assertExists()
         org.junit.Assert.assertEquals(
             before,
             tab("Activity").fetchSemanticsNode().boundsInRoot,
@@ -70,7 +70,7 @@ class NavigationTest {
         ui.waitForIdle()
         ui.onNode(hasText("Activity") and hasClickAction()).assertDoesNotExist()
         ui.onNodeWithContentDescription("Back").performClick()
-        ui.onNodeWithText("Appearance").assertDoesNotExist()
+        ui.onNodeWithText("Look and feel").assertDoesNotExist()
         tab("Activity").assertIsDisplayed()
     }
 

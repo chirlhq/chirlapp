@@ -82,6 +82,12 @@ class GistTest {
         assertEquals(listOf("When?", "Why?"), gist(lines, zone)!!.questions)
     }
 
+    @Test fun aRequestIsSaidOnce() {
+        val said = gist(listOf(line("Can you bring milk? Can we meet tomorrow at 5 pm? Pay rent.")), zone)!!.saidOnce()
+        assertEquals(listOf("Can we meet tomorrow at 5 pm?", "Pay rent."), said.plans.map { it.text })
+        assertEquals(listOf("Can you bring milk?"), said.questions)
+    }
+
     @Test fun order() {
         val lines = listOf(line("Hi! Bring milk. Send receipts."))
         assertEquals(listOf("Bring milk.", "Send receipts."), gist(lines, zone, 2)!!.sentences)

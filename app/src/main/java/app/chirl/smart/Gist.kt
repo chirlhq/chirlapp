@@ -194,6 +194,13 @@ private fun highlights(quotes: List<Quote>, limit: Int): List<String> {
     return quotes.filterIndexed { i, _ -> selected[i] }.map { it.text }
 }
 
+/** A request can be a plan and a question at once. With a time it is a plan, and without one it waits for a reply. */
+fun Gist.saidOnce(): Gist {
+    val dated = plans.filter { it.at != null }.map { it.text }.toSet()
+    val waiting = questions.filter { it !in dated }
+    return copy(plans = plans.filter { it.text !in waiting }, questions = waiting)
+}
+
 /** Read backwards so a reply or cancellation applies only to earlier lines. */
 fun gist(lines: List<Line>, zone: ZoneId, limit: Int = 3): Gist? {
     val quotes = linkedMapOf<String, Quote>()

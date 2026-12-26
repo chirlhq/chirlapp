@@ -19,6 +19,7 @@ import app.chirl.smart.Gist
 import app.chirl.smart.Line
 import app.chirl.smart.Plan
 import app.chirl.smart.gist
+import app.chirl.smart.saidOnce
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -180,9 +181,10 @@ private fun Ready(
     val context = LocalContext.current
     val heard = recording != null
     // "Bring the sketches" and "Bring the sketches please." are one thing to do. The later one stays.
-    val plans = remember(gist) { gist.plans.asReversed().distinctBy { same(it.text) }.asReversed() }
     // Who asked something is not known from a recording, so only a chat has questions for you.
-    val questions = if (heard) emptyList() else gist.questions
+    val split = remember(gist) { if (heard) gist.copy(questions = emptyList()) else gist.saidOnce() }
+    val plans = remember(gist) { split.plans.asReversed().distinctBy { same(it.text) }.asReversed() }
+    val questions = split.questions
     // What stands below as a plan or a question is not said twice.
     val points = remember(gist) {
         val below = (plans.map { it.text } + questions).map(::same).toSet()
