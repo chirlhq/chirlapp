@@ -112,7 +112,7 @@ internal fun Rail(page: Page, badges: Map<Page, Int>, pop: () -> Float, go: (Scr
                         }
                         // Large text must not cut "Messages" in a narrow rail.
                         val style = MaterialTheme.typography.labelMedium
-                        Text(tabName(tab), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(style.fontSize * .7f, style.fontSize), style = style)
+                        Text(tabName(tab), Modifier.padding(horizontal = 6.dp), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(style.fontSize * .7f, style.fontSize), style = style)
                     }
                 }
             }
