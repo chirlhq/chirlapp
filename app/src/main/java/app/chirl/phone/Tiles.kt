@@ -29,7 +29,9 @@ private fun TileService.open(intent: Intent) {
 class KeypadTile : TileService() {
     override fun onStartListening() {
         qsTile?.apply {
-            state = Tile.STATE_ACTIVE
+            // It opens something and is never on, so it stays grey.
+            state = Tile.STATE_INACTIVE
+            subtitle = "Open"
             updateTile()
         }
     }
@@ -46,6 +48,7 @@ class SilenceTile : TileService() {
     private fun show(on: Boolean) {
         qsTile?.apply {
             state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            subtitle = if (on) "On" else "Off"
             updateTile()
         }
     }

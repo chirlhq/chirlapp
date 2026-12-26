@@ -10,6 +10,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import app.chirl.asChirl
 import app.chirl.Content
 import app.chirl.Feed
 import app.chirl.MainActivity
@@ -228,7 +229,7 @@ class PlannedTexts(context: Context) : Feed<Planned> {
             )
         fun builder() =
             Notification.Builder(context, CHANNEL)
-                .setSmallIcon(app.chirl.R.drawable.ic_stat_message)
+                .asChirl(context)
                 .setCategory(Notification.CATEGORY_ERROR)
         manager.notify(
             plan.id,

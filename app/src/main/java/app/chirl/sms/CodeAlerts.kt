@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import android.widget.Toast
+import app.chirl.asChirl
 import app.chirl.Interaction
 import app.chirl.addressKey
 import app.chirl.chat.codeTitle
@@ -147,7 +148,7 @@ internal fun showCode(context: Context, message: SmsGateway.Received, code: Code
         )
     fun builder() =
         Notification.Builder(context, CHANNEL)
-            .setSmallIcon(app.chirl.R.drawable.ic_bird)
+            .asChirl(context)
             .setLargeIcon(emblem(context, app.chirl.R.drawable.ic_stat_key))
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setContentIntent(open)
@@ -165,10 +166,11 @@ internal fun showCode(context: Context, message: SmsGateway.Received, code: Code
     val locked = context.getSystemService(KeyguardManager::class.java).isDeviceLocked
     val alert =
         builder()
-            .setContentTitle(title)
-            .setContentText(code.spaced)
+            // The code is what everyone looks for, so it comes first.
+            .setContentTitle(code.spaced)
+            .setContentText(title)
             // Pulled down, the whole text shows, so the person can see what the code is for.
-            .setStyle(Notification.BigTextStyle().setBigContentTitle(title).bigText(marked(message.body, code.value)))
+            .setStyle(Notification.BigTextStyle().setBigContentTitle(code.spaced).bigText(marked(message.body, code.value)))
             .setVisibility(Notification.VISIBILITY_SECRET)
             .setDeleteIntent(broadcast(CLOSED))
             .addAction(action("Copy code", COPY))
@@ -187,6 +189,7 @@ internal fun showCode(context: Context, message: SmsGateway.Received, code: Code
                     val (head, line) = lockedLines(who, purpose)
                     setContentTitle(head).setContentText(line)
                     expires(expiry)
+                    setLargeIcon(emblem(context, app.chirl.R.drawable.ic_stat_lock, quiet = true))
                 }
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 // Before Android 12 a button could not ask to unlock first, so there is none.

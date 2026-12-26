@@ -1,6 +1,7 @@
 package app.chirl
 
 import app.chirl.look.*
+import android.app.Notification
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -73,9 +74,9 @@ internal fun portrait(context: Context, person: Person, edge: Int = 192): Bitmap
 }
 
 /** What an alert is about, on the rounded tile that everything but a person gets. */
-internal fun emblem(context: Context, @DrawableRes icon: Int, warm: Boolean = false, edge: Int = 192): Bitmap {
-    val back = context.getColor(if (warm) R.color.widget_warm else R.color.widget_tile)
-    val ink = context.getColor(if (warm) R.color.widget_on_warm else R.color.widget_on_tile)
+internal fun emblem(context: Context, @DrawableRes icon: Int, warm: Boolean = false, quiet: Boolean = false, edge: Int = 192): Bitmap {
+    val back = context.getColor(if (warm) R.color.widget_warm else if (quiet) R.color.widget_quiet else R.color.widget_tile)
+    val ink = context.getColor(if (warm) R.color.widget_on_warm else if (quiet) R.color.widget_soft else R.color.widget_on_tile)
     return canvas(edge) { paint ->
         paint.color = back
         drawRoundRect(0f, 0f, edge.toFloat(), edge.toFloat(), edge * .36f, edge * .36f, paint)
@@ -87,6 +88,10 @@ internal fun emblem(context: Context, @DrawableRes icon: Int, warm: Boolean = fa
         }
     }
 }
+
+/** The bird and Chirl's green, the same on every alert. What it is about stands at the other end. */
+internal fun Notification.Builder.asChirl(context: Context): Notification.Builder =
+    setSmallIcon(R.drawable.ic_bird).setColor(context.getColor(R.color.ic_launcher_background))
 
 /** For an alert about [person], or about a number that is not saved. */
 internal fun faceIcon(context: Context, person: Person?): Icon =

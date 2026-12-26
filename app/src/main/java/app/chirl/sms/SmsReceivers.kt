@@ -16,6 +16,7 @@ import android.provider.Telephony.Mms
 import android.provider.Telephony.Sms
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
+import app.chirl.asChirl
 import app.chirl.MainActivity
 import app.chirl.addressKey
 import app.chirl.alertPerson
@@ -301,7 +302,7 @@ private fun offer(context: Context, message: SmsGateway.Received, saved: Boolean
 
 private fun builder(context: Context, channel: String = CHANNEL) =
     Notification.Builder(context, channel)
-        .setSmallIcon(app.chirl.R.drawable.ic_stat_message)
+        .asChirl(context)
         .setCategory(Notification.CATEGORY_MESSAGE)
         .setAutoCancel(true)
 

@@ -3,13 +3,19 @@
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_warm"
+    android:background="@drawable/widget_surface"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="20dp"
-    android:paddingTop="16dp"
-    android:paddingEnd="20dp"
-    android:paddingBottom="16dp">
+    android:padding="16dp">
+
+    <ImageView
+        android:id="@+id/widget_face"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_marginEnd="14dp"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
 
     <LinearLayout
         android:id="@+id/widget_body"
@@ -27,9 +33,9 @@
             android:ellipsize="end"
             android:maxLines="2"
             android:text="@string/widget_reminder"
-            android:textColor="@color/widget_on_warm"
+            android:textColor="@color/widget_text"
             android:fontFamily="sans-serif-medium"
-            android:textSize="20sp" />
+            android:textSize="18sp" />
 
         <TextView
             android:id="@+id/widget_due"
@@ -37,7 +43,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="@color/widget_on_warm"
+            android:textColor="@color/widget_soft"
             android:textSize="15sp" />
     </LinearLayout>
 
@@ -46,10 +52,10 @@
         android:layout_width="56dp"
         android:layout_height="56dp"
         android:layout_marginStart="14dp"
-        android:background="@drawable/widget_on_warm"
+        android:background="@drawable/widget_tile"
         android:contentDescription="@string/widget_add"
         android:scaleType="center"
         android:src="@drawable/ic_stat_plus"
-        android:tint="@color/widget_warm"
+        android:tint="@color/widget_on_tile"
         tools:ignore="UseAppTint" />
 </LinearLayout>

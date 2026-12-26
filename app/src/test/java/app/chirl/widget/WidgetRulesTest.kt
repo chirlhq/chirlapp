@@ -32,6 +32,15 @@ class WidgetRulesTest {
     }
 
     @Test
+    fun aLowWidgetKeepsTheFaceAndDropsTheName() {
+        assertTrue(namesFit(112, 1f))
+        assertFalse("one low row", namesFit(80, 1f))
+        assertFalse("large text would leave no face", namesFit(100, 2f))
+        assertTrue(faceFits(320))
+        assertFalse(faceFits(180))
+    }
+
+    @Test
     fun earliestPendingIncludesOverdueItems() {
         val done = Reminder("1", "Done", 1, completedAt = 2)
         val early = Reminder("2", "Early", 3, notified = true)

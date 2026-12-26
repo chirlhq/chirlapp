@@ -1,10 +1,34 @@
-<!-- Only the face, large enough to hit. A screen reader hears the name. -->
-<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The whole column calls, so it is large enough to hit. A screen reader hears it once, on the column. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_person"
     android:layout_width="0dp"
     android:layout_height="match_parent"
-    android:layout_marginEnd="4dp"
     android:layout_weight="1"
+    android:gravity="center"
     android:minWidth="48dp"
     android:minHeight="48dp"
-    android:scaleType="fitCenter" />
+    android:orientation="vertical">
+
+    <ImageView
+        android:id="@+id/widget_face"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter" />
+
+    <TextView
+        android:id="@+id/widget_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:importantForAccessibility="no"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:paddingHorizontal="2dp"
+        android:textColor="@color/widget_text"
+        android:textSize="14sp" />
+</LinearLayout>

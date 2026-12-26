@@ -389,6 +389,7 @@ class GalleryTest {
                     }
                 },
                 "MoveSender" to { app.chirl.chat.MoveSheet("Movibo", app.chirl.smart.Lane.Offers, {}, {}) {} },
+                "StateCrash" to { CrashPage {} },
                 "DeclineSend" to { ReplySheet(akash, akash.name, akash.phone, {}) {} },
             )
         @Suppress("UNCHECKED_CAST")
@@ -405,9 +406,19 @@ class GalleryTest {
         ui.setContent {
             ConnectTheme(if ("dark" in look) "Dark" else "Light", false, false, "wallpaper" in look, false) {
                 CallFit {
-                    key(name) {
-                        val shown = shows[name]
-                        if (shown != null) shown()
+                    // The emulator does not fold. "-fold" opens it like a book, "-table" stands it half folded.
+                    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+                    val fold =
+                        when {
+                            "fold" in look -> Fold(true, screen.screenWidthDp / 2f, screen.screenWidthDp / 2f, false)
+                            "table" in look -> Fold(false, screen.screenHeightDp / 2f, screen.screenHeightDp / 2f, true)
+                            else -> null
+                        }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalFold provides fold) {
+                        key(name) {
+                            val shown = shows[name]
+                            if (shown != null) shown()
+                        }
                     }
                 }
             }
@@ -762,8 +773,12 @@ class GalleryTest {
         val prefs = Preferences(onboarded = true, favourites = mapOf("priya" to true, "mum" to true, "kabir" to true))
         val dial = runBlocking { app.chirl.widget.quickDial(context, Sample.people to prefs) }
         val reminders = app.chirl.reminders.LocalReminders(context)
-        val soon = app.chirl.reminders.Reminder("later", "Return the sketches", System.currentTimeMillis() + 80_000_000)
-        runBlocking { reminders.put(soon) }
+        val priya = Sample.people.first { it.id == "priya" }
+        val soon = app.chirl.reminders.Reminder("later", "Return the sketches", LocalDate.now().plusDays(1).atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), personId = "priya")
+        runBlocking {
+            deviceRepositories(context).contacts.add(priya)
+            reminders.put(soon)
+        }
         val next = runBlocking { app.chirl.widget.reminder(context) }
         ui.runOnUiThread {
             val box = android.widget.LinearLayout(ui.activity).apply {
@@ -772,7 +787,7 @@ class GalleryTest {
                 setBackgroundColor(0xFF7F92D3.toInt())
             }
             val dp = context.resources.displayMetrics.density
-            listOf(dial to 110, next to 92).forEach { (views, height) ->
+            listOf(dial to 112, next to 88).forEach { (views, height) ->
                 box.addView(
                     views.apply(context, box),
                     android.widget.LinearLayout.LayoutParams(-1, (height * dp).toInt()).apply { bottomMargin = (10 * dp).toInt() },
@@ -788,7 +803,7 @@ class GalleryTest {
             app.chirl.smart.findCode(body)!!,
             "QP-QUIKPY-T",
         )
-        runBlocking { reminders.put(soon.copy(id = "due", text = "Call Akash back", dueAt = System.currentTimeMillis() - 1000, number = "4155550166")) }
+        runBlocking { reminders.put(soon.copy(id = "due", text = "Call Akash back", personId = "", dueAt = System.currentTimeMillis() - 1000, number = "4155550166")) }
         Thread.sleep(800)
         tools.uiAutomation.executeShellCommand("cmd statusbar expand-notifications").close()
         Thread.sleep(1500)
@@ -810,7 +825,10 @@ class GalleryTest {
         save("Missed$look")
         tools.uiAutomation.executeShellCommand("cmd statusbar collapse").close()
         context.getSystemService(android.app.NotificationManager::class.java).cancelAll()
-        runBlocking { listOf("due", "later").forEach { reminders.delete(it) } }
+        runBlocking {
+            listOf("due", "later").forEach { reminders.delete(it) }
+            deviceRepositories(context).contacts.delete(priya)
+        }
         app.chirl.sms.hideCode(context, 7)
     }
 }

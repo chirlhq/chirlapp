@@ -5,6 +5,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CancellationException
+import app.chirl.asChirl
 import app.chirl.MainActivity
 import android.content.pm.PackageManager
 import android.app.PendingIntent
@@ -260,7 +261,7 @@ private fun tellFailed(context: Context) {
     manager.notify(
         732,
         Notification.Builder(context, "backup")
-            .setSmallIcon(app.chirl.R.drawable.ic_stat_message)
+            .asChirl(context)
             .setContentTitle("Chirl couldn’t back up")
             .setContentText("Open Backup to see what it needs.")
             .setContentIntent(open)

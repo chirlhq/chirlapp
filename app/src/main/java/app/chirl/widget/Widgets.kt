@@ -28,6 +28,7 @@ import app.chirl.portrait
 import app.chirl.reminders.doneIntent
 import app.chirl.*
 import app.chirl.phone.placeVoiceCall
+import app.chirl.phone.shortName
 import app.chirl.reminders.dueLabel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -96,16 +97,20 @@ object Widgets {
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(provider(context, dial))
         if (ids.isEmpty()) return
-        val views = if (dial) quickDial(context, known) else reminder(context)
+        // Two widgets of one kind may differ in size, but most are alike and are made once.
+        val made = HashMap<Boolean, RemoteViews>()
         for (id in ids) {
             val options = manager.getAppWidgetOptions(id)
             val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 80)
             val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 320)
+            val roomy = if (dial) namesFit(height, context.resources.configuration.fontScale) else faceFits(width)
+            val views = made.getOrPut(roomy) { if (dial) quickDial(context, known, roomy) else reminder(context, roomy) }
             // Give up padding first on compact launchers to keep the tap targets intact.
             val density = context.resources.displayMetrics.density
-            val y = (((height - 56) / 2).coerceIn(4, 16) * density).toInt()
+            val most = if (dial) 14 else 16
+            val y = (((height - 56) / 2).coerceIn(4, most) * density).toInt()
             val content = if (dial) 252 else 180
-            val x = (((width - content) / 2).coerceIn(8, if (dial) 16 else 20) * density).toInt()
+            val x = (((width - content) / 2).coerceIn(8, most) * density).toInt()
             val sized = RemoteViews(views)
             sized.setViewPadding(android.R.id.background, x, y, x, y)
             manager.updateAppWidget(id, sized)
@@ -131,7 +136,7 @@ private fun open(context: Context, action: String, uri: Uri? = null) =
 private suspend fun people(repos: Repositories) =
     (repos.contacts.load() as? Content.Ready)?.value.orEmpty()
 
-internal suspend fun quickDial(context: Context, known: Pair<List<Person>, Preferences>?): RemoteViews {
+internal suspend fun quickDial(context: Context, known: Pair<List<Person>, Preferences>?, names: Boolean = true): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.widget_dial)
     views.setOnClickPendingIntent(R.id.widget_action, open(context, Intent.ACTION_DIAL))
     val rows = runCatching {
@@ -141,13 +146,13 @@ internal suspend fun quickDial(context: Context, known: Pair<List<Person>, Prefe
             context, prefs,
             Part(android.R.id.background, BACK) { it.surface },
             Part(R.id.widget_title, WORDS) { it.onSurface },
-            Part(R.id.widget_action, BACK) { it.primary },
-            Part(R.id.widget_action, ICON) { it.onPrimary },
+            Part(R.id.widget_action, BACK) { it.tertiaryContainer },
+            Part(R.id.widget_action, ICON) { it.onTertiaryContainer },
         )
         (known?.first ?: people(repos))
             .filter { it.favorite(prefs) && it.preferred(prefs).isNotBlank() }
             .take(3)
-            .map { personView(context, it, it.preferred(prefs)) }
+            .map { personView(context, it, it.preferred(prefs), prefs, names) }
     }.getOrNull().orEmpty()
     val empty = rows.isEmpty()
     views.setViewVisibility(R.id.widget_title, if (empty) View.VISIBLE else View.GONE)
@@ -159,13 +164,16 @@ internal suspend fun quickDial(context: Context, known: Pair<List<Person>, Prefe
     return views
 }
 
-private fun personView(context: Context, person: Person, number: String): RemoteViews {
+private fun personView(context: Context, person: Person, number: String, prefs: Preferences, named: Boolean): RemoteViews {
     // Both fields belong in the identity. PendingIntent ignores extras when matching taps.
     val intent = Intent(context, WidgetCallActivity::class.java)
         .setData(Uri.fromParts("tel", number, person.id))
         .addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
     return RemoteViews(context.packageName, R.layout.widget_person).apply {
-        setImageViewBitmap(R.id.widget_person, portrait(context, person))
+        setImageViewBitmap(R.id.widget_face, portrait(context, person))
+        setTextViewText(R.id.widget_name, shortName(person.name))
+        setViewVisibility(R.id.widget_name, if (named) View.VISIBLE else View.GONE)
+        wear(context, prefs, Part(R.id.widget_name, WORDS) { it.onSurface })
         val label = context.getString(R.string.widget_call, person.name)
         setContentDescription(R.id.widget_person, label)
         setOnClickPendingIntent(R.id.widget_person, pending(context, intent))
@@ -201,7 +209,7 @@ class WidgetCallActivity : ComponentActivity() {
     }
 }
 
-internal suspend fun reminder(context: Context): RemoteViews {
+internal suspend fun reminder(context: Context, roomy: Boolean = true): RemoteViews {
     val items = runCatching {
         if (context.getSystemService(UserManager::class.java)?.isUserUnlocked == true) {
             when (val data = deviceRepositories(context).reminders.load()) {
@@ -214,24 +222,29 @@ internal suspend fun reminder(context: Context): RemoteViews {
     val next = items?.let(::nextReminder)
     val empty = if (items == null) R.string.widget_unlock else R.string.widget_none
     val title = next?.text ?: context.getString(empty)
-    val due =
-        next?.let {
-            val who = it.personId.takeIf(String::isNotEmpty)?.let { id -> people(deviceRepositories(context)).find { p -> p.id == id } }
-            listOfNotNull(who?.name?.substringBefore(' '), dueLabel(context, it)).joinToString(", ")
+    val who =
+        next?.personId?.takeIf(String::isNotEmpty)?.let { id ->
+            // A name that can’t be read must not take the reminder with it.
+            runCatching { people(deviceRepositories(context)).find { it.id == id } }.getOrNull()
         }
+    val due = next?.let { dueLabel(context, it) }
+    val face = who?.takeIf { roomy }
     val action = open(context, Intent.ACTION_VIEW, Uri.parse("chirl://open/reminders"))
     return RemoteViews(context.packageName, R.layout.widget_reminder).apply {
         wear(
             context, app.chirl.phone.CallSettings.of(context),
-            Part(android.R.id.background, BACK) { it.tertiaryContainer },
-            Part(R.id.widget_title, WORDS) { it.onTertiaryContainer },
-            Part(R.id.widget_due, WORDS) { it.onTertiaryContainer },
-            Part(R.id.widget_action, BACK) { it.onTertiaryContainer },
-            Part(R.id.widget_action, ICON) { it.tertiaryContainer },
+            Part(android.R.id.background, BACK) { it.surface },
+            Part(R.id.widget_title, WORDS) { it.onSurface },
+            Part(R.id.widget_due, WORDS) { it.onSurfaceVariant },
+            Part(R.id.widget_action, BACK) { it.secondaryContainer },
+            Part(R.id.widget_action, ICON) { it.onSecondaryContainer },
         )
         setTextViewText(R.id.widget_title, title)
         setTextViewText(R.id.widget_due, due.orEmpty())
-        setContentDescription(R.id.widget_body, listOfNotNull(title, due).joinToString(", "))
+        setViewVisibility(R.id.widget_due, if (due == null) View.GONE else View.VISIBLE)
+        setViewVisibility(R.id.widget_face, if (face == null) View.GONE else View.VISIBLE)
+        face?.let { setImageViewBitmap(R.id.widget_face, portrait(context, it)) }
+        setContentDescription(R.id.widget_body, listOfNotNull(title, who?.name, due).joinToString(", "))
         setOnClickPendingIntent(R.id.widget_body, action)
         // One tap finishes the next one. With nothing to finish, the button adds one instead.
         setImageViewResource(R.id.widget_action, if (next == null) R.drawable.ic_stat_plus else R.drawable.ic_stat_check)
