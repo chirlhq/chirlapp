@@ -12,15 +12,20 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import app.chirl.art.Art
-import app.chirl.art.EmptyState
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import kotlin.system.exitProcess
 
-/** Shows [CrashActivity] when Connect fails in front of someone, in place of the system's dialog. */
+/** Shows [CrashActivity] when Chirl fails in front of someone, in place of the system's dialog. */
 internal object CrashGuard {
     /** Whether the main screen is showing. Failures anywhere else are left to Android. */
     @Volatile var watching = false
@@ -62,22 +67,7 @@ class CrashActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            ConnectTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
-                        EmptyState(
-                            Art.Unplugged,
-                            "Chirl stopped working",
-                            "Your calls, messages and contacts are still on this phone.",
-                            Modifier.verticalScroll(rememberScrollState()),
-                        ) {
-                            SpringButton(::restart) { Text("Restart Chirl") }
-                        }
-                    }
-                }
-            }
-        }
+        setContent { ConnectTheme { CrashPage(::restart) } }
     }
 
     private fun restart() {
@@ -86,5 +76,38 @@ class CrashActivity : ComponentActivity() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         )
         finish()
+    }
+}
+
+/** Says that nothing is lost, and starts again on a tap. Never by itself, or it could go round for ever. */
+@Composable
+internal fun CrashPage(restart: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxSize(), color = colors.background) {
+        Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.weight(1f), Alignment.Center) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // Grey and still, because this is no moment for a cheerful bird.
+                    Bird(Modifier.width(84.dp), color = colors.onSurfaceVariant)
+                    Text(
+                        "Chirl stopped working",
+                        Modifier.padding(top = 22.dp).semantics { heading() },
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    Text(
+                        "Your calls, texts and contacts are still safe on this phone.",
+                        Modifier.padding(top = 8.dp).widthIn(max = 300.dp),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Heading),
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            BigButton("Start Chirl again", Modifier.widthIn(max = 520.dp).padding(bottom = 20.dp), tap = restart)
+        }
     }
 }
