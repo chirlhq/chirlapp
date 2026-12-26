@@ -20,10 +20,13 @@ import app.chirl.smart.isService
 
 /** The ground of a chat's top. It runs up behind the clock. */
 @Composable
-internal fun ThreadGround(content: @Composable ColumnScope.() -> Unit) =
-    Surface(Modifier.fillMaxWidth(), shape = Corners.Head, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+internal fun ThreadGround(content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    // Beside the list the ground around the page has the paler grey already.
+    Surface(Modifier.fillMaxWidth(), shape = Corners.Head, color = if (LocalPanes.current) colors.surfaceContainer else colors.surfaceContainerLow) {
         Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 12.dp), content = content)
     }
+}
 
 /** "Talked Sunday, 28 min": the last real talk says more than the last text, which shows below anyway. */
 internal fun lastLine(story: List<Interaction>): String? {

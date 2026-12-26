@@ -65,8 +65,8 @@ internal fun ListGround(content: @Composable () -> Unit) {
 /** The open page: a sheet of its own beside the list. */
 @Composable
 internal fun Modifier.pane(): Modifier =
-    windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).union(WindowInsets(bottom = 16.dp)))
-        .padding(start = 8.dp, top = 8.dp, end = 16.dp)
+    navigationBarsPadding()
+        .padding(start = 8.dp, top = 8.dp, end = 16.dp, bottom = 8.dp)
         .clip(Corners.Pane)
         .background(MaterialTheme.colorScheme.background)
 

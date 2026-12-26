@@ -318,7 +318,7 @@ internal fun VoiceScreen(
             }
         }
     val card: @Composable (Modifier) -> Unit = { modifier ->
-        CallCard(modifier, beside) {
+        CallCard(modifier, wide) {
             if (ringing) {
                 if (call.video) TrayTitle(title)
                 Incoming(
@@ -414,7 +414,10 @@ internal fun VoiceScreen(
                                 .windowInsetsPadding(callInsets.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
                         )
                         if (sides != null) Spacer(Modifier.width(sides.gap.dp))
-                        card(Modifier.weight(1f).fillMaxHeight())
+                        if (wide) card(Modifier.weight(1f).fillMaxHeight())
+                        else
+                            // Low, where the thumb is, and no taller than its buttons.
+                            Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.Bottom) { card(Modifier) }
                     }
                 else
                     BoxWithConstraints {

@@ -182,8 +182,7 @@ internal fun DialPanel(
                 onDragStopped = { speed -> if (pulled > far && speed >= 0f) close() },
             )
     ) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
-            NumberField(typed)
+        val keys = @Composable {
             DialKeys(
                 key,
                 // Once a number has been started, a held key is more likely a slow finger.
@@ -202,6 +201,8 @@ internal fun DialPanel(
             ) {
                 typed.type(it.toString())
             }
+        }
+        val calls = @Composable {
             val last =
                 (state.calls as? Content.Ready)?.value?.firstOrNull {
                     it.label.startsWith("Outgoing") && it.number.isNotBlank()
@@ -247,6 +248,21 @@ internal fun DialPanel(
                 )
             }
         }
+        if (lying())
+            // Too low for one below the other, so the keys stand beside the number and its buttons.
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f)) {
+                    NumberField(typed)
+                    calls()
+                }
+                Column(Modifier.weight(1f)) { keys() }
+            }
+        else
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+                NumberField(typed)
+                keys()
+                calls()
+            }
     }
 }
 

@@ -119,6 +119,8 @@ fun CallsScreen(
                 if (open && typed.number.isNotEmpty())
                     Matches(state, typed, { go(Screen(Page.Timeline, it.id)) }) { go(Screen(Page.NewNumber, it)) }
                 else if (denied && !open) NoAccess(go)
+                // On its side there is only room for a heading, and that says nothing.
+                else if (open && lying()) Spacer(Modifier)
                 else
                     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 28.dp)) {
                         // Pinned under the header, like the lanes in Messages.
